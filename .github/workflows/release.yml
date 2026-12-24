@@ -1,0 +1,80 @@
+# A pushed tag such as v0.1.0 makes the draft of a release: nothing is public until someone reads the draft and
+# publishes it. It does not run the tests again: tag a commit of main whose CI is green. It needs no secret.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# The actions are pinned to a commit: a tag can be moved. Nothing comes from a cache, which other runs can write to.
+jobs:
+  build:
+    name: Build and try it
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is the version of the package
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" apps/server/pyproject.toml
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      # Its version is the packageManager of package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: scripts/release.sh dist
+      - name: Install it as people do, and start it
+        run: |
+          ORYLUNEX_INSTALL_FROM="file://$PWD/dist" sh < dist/install.sh
+          PATH="$(uv tool dir --bin):$PATH"
+          cd "$RUNNER_TEMP"
+          orylunex mcp --help > /dev/null
+          orylunex serve &
+          curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8764/ \
+            | grep -q '<title>Orylunex'
+          kill $!
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  # The only job that may write, and it runs nothing of the repository.
+  draft:
+    name: Draft the release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS)
+          cat > notes.md <<NOTES
+          Install it, or upgrade: stop Orylunex first, then
+
+          \`\`\`bash
+          curl -LsSf $REPOSITORY_URL/releases/download/$GITHUB_REF_NAME/install.sh | sh
+          \`\`\`
+
+          What changed, and what to know before upgrading:
+          [CHANGELOG.md]($REPOSITORY_URL/blob/$GITHUB_REF_NAME/CHANGELOG.md)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Orylunex ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*

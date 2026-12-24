@@ -1,0 +1,70 @@
+import { useRef, useState } from "react";
+import { describeError } from "../../shared/api/errors";
+import { LIMITS } from "../../shared/api/limits";
+import { formatBytes } from "../../shared/lib/format";
+import { useActionToast } from "../../shared/ui/Toast";
+import { useAttachmentMutations, useAttachments } from "./api";
+import { ATTACHMENT_EXTENSIONS, type Attachment } from "./types";
+
+/** The files that can be chosen, for an `<input>`. */
+export const ACCEPT = ATTACHMENT_EXTENSIONS.map((e) => `.${e}`).join(",");
+
+/** Checks done again by the server; here only for a quick, friendly message. */
+function precheck(file: File): string | null {
+  const ext = file.name.split(".").slice(1).pop()?.toLowerCase() ?? "";
+  if (!(ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext)) return `"${file.name}": file type not allowed.`;
+  if (file.size === 0) return `"${file.name}" is empty.`;
+  if (file.size > LIMITS.attachmentSize) return `"${file.name}" is larger than ${formatBytes(LIMITS.attachmentSize)}.`;
+  return null;
+}
+
+/**
+ * Uploads files to a task, telling the user how each went. `upload` returns those that were stored; `uploading` is the
+ * name of the one being sent.
+ */
+export function useUploads(taskId: number) {
+  const { data: attachments = [] } = useAttachments(taskId);
+  const { upload: send } = useAttachmentMutations(taskId);
+  const { toast } = useActionToast();
+  const [uploading, setUploading] = useState<string | null>(null);
+
+  // Files waiting to be sent, and whether a run sends them: files dropped or chosen during a run join it, so they go
+  // one at a time and the limit counts all of them.
+  const queue = useRef<{ file: File; done: (stored: Attachment | null) => void }[]>([]);
+  const running = useRef(false);
+
+  async function run() {
+    if (running.current) return;
+    running.current = true;
+    let room = LIMITS.attachmentsPerTask - attachments.length;
+    for (let next = queue.current.shift(); next; next = queue.current.shift()) {
+      const { file, done } = next;
+      const problem = room <= 0 ? `A task can have at most ${LIMITS.attachmentsPerTask} attachments.` : precheck(file);
+      if (problem) {
+        toast(problem, { type: "error" });
+        done(null);
+        continue;
+      }
+      setUploading(file.name);
+      try {
+        const stored = await send.mutateAsync(file);
+        room -= 1;
+        toast(`Uploaded "${file.name}"`);
+        done(stored);
+      } catch (err) {
+        toast(`${file.name}: ${describeError(err)}`, { type: "error" });
+        done(null);
+      }
+    }
+    running.current = false;
+    setUploading(null);
+  }
+
+  async function upload(files: File[]): Promise<Attachment[]> {
+    const sent = files.map((file) => new Promise<Attachment | null>((done) => queue.current.push({ file, done })));
+    void run();
+    return (await Promise.all(sent)).filter((stored) => stored !== null);
+  }
+
+  return { upload, uploading };
+}

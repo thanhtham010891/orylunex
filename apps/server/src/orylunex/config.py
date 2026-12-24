@@ -1,0 +1,203 @@
+"""Settings read from the environment.
+
+ORYLUNEX_DB     SQLite database file (default: ~/.orylunex/orylunex.db)
+ORYLUNEX_FILES  directory of attachment files (default: attachments/ next to the database)
+ORYLUNEX_MAX_FILES_MB        megabytes all attachment files may take together (default 10240; 0: no limit)
+ORYLUNEX_SCHEDULER_INTERVAL  seconds between two passes of the scheduler (default 60; 0: only at startup)
+ORYLUNEX_SLOW_REQUEST_MS     requests that take at least this long are logged (default 200; 0 logs every request)
+ORYLUNEX_FULL_TRACEBACKS     1 to log errors with their messages, which can quote what people wrote: for development
+                             (default: 0, the type and the place of an error only)
+ORYLUNEX_HOST                the address the server listens on (default 127.0.0.1; set by `orylunex serve --host`)
+ORYLUNEX_PORT                its port (default 8764; `orylunex serve --port`)
+ORYLUNEX_ALLOWED_HOSTS       other names the server answers to, comma-separated (default: none)
+ORYLUNEX_SECURE_COOKIES      1 when it is served over HTTPS behind a proxy: the session's cookie is then sent over
+                             HTTPS only, and browsers are told to use nothing else for a year (default: 0)
+ORYLUNEX_TRUSTED_PROXY       the address of the proxy in front of it, e.g. 127.0.0.1: the password attempts of a
+                             request from it count for the address it adds last to X-Forwarded-For (default: none)
+ORYLUNEX_MCP_HOST            the address `orylunex mcp --transport http` listens on (default 127.0.0.1)
+ORYLUNEX_MCP_PORT            its port (default 8765)
+ORYLUNEX_MCP_URL             the base URL agents reach it at, without a path, e.g. http://10.8.0.1:8765: Settings →
+                             Agents and `orylunex actor` then show the HTTP settings of an agent (default: none)
+"""
+
+import ipaddress
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+# Where the default once was, and where a clone keeps its development data: never opened without being named.
+LOCAL_DB = Path("data/orylunex.db")
+
+
+class SettingError(ValueError):
+    """A variable that holds what it cannot; the message names it."""
+
+
+def default_db() -> Path:
+    """The same file whatever folder a command starts in, outside any clone."""
+    return Path.home() / ".orylunex" / "orylunex.db"
+
+
+def _integer(environ: Mapping[str, str], name: str, default: int, maximum: int | None = None) -> int:
+    """The integer in `name`, from 0 to `maximum`; `default` when it is not set."""
+    raw = environ.get(name, "")
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = -1
+    if value < 0 or (maximum is not None and value > maximum):
+        expected = "a non-negative integer" if maximum is None else f"an integer between 0 and {maximum}"
+        raise SettingError(f"{name} must be {expected}")
+    return value
+
+
+def _flag(environ: Mapping[str, str], name: str) -> bool:
+    raw = environ.get(name, "").strip()
+    if raw not in ("", "0", "1"):
+        raise SettingError(f"{name} must be 1 or 0")
+    return raw == "1"
+
+
+def database_path(environ: Mapping[str, str] = os.environ) -> Path:
+    named = environ.get("ORYLUNEX_DB")
+    return Path(named) if named else default_db()
+
+
+def files_dir(db_path: Path | str, environ: Mapping[str, str] = os.environ) -> Path:
+    return Path(environ.get("ORYLUNEX_FILES") or Path(db_path).parent / "attachments")
+
+
+DEFAULT_MAX_FILES_MB = 10 * 1024
+
+
+def max_files_bytes(environ: Mapping[str, str] = os.environ) -> int | None:
+    """Bytes all attachment files may take together; None: no limit."""
+    return _integer(environ, "ORYLUNEX_MAX_FILES_MB", DEFAULT_MAX_FILES_MB) * 1024 * 1024 or None
+
+
+DEFAULT_SCHEDULER_INTERVAL = 60
+MAX_SCHEDULER_INTERVAL = 3600
+
+
+def scheduler_interval(environ: Mapping[str, str] = os.environ) -> int:
+    """Seconds between two passes of the scheduler; 0 runs it only at startup."""
+    return _integer(environ, "ORYLUNEX_SCHEDULER_INTERVAL", DEFAULT_SCHEDULER_INTERVAL, MAX_SCHEDULER_INTERVAL)
+
+
+DEFAULT_SLOW_REQUEST_MS = 200
+
+
+def slow_request_ms(environ: Mapping[str, str] = os.environ) -> int:
+    """Requests that take at least this many milliseconds are logged with what they asked of SQLite."""
+    return _integer(environ, "ORYLUNEX_SLOW_REQUEST_MS", DEFAULT_SLOW_REQUEST_MS)
+
+
+def full_tracebacks(environ: Mapping[str, str] = os.environ) -> bool:
+    """Whether errors are logged with their messages (core/logs.py)."""
+    return _flag(environ, "ORYLUNEX_FULL_TRACEBACKS")
+
+
+DEFAULT_READ_CONNECTIONS = 2  # measured best with scripts/load.py
+MAX_READ_CONNECTIONS = 32
+
+
+def read_connections(environ: Mapping[str, str] = os.environ) -> int:
+    """Read-only connections the server keeps at most, so that reads run in parallel (core/db.py); 0 reads through
+    the writer's connection."""
+    return _integer(environ, "ORYLUNEX_READ_CONNECTIONS", DEFAULT_READ_CONNECTIONS, MAX_READ_CONNECTIONS)
+
+
+def secure_cookies(environ: Mapping[str, str] = os.environ) -> bool:
+    """Whether the session's cookie is sent over HTTPS only, and browsers are told to use nothing else (core/http.py):
+    when Orylunex is served behind a TLS proxy."""
+    return _flag(environ, "ORYLUNEX_SECURE_COOKIES")
+
+
+def trusted_proxy(environ: Mapping[str, str] = os.environ) -> str | None:
+    """The address of the one proxy whose X-Forwarded-For is believed, or None: then no proxy header is."""
+    raw = environ.get("ORYLUNEX_TRUSTED_PROXY", "").strip()
+    if not raw:
+        return None
+    try:
+        return str(ipaddress.ip_address(raw))
+    except ValueError:
+        raise SettingError("ORYLUNEX_TRUSTED_PROXY must be one IP address, e.g. 127.0.0.1") from None
+
+
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _names_a_host(address: str) -> bool:
+    """False for no address and for the unspecified one (0.0.0.0, ::): listening on every network names no host."""
+    try:
+        return not ipaddress.ip_address(address).is_unspecified
+    except ValueError:
+        return address != ""
+
+
+MAX_PORT = 65535
+
+
+def web_port(environ: Mapping[str, str] = os.environ) -> int:
+    """The port of the web app, next to the one of the agents."""
+    return _integer(environ, "ORYLUNEX_PORT", 8764, MAX_PORT)
+
+
+def mcp_port(environ: Mapping[str, str] = os.environ) -> int:
+    return _integer(environ, "ORYLUNEX_MCP_PORT", 8765, MAX_PORT)
+
+
+def mcp_url(environ: Mapping[str, str] = os.environ) -> str | None:
+    """ORYLUNEX_MCP_URL without a final slash, or None when it is not set."""
+    url = environ.get("ORYLUNEX_MCP_URL", "").strip().rstrip("/")
+    return url or None
+
+
+def allowed_hosts(environ: Mapping[str, str] = os.environ) -> frozenset[str]:
+    """The host names the server answers to: the local ones, the
+    address it listens on unless that is every network, and ORYLUNEX_ALLOWED_HOSTS. Lowercase, without ports."""
+    listening = environ.get("ORYLUNEX_HOST", "").strip().strip("[]").lower()
+    names = {name.strip().lower() for name in environ.get("ORYLUNEX_ALLOWED_HOSTS", "").split(",")}
+    names.add(listening)
+    return LOCAL_HOSTS | {name for name in names if _names_a_host(name)}
+
+
+@dataclass(frozen=True)
+class ServerConfig:
+    """What the web app reads from the environment, read and checked once, when it is built."""
+
+    db_path: Path
+    files_dir: Path
+    read_connections: int
+    max_files_bytes: int | None
+    trusted_proxy: str | None
+    scheduler_interval: int
+    slow_request_ms: int
+    allowed_hosts: frozenset[str]
+    secure_cookies: bool
+    mcp_url: str | None
+
+
+def load(
+    db_path: Path | str | None = None,
+    files_dir_path: Path | str | None = None,
+    environ: Mapping[str, str] = os.environ,
+) -> ServerConfig:
+    """The configuration of the web app; the paths given win over those of the environment. ValueError names the first
+    variable that cannot be read."""
+    db = Path(db_path or database_path(environ))
+    return ServerConfig(
+        db_path=db,
+        files_dir=Path(files_dir_path or files_dir(db, environ)),
+        read_connections=read_connections(environ),
+        max_files_bytes=max_files_bytes(environ),
+        trusted_proxy=trusted_proxy(environ),
+        scheduler_interval=scheduler_interval(environ),
+        slow_request_ms=slow_request_ms(environ),
+        allowed_hosts=allowed_hosts(environ),
+        secure_cookies=secure_cookies(environ),
+        mcp_url=mcp_url(environ),
+    )

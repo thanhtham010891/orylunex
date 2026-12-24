@@ -1,0 +1,28 @@
+# The uv workspace: one lock file and one environment (.venv here) for every Python package under apps/.
+[tool.uv.workspace]
+members = ["apps/server"]
+
+[tool.uv]
+# The last version with a wheel for Macs with an Intel processor: without one, installing compiles it, for minutes and
+# with tools few people have. It comes with `mcp`. Its known holes are in reading X.509 and PKCS#7: Orylunex
+# does neither.
+constraint-dependencies = ["cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, I imports, B bugbear, UP pyupgrade, SIM simplify, C4 comprehensions,
+# RUF ruff's own, PL a few of pylint, S bandit (security), DTZ naive datetimes, T20 print.
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "C4", "RUF", "PLE", "PLW", "S", "DTZ", "T20"]
+
+[tool.ruff.lint.isort]
+# The scripts import the server package as their own.
+known-first-party = ["orylunex"]
+
+[tool.ruff.lint.per-file-ignores]
+# The scripts talk to a terminal.
+"scripts/**/*.py" = ["T201"]
+# The load script starts this app's own server with a fixed command (no input in it) to measure it locally.
+"scripts/server/load.py" = ["T201", "S603"]

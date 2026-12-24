@@ -1,0 +1,61 @@
+{
+  "name": "orylunex-web",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "size": "node ../../scripts/web/check/size.mjs",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage && node ../../scripts/web/check/coverage.mjs",
+    "coverage:update": "vitest run --coverage && node ../../scripts/web/check/coverage.mjs --update",
+    "api-types": "node ../../scripts/web/api/types.mjs",
+    "e2e": "pnpm run build && playwright test",
+    "perf": "pnpm run build && node ../../scripts/web/perf.mjs",
+    "profile": "PROFILE=1 vitest run --silent=false",
+    "lint": "eslint .",
+    "format": "prettier --write . ../../scripts/web",
+    "format:check": "prettier --check . ../../scripts/web",
+    "check": "node ../../scripts/web/api/types.mjs --check && pnpm run lint && pnpm run format:check && pnpm run test:coverage && pnpm run build && pnpm run size"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "react-router": "^7.18.7",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@playwright/test": "catalog:",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vitest/eslint-plugin": "1.6.27",
+    "eslint": "^9.39.5",
+    "eslint-plugin-boundaries": "^7.4.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "fast-check": "^5.0.0",
+    "jsdom": "^31.2.0",
+    "prettier": "catalog:",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2"
+  }
+}

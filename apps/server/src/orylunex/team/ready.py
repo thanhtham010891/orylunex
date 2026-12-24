@@ -1,0 +1,223 @@
+"""What a runner that opens one session per task asks: which tasks an agent can work on now, what the milestones of a
+project still wait for, and what is there for its PM. SQL only; every read is of one project."""
+
+from dataclasses import dataclass, field
+
+from orylunex.core.repository import Repository, scalar_int
+from orylunex.core.status import UNFINISHED_SQL
+from orylunex.team.repository import can_act
+
+MAX_TASKS = 100
+MAX_MILESTONES = 10
+MAX_LOOSE = 200
+
+URGENT_FIRST = (
+    " ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, t.due IS NULL, t.due, t.id"
+)
+
+# The unfinished milestones of a project (`?`), and the tasks that block one directly: each belongs to that milestone,
+# or to none when it blocks several (`n`).
+_MILESTONES = (
+    "ms AS (SELECT id, due FROM tasks WHERE project_id = ? AND deleted_at IS NULL AND type = 'milestone'"
+    f" AND status IN {UNFINISHED_SQL}),"
+    " member AS (SELECT d.blocked_by_id AS task_id, MIN(d.task_id) AS milestone_id, COUNT(*) AS n"
+    " FROM ms JOIN task_dependencies d ON d.task_id = ms.id GROUP BY d.blocked_by_id)"
+)
+
+
+def _waits() -> str:
+    """What an unfinished task `t` waits for; the question is one of its assignee's own, as in `can_act`."""
+    return (
+        "CASE WHEN EXISTS (SELECT 1 FROM questions q WHERE q.task_id = t.id AND q.asked_by = t.assignee_id"
+        " AND q.answer IS NULL) THEN 'question'"
+        " WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.blocked_by_id"
+        f" WHERE d.task_id = t.id AND b.deleted_at IS NULL AND b.status IN {UNFINISHED_SQL}) THEN 'blocker'"
+        " WHEN t.status = 'pending' THEN 'pending' END"
+    )
+
+
+# By a person; without an author nor a `via`: recorded before people signed in.
+_BY_A_PERSON = (
+    "((e.actor_id IS NULL AND e.via IS NULL)"
+    " OR EXISTS (SELECT 1 FROM actors pa WHERE pa.id = e.actor_id AND pa.kind = 'human'))"
+)
+
+# Who had the task `t` right after the event `e`: told by the last change of assignee up to then, else by where the
+# first one after it came from, else by the task. It never changes afterwards, whoever gets the task later.
+_CHANGED_HANDS = "a.task_id = t.id AND a.type = 'updated' AND json_type(a.changes, '$.assignee') IS NOT NULL"
+_HAD_IT = (
+    f"CASE WHEN EXISTS (SELECT 1 FROM events a WHERE {_CHANGED_HANDS} AND a.id <= e.id)"
+    " THEN (SELECT json_extract(a.changes, '$.assignee.to.id') FROM events a"
+    f" WHERE {_CHANGED_HANDS} AND a.id <= e.id ORDER BY a.id DESC LIMIT 1)"
+    f" WHEN EXISTS (SELECT 1 FROM events a WHERE {_CHANGED_HANDS} AND a.id > e.id)"
+    " THEN (SELECT json_extract(a.changes, '$.assignee.from.id') FROM events a"
+    f" WHERE {_CHANGED_HANDS} AND a.id > e.id ORDER BY a.id LIMIT 1)"
+    " ELSE t.assignee_id END"
+)
+_QUESTION = "SELECT 1 FROM questions q WHERE q.id = json_extract(e.changes, '$.question_id')"
+
+
+@dataclass(frozen=True)
+class ReadyTask:
+    """A task the agent can work on. `turn`: the newest event that gave it something to do there (0: none, a task it
+    made for itself)."""
+
+    id: int
+    status_name: str | None
+    priority: str
+    milestone: int | None
+    turn: int
+
+
+@dataclass(frozen=True)
+class Note:
+    event: int
+    who: str | None  # None: recorded before people signed in
+    by_a_person: bool
+    text: str
+
+
+@dataclass(frozen=True)
+class OpenTask:
+    id: int
+    status_name: str | None
+    assignee_id: int | None
+    waits: str | None  # question, blocker or pending
+
+
+@dataclass
+class ReadyMilestone:
+    id: int
+    tasks: int  # finished ones included
+    open: list[OpenTask] = field(default_factory=list)
+
+
+class ReadyRepository(Repository):
+    def tasks(self, me: int, project_id: int) -> list[ReadyTask]:
+        """The tasks `actionable_counts` counts for this agent in this project, the most urgent first."""
+        rows = self._db.query(
+            f"WITH {_MILESTONES}, mine AS (SELECT t.id, t.status_id, t.priority, t.due FROM tasks t"
+            f" WHERE t.assignee_id = ? AND t.project_id = ?{can_act()}{URGENT_FIRST} LIMIT ?)"
+            " SELECT t.id, s.name, t.priority, m.milestone_id, COALESCE((SELECT MAX(e.id) FROM events e"
+            " WHERE e.task_id = t.id AND e.actor_id IS NOT ? AND (e.type = 'created'"
+            " OR (e.type = 'updated' AND json_extract(e.changes, '$.assignee.to.id') = ?)"
+            f" OR (e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?))"
+            f" OR (e.type = 'commented' AND {_BY_A_PERSON}))), 0) AS turn"
+            " FROM mine t LEFT JOIN project_statuses s ON s.id = t.status_id"
+            f" LEFT JOIN member m ON m.task_id = t.id AND m.n = 1{URGENT_FIRST}",
+            (project_id, me, project_id, MAX_TASKS, me, me, me),
+        )
+        return [ReadyTask(r[0], r[1], r[2], r[3], r[4]) for r in rows]
+
+    def notes(self, me: int, task_id: int, after: int, limit: int) -> list[Note]:
+        """What people wrote on a task since an event, and the answers to the agent's questions there, the oldest
+        first."""
+        rows = self._db.query(
+            "SELECT e.id, a.name, COALESCE(a.kind, 'human'), CASE e.type WHEN 'answered' THEN (SELECT aq.answer"
+            " FROM questions aq WHERE aq.id = json_extract(e.changes, '$.question_id'))"
+            " ELSE json_extract(e.changes, '$.body') END"
+            " FROM events e LEFT JOIN actors a ON a.id = e.actor_id WHERE e.task_id = ? AND e.id > ?"
+            f" AND e.actor_id IS NOT ? AND ((e.type = 'commented' AND {_BY_A_PERSON})"
+            f" OR (e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?))) ORDER BY e.id LIMIT ?",
+            (task_id, after, me, me, limit),
+        )
+        return [Note(r[0], r[1], r[2] == "human", r[3] or "") for r in rows]
+
+    def milestones(self, project_id: int) -> list[ReadyMilestone]:
+        """The first unfinished milestones, by due date, with the tasks that belong to each: a milestone that blocks
+        another is not one of its tasks. CROSS JOIN: SQLite then starts from the milestones and looks their tasks up;
+        left to choose, it walks every task of the project."""
+        first = f"{_MILESTONES}, first AS (SELECT id, due FROM ms ORDER BY due IS NULL, due, id LIMIT ?)"
+        belong = (
+            " CROSS JOIN member m ON m.milestone_id = first.id AND m.n = 1"
+            " CROSS JOIN tasks t ON t.id = m.task_id AND t.project_id = ? AND t.deleted_at IS NULL"
+            " AND t.type <> 'milestone'"
+        )
+        found = {
+            r[0]: ReadyMilestone(r[0], r[1])
+            for r in self._db.query(
+                f"WITH {first} SELECT first.id, (SELECT COUNT(*) FROM member m CROSS JOIN tasks t ON t.id = m.task_id"
+                " WHERE m.milestone_id = first.id AND m.n = 1 AND t.project_id = ? AND t.deleted_at IS NULL"
+                " AND t.type <> 'milestone') FROM first ORDER BY first.due IS NULL, first.due, first.id",
+                (project_id, MAX_MILESTONES, project_id),
+            )
+        }
+        for r in self._db.query(
+            f"WITH {first} SELECT first.id, t.id, s.name, t.assignee_id, {_waits()} FROM first{belong}"
+            f" LEFT JOIN project_statuses s ON s.id = t.status_id WHERE t.status IN {UNFINISHED_SQL} ORDER BY t.id",
+            (project_id, MAX_MILESTONES, project_id),
+        ):
+            found[r[0]].open.append(OpenTask(r[1], r[2], r[3], r[4]))
+        return list(found.values())
+
+    def loose(self, project_id: int) -> tuple[list[OpenTask], int]:
+        """The unfinished tasks someone has, or an agent began, that belong to no unfinished milestone, or to several;
+        and how many of these are neither here nor in `milestones`. One begun that nobody has any more is told too: a
+        runner would take it for finished."""
+        assigned = (
+            " FROM tasks t LEFT JOIN member m ON m.task_id = t.id AND m.n = 1 WHERE t.project_id = ?"
+            f" AND t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL} AND t.type <> 'milestone'"
+            " AND (t.assignee_id IS NOT NULL OR EXISTS (SELECT 1 FROM agent_sessions a WHERE a.task_id = t.id))"
+        )
+        rows = self._db.query(
+            f"WITH {_MILESTONES}, few AS (SELECT t.id, t.status_id, t.assignee_id, t.status{assigned}"
+            " AND m.task_id IS NULL ORDER BY t.id LIMIT ?)"
+            f" SELECT t.id, s.name, t.assignee_id, {_waits()} FROM few t"
+            " LEFT JOIN project_statuses s ON s.id = t.status_id ORDER BY t.id",
+            (project_id, project_id, MAX_LOOSE),
+        )
+        unlisted = scalar_int(
+            self._db.query(
+                f"WITH {_MILESTONES}, first AS (SELECT id FROM ms ORDER BY due IS NULL, due, id LIMIT ?)"
+                f" SELECT COUNT(*){assigned} AND (m.task_id IS NULL"
+                " OR m.milestone_id NOT IN (SELECT id FROM first))",
+                (project_id, MAX_MILESTONES, project_id),
+            )
+        )
+        return [OpenTask(r[0], r[1], r[2], r[3]) for r in rows], unlisted - len(rows)
+
+    def pm_events(self, me: int, project_id: int) -> tuple[int, int]:
+        """The newest event that ever gave the PM something, dealt with or not, and the newest one not its own; 0 for
+        none. Tasks in the trash count too, or trashing one would tell an older event as the newest."""
+        gave = (
+            f"(e.type = 'created' AND {_HAD_IT} = ?)"
+            " OR (e.type = 'updated' AND json_extract(e.changes, '$.assignee.to.id') = ?)"
+            f" OR (e.type = 'asked' AND EXISTS ({_QUESTION} AND q.recipient_id = ?))"
+            f" OR (e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?))"
+            " OR (e.type = 'commented' AND (EXISTS (SELECT 1 FROM actor_mentions am"
+            f" WHERE am.event_id = e.id AND am.actor_id = ?) OR ({_BY_A_PERSON} AND ({_HAD_IT} = ?"
+            " OR EXISTS (SELECT 1 FROM questions q WHERE q.task_id = t.id AND q.asked_by = ?"
+            " AND q.asked_at <= e.created_at)))))"
+        )
+        row = self._db.query(
+            f"SELECT COALESCE(MAX(CASE WHEN {gave} THEN e.id END), 0), COALESCE(MAX(e.id), 0)"
+            " FROM tasks t JOIN events e ON e.task_id = t.id WHERE t.project_id = ? AND e.actor_id IS NOT ?",
+            (me, me, me, me, me, me, me, project_id, me),
+        )[0]
+        return row[0], row[1]
+
+    def handover(self, me: int, project_id: int) -> list[int]:
+        """The unfinished milestones whose tasks, at least one, are all finished, and on which no question of the PM
+        waits: it asks the people there or, once they approved, finishes the milestone."""
+        blockers = (
+            "SELECT 1 FROM task_dependencies d JOIN tasks t ON t.id = d.blocked_by_id WHERE d.task_id = ms.id"
+            " AND t.deleted_at IS NULL AND t.type <> 'milestone'"
+        )
+        rows = self._db.query(
+            f"WITH {_MILESTONES} SELECT ms.id FROM ms WHERE EXISTS ({blockers})"
+            f" AND NOT EXISTS ({blockers} AND t.status IN {UNFINISHED_SQL})"
+            " AND NOT EXISTS (SELECT 1 FROM questions q WHERE q.task_id = ms.id AND q.asked_by = ?"
+            " AND q.answer IS NULL) ORDER BY ms.due IS NULL, ms.due, ms.id LIMIT ?",
+            (project_id, me, MAX_MILESTONES),
+        )
+        return [r[0] for r in rows]
+
+    def unassigned(self, project_id: int) -> int:
+        """How many unfinished tasks of a project nobody has."""
+        return scalar_int(
+            self._db.query(
+                "SELECT COUNT(*) FROM tasks WHERE project_id = ? AND deleted_at IS NULL AND assignee_id IS NULL"
+                f" AND type <> 'milestone' AND status IN {UNFINISHED_SQL}",
+                (project_id,),
+            )
+        )

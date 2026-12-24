@@ -1,0 +1,83 @@
+"""Files and folders only this system user can read: the database, its folder and the attachments. What exists keeps its
+mode: `orylunex serve` warns about one that others can read (cli.py)."""
+
+import os
+import stat
+import sys
+from contextlib import suppress
+from pathlib import Path
+from typing import BinaryIO
+
+FOLDER_MODE = 0o700
+FILE_MODE = 0o600
+_OTHERS_READ = stat.S_IRGRP | stat.S_IROTH
+
+
+def private_folder(path: Path) -> None:
+    """Creates the folder, and its missing parents, for this user only."""
+    missing = []
+    folder = path
+    while not folder.exists():
+        missing.append(folder)
+        folder = folder.parent
+    for folder in reversed(missing):  # one by one: Path.mkdir(parents=True) gives the parents the default mode
+        folder.mkdir(mode=FOLDER_MODE, exist_ok=True)
+
+
+def private_file(path: Path) -> None:
+    """Creates the file, empty, for this user only; one that exists is left as it is."""
+    with suppress(FileExistsError):
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, FILE_MODE))
+
+
+def write_private(path: Path, data: bytes) -> None:
+    """A new file with these bytes, for this user only."""
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, FILE_MODE), "wb") as file:
+        file.write(data)
+
+
+def put_new(written: Path, path: Path) -> None:
+    """Gives the finished file `written` the name `path`, whole or not at all; FileExistsError if there is one."""
+    try:
+        os.link(written, path)
+    except FileExistsError:
+        raise
+    except OSError:  # FAT, exFAT and some network shares have no hard links: an empty file takes the name just before
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, FILE_MODE))
+        written.replace(path)
+
+
+def take(path: Path) -> BinaryIO | None:
+    """Locks the file `path`, made when missing, until what it returns is closed or this process ends, however it does.
+    BlockingIOError: another process has it. None: it cannot be locked here (Windows, some network drives)."""
+    if sys.platform == "win32":
+        return None
+    import fcntl
+
+    try:
+        private_folder(path.parent)
+        private_file(path)
+        file = path.open("rb")
+    except OSError:
+        return None  # what cannot be written here is said by whoever writes next
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        file.close()
+        raise
+    except OSError:
+        file.close()
+        return None
+    return file
+
+
+def readable_by_others(path: Path) -> int | None:
+    """The mode `path` should have, when its group or others can read it now; None when they cannot, or when there is
+    nothing there."""
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        return None
+    if not mode & _OTHERS_READ:
+        return None
+    return FOLDER_MODE if stat.S_ISDIR(mode) else FILE_MODE

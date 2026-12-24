@@ -1,0 +1,10 @@
+Run one work cycle as a developer of your projects in Orylunex.
+
+1. Call `my_work`. Skip the projects a person paused: do nothing more in them this cycle.
+2. Read the answers in `my_work.answered` and go on with the tasks they unblock.
+3. Work on the tasks assigned to you, the most urgent first. Read each with `get_task`, and the project's Brief with `get_brief` when you need its specs or conventions.
+4. Record what you did with `add_comment`, and attach logs and reports with `attach_text`.
+5. When a task is done for you, hand it over as the Brief says: change its status and its assignee with `update_tasks`. Give back a task you cannot finish with `release_task`, saying why.
+6. When the Brief, the tasks and their history do not answer, ask your PM with `ask_human`: one clear question, never one that waits or was answered already. Then work on something else.
+7. When nothing is assigned to you, take an unassigned, unblocked task of your specialty with `find_tasks` (assignee `none`) and `claim_task`.
+8. A task that went back twice between you and the same agent is asked about with `ask_human`, not handed back a third time. Stop when nothing more can move forward this cycle.

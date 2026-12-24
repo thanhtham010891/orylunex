@@ -1,0 +1,88 @@
+[project]
+name = "orylunex"
+version = "0.1.0"
+description = "Task and project management for teams that plan their work against dates"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES"]
+requires-python = ">=3.12"
+dependencies = [
+    "croniter>=7.0.0",
+    "fastapi>=0.166",
+    "python-multipart>=0.0.20",
+    "tzdata>=2026.6",
+    "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+# `orylunex mcp`: the AI assistant of the user works with the plans.
+mcp = ["mcp>=2.3,<3"]
+
+[project.scripts]
+orylunex = "orylunex.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "httpx>=0.27",
+    "ruff>=0.17.7",
+    "mypy>=2.4.1",
+    "mcp>=2.3,<3",
+    "hypothesis>=6.177.0",
+    "pytest-xdist>=3.9.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.13"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v"
+
+[tool.ruff]
+# The rules of the workspace (../../pyproject.toml), and the exceptions of this package below.
+extend = "../../pyproject.toml"
+extend-exclude = ["src/orylunex/static"]
+
+[tool.ruff.lint.per-file-ignores]
+# SQL text is built from module constants (column lists, fixed fragments, enum values); every value goes through a
+# placeholder. Reviewed when the rule came in; a new f-string in SQL is still read in review.
+"src/orylunex/*/repository.py" = ["S608"]
+# The SQL of what a runner may start: a repository in a module of its own, as team/repository.py is long enough.
+"src/orylunex/team/ready.py" = ["S608"]
+"src/orylunex/team/sessions.py" = ["S608"]
+# Pieces of SQL the repositories share; what they are built from is typed as a list of literals.
+"src/orylunex/core/placing.py" = ["S608"]
+# `orylunex orbit` runs git, the setup command of the orbit file and Claude Code: each a list of words, never a shell.
+"src/orylunex/runner/*.py" = ["S603", "S607"]
+# It opens the address of the orbit file, which `clean_mcp_url` holds to http and https.
+"src/orylunex/runner/server.py" = ["S310"]
+# Request models are pydantic models: their mutable defaults are copied for each instance.
+"src/orylunex/*/api.py" = ["RUF012"]
+# The command line talks to a terminal.
+"src/orylunex/cli.py" = ["T201"]
+"src/orylunex/*/cli.py" = ["T201"]
+# The test of Start orbit runs the script it writes, with bash and git, against fake programs in a scratch folder:
+# fixed commands, no input from outside the test.
+"tests/launch/test_start_script.py" = ["S603"]
+# The tests of the runner use real git repositories in scratch folders.
+"tests/runner/*.py" = ["S603", "S607"]
+# It prints what Claude Code prints.
+"tests/runner/fake_claude.py" = ["T201"]
+# Tests: plain asserts; fixed fake secrets and SQL; seeded random data; a few API tests against the app's real
+# clock build dates from today with margins of days.
+"tests/*" = ["S101", "S105", "S311", "S608", "DTZ011"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/orylunex"]
+strict = true
+warn_unreachable = true
+
+# croniter ships no type information (and types-croniter is not a dependency): its names are typed Any. Only
+# schedules/rules.py uses it.
+[[tool.mypy.overrides]]
+module = ["croniter", "croniter.*"]
+ignore_missing_imports = true

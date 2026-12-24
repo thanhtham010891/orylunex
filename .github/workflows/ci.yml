@@ -1,0 +1,72 @@
+# The checks of scripts/, on pull requests into main and on main itself. It only reads the repository: no secret, no
+# deployment. The end-to-end tests are left out, as they take many minutes: run `pnpm -C apps/web run e2e` yourself.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore: ["**.md", "assets/**"]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "assets/**"]
+  workflow_dispatch: # by hand, from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The actions are pinned to a commit: a tag can be moved.
+jobs:
+  server:
+    name: Server, Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+      - run: scripts/server/check.sh
+
+  # A job of its own, to skip it in a private repository: there, minutes on macOS cost several times those on Linux.
+  server-macos:
+    name: Server on macOS, Python 3.14
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked
+      - run: scripts/server/check.sh
+
+  web:
+    name: Web UI, Node.js 22
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Its version is the packageManager of package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22 # the oldest that package.json allows
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/web/check.sh

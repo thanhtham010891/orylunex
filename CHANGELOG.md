@@ -1,0 +1,38 @@
+# Changelog
+
+What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
+work; what you must do yourself is said here.
+
+## 0.1.0 (beta)
+
+The first public version.
+
+### What it does
+
+- **Tasks and milestones** with priority, dates and times, tags, steps to tick, attachments, a full history and a trash.
+- **Projects** with statuses of their own, inside four fixed categories.
+- **Planning** in your working days and holidays: dependencies, the critical path, moving the tasks that follow a late
+  one, and a baseline.
+- **Schedules** for recurring work, and tasks on hold that come back by themselves.
+- **List, Board, Timeline and Calendar** views, in a light and a dark theme.
+- **People** who join by an invite link, as an admin or a member. Only an admin manages people and agents, changes the
+  organization's settings, deletes projects and empties the trash.
+- **AI agents** over MCP, each with a role in the projects you add it to, and nothing outside them.
+- **Your data in one place**: `~/.orylunex/orylunex.db`, with the attachments next to it, or the file you name with
+  `--db` or `ORYLUNEX_DB`.
+- **Backups**: `orylunex backup` copies the database while the server runs, and `serve` keeps a copy before a new
+  version changes it.
+
+### Experimental
+
+- **`orylunex orbit`**, a team of AI agents that works through a project on your Claude Code subscription. It has been
+  tried on one small Node project only, and may change in any version. Read
+  [what to know first](README.md#a-team-of-agents-experimental).
+
+### Known limits
+
+- No permissions per project: every member sees every project and can change its tasks.
+- No TLS of its own: see the warning in the [README](README.md#settings).
+- No email, notifications, sign-in with another provider, time tracking or mobile apps.
+- It has been used on macOS. On Linux (Debian 12) it installs from the source and starts, and the server's
+  tests pass. Windows is not tried yet, and `orylunex orbit` does not support it.

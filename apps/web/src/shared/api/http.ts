@@ -1,0 +1,146 @@
+/** HTTP helpers shared by the feature APIs: requests, error bodies, query strings. */
+import { signInKey, tellSignedOut } from "./signInKey";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    /** `version_conflict` or `duplicate_name` for 409 responses. */
+    readonly code?: string,
+    /** The whole JSON error body (e.g. `current` for `version_conflict`, `blockers` for `blocked`). */
+    readonly body?: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+
+  get current(): unknown {
+    return this.body?.current;
+  }
+}
+
+/** Tasks that must be done first, from a `blocked` 409. */
+export function blockersOf(err: unknown): { id: number; title: string }[] | null {
+  if (!(err instanceof ApiError) || err.code !== "blocked") return null;
+  // The body of a 409 "blocked" lists the blocking tasks.
+  return (err.body?.blockers as { id: number; title: string }[] | undefined) ?? [];
+}
+
+/** The 409 raised when the object was changed by someone else since it was loaded. */
+export function versionConflict<T>(err: unknown): T | null {
+  // A version conflict carries the object as it is now; the caller names its type.
+  return err instanceof ApiError && err.code === "version_conflict" ? (err.current as T) : null;
+}
+
+/**
+ * Whether only an admin may do what was refused. A page an admin has open gives way to a member's once they are one, so
+ * its forms say this in a toast: an error written in the form would go with it.
+ */
+export const adminOnly = (err: unknown): boolean => err instanceof ApiError && err.code === "admin_only";
+
+interface ValidationIssue {
+  loc?: (string | number)[];
+  msg?: string;
+}
+
+/** Turn FastAPI error bodies (string detail or a list of validation issues) into one message. */
+function errorMessage(body: unknown, status: number): string {
+  // Error bodies are JSON objects, or null when the body was not JSON.
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    // A list `detail` is FastAPI's list of validation issues.
+    return (detail as ValidationIssue[])
+      .map((issue) => {
+        const field = (issue.loc ?? []).filter((p) => p !== "body" && p !== "query").join(".");
+        return field ? `${field}: ${issue.msg}` : (issue.msg ?? "Invalid value");
+      })
+      .join("; ");
+  }
+  return `Request failed (${status})`;
+}
+
+/** The newest event when the last write of this page was done; and that of when it last loaded all it shows after one,
+ * which it need not load again for the events up to there. */
+export const events = { written: 0, loaded: 0 };
+
+export async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  // FormData bodies set their own multipart Content-Type (with the boundary).
+  const jsonBody = typeof init.body === "string";
+  const key = signInKey();
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      // The server serves a write from a browser that sends no Origin only with a header another site's page cannot
+      // send: uploads and writes without a body need this one.
+      "X-Requested-With": "orylunex",
+      ...(key ? { "X-Orylunex-Key": key } : {}),
+      ...(jsonBody ? { "Content-Type": "application/json" } : {}),
+      ...init.headers,
+    },
+  });
+  if (!res.ok) {
+    // An error body is a JSON object, or null when it is not JSON.
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const code = typeof body?.code === "string" ? body.code : undefined;
+    if (code === "signed_out") tellSignedOut(key);
+    throw new ApiError(errorMessage(body, res.status), res.status, code, body ?? undefined);
+  }
+  events.written = Number(res.headers.get("X-Orylunex-Event")) || events.written;
+  return res;
+}
+
+/** How long a read may take: over a VPN that dropped, it might never end. */
+export const READ_WITHIN_MS = 30_000;
+
+/**
+ * Sends a request and reads its answer. A read that takes too long is given up as a network error, so it is tried
+ * again as after one. Not a write: it may have been saved. Nor what `request` alone sends: a file may take longer.
+ */
+async function answer<T>(path: string, init: RequestInit | undefined, read: (res: Response) => Promise<T>): Promise<T> {
+  if (init?.method && init.method !== "GET") return read(await request(path, init));
+  const late = new AbortController();
+  const timer = setTimeout(
+    () => late.abort(new TypeError(`No answer within ${READ_WITHIN_MS / 1000} seconds`)),
+    READ_WITHIN_MS,
+  );
+  try {
+    const signal = init?.signal ? AbortSignal.any([init.signal, late.signal]) : late.signal;
+    return await read(await request(path, { ...init, signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const json = <T>(path: string, init?: RequestInit): Promise<T> =>
+  // The response's shape is the API contract's; the caller names it (types generated by `pnpm run api-types`).
+  answer(path, init, (res) => res.json() as Promise<T>);
+
+export const send = (method: string, data?: unknown): RequestInit => ({
+  method,
+  body: data === undefined ? undefined : JSON.stringify(data),
+});
+
+/** A query string of `params`, without the empty ones; a list repeats its parameter (`tag=a&tag=b`). */
+export function qs(params: object): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined && item !== null && item !== "") search.append(key, String(item));
+    }
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+}
+
+/** A list endpoint whose total number of matches is in `X-Total-Count`. */
+export const page = <T>(path: string, init?: RequestInit): Promise<Page<T>> =>
+  answer(path, init, async (res) => ({
+    // A list endpoint returns a JSON array of T (see json()).
+    items: (await res.json()) as T[],
+    total: Number(res.headers.get("X-Total-Count") ?? 0),
+  }));

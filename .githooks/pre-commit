@@ -1,0 +1,37 @@
+#!/bin/sh
+# Runs the checks that the staged files can break. Turn it on once per clone:
+#   git config core.hooksPath .githooks
+# It checks the working tree, so stage everything you changed before committing.
+# Never skip it with --no-verify: fix the failure instead.
+set -e
+
+staged=$(git diff --cached --name-only)
+[ -n "$staged" ] || exit 0
+
+python=false
+web=false
+# One path per line (a path may hold spaces); a here-document keeps the loop in this shell, so its flags stay set.
+while IFS= read -r path; do
+  case "$path" in
+    apps/web/* | scripts/web/*) web=true ;;
+    # The web UI's types are generated from the API's snapshot: pnpm run check fails when they were not regenerated.
+    apps/server/tests/snapshots/openapi.json) python=true; web=true ;;
+    apps/server/* | scripts/server/*) python=true ;;
+  esac
+done <<EOF
+$staged
+EOF
+
+root=$(git rev-parse --show-toplevel)
+if $python; then
+  echo "pre-commit: scripts/server/check.sh"
+  "$root/scripts/server/check.sh"
+elif $web; then
+  # The route list and the strict settings of the web UI are checked by pytest.
+  echo "pre-commit: uv run pytest -q tests/test_web_ui.py"
+  (cd "$root/apps/server" && uv run pytest -q tests/test_web_ui.py)
+fi
+if $web; then
+  echo "pre-commit: scripts/web/check.sh"
+  "$root/scripts/web/check.sh"
+fi
