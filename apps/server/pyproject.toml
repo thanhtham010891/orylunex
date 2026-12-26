@@ -16,7 +16,18 @@ dependencies = [
 
 [project.optional-dependencies]
 # `orylunex mcp`: the AI assistant of the user works with the plans.
-mcp = ["mcp>=2.3,<3"]
+mcp = [
+    "mcp>=2.3,<3",
+    # It comes with mcp. The last version with a wheel for Macs with an Intel processor: without one, installing compiles
+    # it, for minutes and with tools few people have. Its known holes are in reading X.509 and PKCS#7: Orylunex does
+    # neither.
+    "cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
+
+[project.urls]
+Repository = "https://github.com/thanhtham010891/orylunex"
+Changelog = "https://github.com/thanhtham010891/orylunex/blob/main/CHANGELOG.md"
+Issues = "https://github.com/thanhtham010891/orylunex/issues"
 
 [project.scripts]
 orylunex = "orylunex.cli:main"

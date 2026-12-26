@@ -16,6 +16,7 @@ work; what you must do yourself is said here.
 - A database is served once also when a second `orylunex serve` reaches it through a symbolic link. A server of 0.1.0
   started through such a link is not seen: stop it before you upgrade.
 - `orylunex serve` stops when the database is a link to a drive or folder that is not there, and makes no new one.
+- `orylunex[mcp]` installs from PyPI on Macs with an Intel processor, without a compiler.
 - `orylunex account setup` prints the address the server listens on, no longer always `127.0.0.1`.
 - With a database opened through a link, the settings shown for an agent name the link, so that the agent finds the same
   attachments as the server.
