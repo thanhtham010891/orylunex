@@ -4,6 +4,7 @@ Whoever runs it already reaches the database file."""
 import argparse
 import getpass
 import sys
+from collections.abc import Callable
 
 from orylunex.accounts.service import AccountService
 from orylunex.core.errors import InvalidError
@@ -37,10 +38,12 @@ def read_password(from_stdin: bool) -> str:
     return first
 
 
-def run_account_command(args: argparse.Namespace, accounts: AccountService, address: str) -> None:
+def run_account_command(args: argparse.Namespace, accounts: AccountService, web_address: Callable[[], str]) -> None:
     """Runs one `orylunex account` command; InvalidError, ConflictError or NotFoundError says why it was refused.
-    `address`: where the web app is, unless its options say otherwise."""
+    `web_address`: where the web app is, unless its options say otherwise. An error of the settings ends `setup` only,
+    before it changes anything."""
     if args.account_command == "setup":
+        address = web_address()
         accounts.check_not_set_up()
         name = args.name
         if name is None:

@@ -19,12 +19,13 @@ def connection_settings(db: Path, agent: Actor, token: str, mcp_url: str | None)
     """The settings of the `orylunex` server of an MCP client, e.g. under "mcpServers": `stdio`, and `http` when
     `orylunex mcp --transport http` is reachable at `mcp_url` (ORYLUNEX_MCP_URL of the web server; None: no
     `http`)."""
+    # The database by the path it was given: a link is not followed, as its attachments and config.toml are next to it.
     # The command found where this one ran from (its virtual environment's), whole: an MCP client starts it with a
     # PATH of its own.
     found = shutil.which("orylunex")
     stdio = {
         "command": str(Path(found).resolve()) if found else "orylunex",
-        "args": ["--db", str(Path(db).resolve()), "mcp", "--as", agent.public_id or ""],
+        "args": ["--db", str(Path(db).absolute()), "mcp", "--as", agent.public_id or ""],
         "env": {CREDENTIAL_VARIABLE: token},
     }
     http = None

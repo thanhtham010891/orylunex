@@ -87,7 +87,8 @@ class SameOrigin:
         if host_name(host) not in self.allowed_hosts:
             refusal = JSONResponse(
                 {
-                    "detail": "This server does not answer to that host name. ORYLUNEX_ALLOWED_HOSTS adds one",
+                    "detail": "This server does not answer to that host name. ORYLUNEX_ALLOWED_HOSTS adds one, or"
+                    " allowed_hosts in config.toml",
                     "code": "unknown_host",
                 },
                 status_code=400,

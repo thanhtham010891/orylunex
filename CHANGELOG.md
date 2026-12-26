@@ -3,6 +3,18 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
+## Unreleased
+
+- **Settings in a file:** `config.toml`, in the folder of the database, takes the place of the environment variables you
+  choose to put there ([Settings](README.md#settings)). Variables work as before and win over the file.
+  A `config.toml` that is already in that folder for something else now stops Orylunex: move one of the two.
+- `orylunex config` shows each setting and where it comes from, and checks the file.
+- A port in `ORYLUNEX_PORT` or `ORYLUNEX_MCP_PORT` that cannot be one stops only the commands that need it, no longer
+  `orylunex backup` and the others.
+- `orylunex account setup` prints the address the server listens on, no longer always `127.0.0.1`.
+- With a database opened through a link, the settings shown for an agent name the link, so that the agent finds the same
+  attachments as the server.
+
 ## 0.1.0 (beta)
 
 The first public version.

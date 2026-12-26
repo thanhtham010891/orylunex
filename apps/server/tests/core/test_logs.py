@@ -85,7 +85,8 @@ def test_a_library_that_writes_an_error_into_its_message_shows_its_first_line(pr
     logging.getLogger("asyncio").error("Task exception was never retrieved\nfuture: %r", quoting_error())
     logging.getLogger("orylunex.test").warning("One\nTwo")
     written = err.getvalue()
-    assert "Task exception was never retrieved (set ORYLUNEX_FULL_TRACEBACKS=1 to see the rest)" in written
+    hint = "(set ORYLUNEX_FULL_TRACEBACKS=1, or full_tracebacks = true in config.toml, to see the rest)"
+    assert f"Task exception was never retrieved {hint}" in written
     assert "Salary" not in written
     assert "One\nTwo" in written
 

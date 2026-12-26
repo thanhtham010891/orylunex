@@ -58,7 +58,8 @@ class PlacesFormatter(DefaultFormatter):
         first, *rest = record.getMessage().split("\n", 1)
         if rest and record.name.split(".")[0] != "orylunex":
             record = copy.copy(record)
-            record.msg, record.args = f"{first} (set ORYLUNEX_FULL_TRACEBACKS=1 to see the rest)", ()
+            hint = "set ORYLUNEX_FULL_TRACEBACKS=1, or full_tracebacks = true in config.toml, to see the rest"
+            record.msg, record.args = f"{first} ({hint})", ()
         return super().format(record)
 
     def formatException(self, ei: Any) -> str:

@@ -22,6 +22,7 @@ def test_another_host_name_is_refused(client, host, path):
     """A page whose name was rebound to this machine's address sends its own name: it reads nothing."""
     response = client.get(path, headers={"Host": host})
     assert (response.status_code, response.json()["code"]) == (400, "unknown_host")
+    assert "allowed_hosts in config.toml" in response.json()["detail"]
 
 
 @pytest.mark.parametrize("host", ["localhost:8000", "LOCALHOST", "127.0.0.1:8000", "[::1]:8000", "localhost."])
