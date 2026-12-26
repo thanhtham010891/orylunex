@@ -3,7 +3,6 @@ import errno
 import ipaddress
 import os
 import shlex
-import socket
 import sqlite3
 import sys
 from collections.abc import Callable
@@ -21,12 +20,14 @@ from orylunex.actors.connection import CREDENTIAL_VARIABLE
 from orylunex.actors.models import Actor, actor_ref
 from orylunex.actors.repository import ActorRepository
 from orylunex.actors.service import ActorService, NotAllowedError
+from orylunex.config_cli import add_config_command, choose_settings
 from orylunex.core.db import Database, DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError
-from orylunex.core.files import readable_by_others, take
+from orylunex.core.files import lock_of, readable_by_others, take, why_no_database
 from orylunex.projects.repository import ProjectRepository
 from orylunex.runner.cli import add_orbit_command, run_orbit_command
 from orylunex.sample import NotEmptyError, add_sample_data
+from orylunex.service_cli import add_service_command, run_service_command
 from orylunex.services import build_services
 
 if TYPE_CHECKING:  # the assistant is imported when `orylunex mcp` runs
@@ -43,7 +44,7 @@ def _port(text: str) -> int:
 
 
 def _host(text: str) -> str:
-    if not text.strip():  # which would be every network
+    if not config.can_be_host(text):
         raise argparse.ArgumentTypeError("an address or a host name")
     return text
 
@@ -57,8 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve = sub.add_parser("serve", help="Run the web app")
-    serve.add_argument("--host", type=_host, default=os.environ.get("ORYLUNEX_HOST") or "127.0.0.1")
-    serve.add_argument("--port", type=_port, default=config.web_port(), help="The port to listen on (default 8764)")
+    serve.add_argument("--host", type=_host, help="The address to listen on (default 127.0.0.1)")
+    serve.add_argument("--port", type=_port, help="The port to listen on (default 8764)")
     serve.add_argument("--reload", action="store_true", help="Auto-reload on code changes (development)")
 
     sub.add_parser("sample", help="Fill an empty database with sample projects, tasks and schedules, to try the app")
@@ -87,13 +88,11 @@ def build_parser() -> argparse.ArgumentParser:
     assistant.add_argument(
         "--host",
         type=_host,
-        default=os.environ.get("ORYLUNEX_MCP_HOST") or "127.0.0.1",
         help="http: the address to listen on (default 127.0.0.1)",
     )
     assistant.add_argument(
         "--port",
         type=_port,
-        default=config.mcp_port(),
         help="http: the port to listen on (default 8765); the endpoint is /mcp",
     )
     assistant.add_argument(
@@ -102,6 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help=f"Changes each agent may make per day, counted by item (1-{MAX_CHANGES_LIMIT}, default 200)",
     )
+    add_config_command(sub)
+    add_service_command(sub)
     add_actor_commands(sub)
     add_account_commands(sub)
     add_orbit_command(sub)
@@ -118,21 +119,19 @@ AGENTS_WARNING = (
 )
 PROXY_WARNING = (
     "Warning: ORYLUNEX_TRUSTED_PROXY names a proxy, but ORYLUNEX_SECURE_COOKIES is off. If people reach that proxy over"
-    " HTTPS, set ORYLUNEX_SECURE_COOKIES=1: browsers then send the session over HTTPS only."
+    " HTTPS, set ORYLUNEX_SECURE_COOKIES=1, or secure_cookies = true in config.toml: browsers then send the session"
+    " over HTTPS only."
 )
 MCP_MISSING = (
     "Error: this command needs the package mcp. install.sh of the release installs it with Orylunex: run it again. In a"
     " clone: uv sync --extra mcp"
-)
-LOCAL_DB_NOTE = (
-    "Note: this uses {used}, not the {local} of this folder. To use that one, put --db {local} right after orylunex."
 )
 ADDRESS_ERROR = "Error: cannot listen on {host}, port {port}: {why}. Nothing was changed."
 ADDRESS_TAKEN = " If Orylunex runs there already, stop it first; or choose another port with --port."
 SERVED_ERROR = "Error: Orylunex serves {db} already. Nothing was changed. Stop that one first."
 NO_NAME_WARNING = (
     "Warning: on {host} it answers other machines only by the names in ORYLUNEX_ALLOWED_HOSTS, which is not set. Set it"
-    " to the address people type, or listen on that address: --host 192.168.1.20"
+    " (or allowed_hosts in config.toml) to the address people type, or listen on that address: --host 192.168.1.20"
 )
 READABLE_WARNING = "Warning: {path} can be read by other users of this machine. Run: chmod {mode:o} {quoted}"
 
@@ -163,38 +162,24 @@ def warn_if_exposed(host: str, db_path: Path) -> None:
             print(READABLE_WARNING.format(path=path, mode=mode, quoted=shlex.quote(str(path))), file=sys.stderr)
 
 
-def choose_database(args: argparse.Namespace) -> None:
-    """Without --db, the file of ORYLUNEX_DB or the default one. With the default, says on standard error that the
-    current folder holds a database too: it is neither opened nor moved."""
-    if args.db is not None:
-        return
-    args.db = config.database_path()
-    if not os.environ.get("ORYLUNEX_DB") and config.LOCAL_DB.is_file():
-        print(LOCAL_DB_NOTE.format(used=args.db, local=config.LOCAL_DB), file=sys.stderr)
-
-
 def serve(args: argparse.Namespace) -> int:
     from orylunex.core import serving
 
     config.load(args.db)  # a setting that cannot be is said here, not in a traceback of uvicorn's
-    if args.db.is_dir():
-        print(f"Error: {args.db} is a folder, not a database file", file=sys.stderr)
+    refused = why_no_database(args.db)
+    if refused is not None:
+        print(f"Error: {refused}", file=sys.stderr)
         return 1
     try:
         # Before the upgrade: whoever holds the port may be the version before, still writing to the file.
         serving.check_address(args.host, args.port)
     except OSError as exc:
-        # asyncio wraps the system's words in its own, except for a name that is not found.
-        if isinstance(exc, socket.gaierror):
-            why = str(exc.strerror)
-        else:  # without a number, asyncio found no address it could try
-            why = os.strerror(exc.errno) if exc.errno else "this machine does not have that address"
         hint = ADDRESS_TAKEN if exc.errno == errno.EADDRINUSE else ""
-        print(ADDRESS_ERROR.format(host=args.host, port=args.port, why=why) + hint, file=sys.stderr)
+        print(ADDRESS_ERROR.format(host=args.host, port=args.port, why=serving.why_not(exc)) + hint, file=sys.stderr)
         return 1
     try:
         # The address does not tell: 0.0.0.0 and 127.0.0.1 can hold one port side by side.
-        lock = take(args.db.with_name(f"{args.db.name}.lock"))
+        lock = take(lock_of(args.db))
     except BlockingIOError:
         print(SERVED_ERROR.format(db=args.db), file=sys.stderr)
         return 1
@@ -384,7 +369,7 @@ def actor(args: argparse.Namespace) -> int:
 def account(args: argparse.Namespace) -> int:
     def run(db: Database) -> None:
         accounts = AccountService(AccountRepository(db), ActorRepository(db))
-        run_account_command(args, accounts, f"http://127.0.0.1:{config.web_port()}")
+        run_account_command(args, accounts, config.web_address)
 
     return on_served_database(args, run)
 
@@ -443,7 +428,11 @@ def run_command(argv: list[str] | None) -> int:
         parser.error("the following arguments are required: --as")
     if args.command == "orbit":  # it reaches Orylunex over HTTP, and opens no database
         return run_orbit_command(args)
-    choose_database(args)
+    if args.command == "service":  # it finds the database and the settings of the service, not of this terminal
+        return run_service_command(args)
+    done = choose_settings(args)
+    if done is not None:
+        return done
     if args.command == "serve":
         return serve(args)
     if args.command == "mcp":

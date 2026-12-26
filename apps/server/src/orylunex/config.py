@@ -1,10 +1,12 @@
-"""Settings read from the environment.
+"""Settings read from the environment. All but ORYLUNEX_DB can also be in `config.toml`, in the folder of the database,
+under the name after ORYLUNEX_ in lowercase: `config_file.py` fills the variables that are not set from it.
 
 ORYLUNEX_DB     SQLite database file (default: ~/.orylunex/orylunex.db)
 ORYLUNEX_FILES  directory of attachment files (default: attachments/ next to the database)
 ORYLUNEX_MAX_FILES_MB        megabytes all attachment files may take together (default 10240; 0: no limit)
 ORYLUNEX_SCHEDULER_INTERVAL  seconds between two passes of the scheduler (default 60; 0: only at startup)
 ORYLUNEX_SLOW_REQUEST_MS     requests that take at least this long are logged (default 200; 0 logs every request)
+ORYLUNEX_READ_CONNECTIONS    read-only connections, so that reads run in parallel (default 2; 0: the writer's is used)
 ORYLUNEX_FULL_TRACEBACKS     1 to log errors with their messages, which can quote what people wrote: for development
                              (default: 0, the type and the place of an error only)
 ORYLUNEX_HOST                the address the server listens on (default 127.0.0.1; set by `orylunex serve --host`)
@@ -41,7 +43,7 @@ def default_db() -> Path:
 
 def _integer(environ: Mapping[str, str], name: str, default: int, maximum: int | None = None) -> int:
     """The integer in `name`, from 0 to `maximum`; `default` when it is not set."""
-    raw = environ.get(name, "")
+    raw = environ.get(name, "").strip()
     if not raw:
         return default
     try:
@@ -67,15 +69,21 @@ def database_path(environ: Mapping[str, str] = os.environ) -> Path:
 
 
 def files_dir(db_path: Path | str, environ: Mapping[str, str] = os.environ) -> Path:
-    return Path(environ.get("ORYLUNEX_FILES") or Path(db_path).parent / "attachments")
+    named = environ.get("ORYLUNEX_FILES", "")
+    return Path(named) if named.strip() else Path(db_path).parent / "attachments"
 
 
 DEFAULT_MAX_FILES_MB = 10 * 1024
 
 
+def max_files_mb(environ: Mapping[str, str] = os.environ) -> int:
+    """Megabytes all attachment files may take together; 0: no limit."""
+    return _integer(environ, "ORYLUNEX_MAX_FILES_MB", DEFAULT_MAX_FILES_MB)
+
+
 def max_files_bytes(environ: Mapping[str, str] = os.environ) -> int | None:
     """Bytes all attachment files may take together; None: no limit."""
-    return _integer(environ, "ORYLUNEX_MAX_FILES_MB", DEFAULT_MAX_FILES_MB) * 1024 * 1024 or None
+    return max_files_mb(environ) * 1024 * 1024 or None
 
 
 DEFAULT_SCHEDULER_INTERVAL = 60
@@ -141,6 +149,31 @@ def _names_a_host(address: str) -> bool:
 MAX_PORT = 65535
 
 
+def can_be_host(text: str) -> bool:
+    """False for an empty text, which would be every network, and for one the system cannot look up at all."""
+    try:
+        text.encode("idna")
+    except UnicodeError:
+        return False
+    return text.strip() != ""
+
+
+def _host(environ: Mapping[str, str], name: str) -> str:
+    """The address to listen on in `name`; this machine alone when it is not set."""
+    host = environ.get(name, "").strip() or "127.0.0.1"
+    if not can_be_host(host):
+        raise SettingError(f"{name} must be an address or a host name")
+    return host
+
+
+def web_host(environ: Mapping[str, str] = os.environ) -> str:
+    return _host(environ, "ORYLUNEX_HOST")
+
+
+def mcp_host(environ: Mapping[str, str] = os.environ) -> str:
+    return _host(environ, "ORYLUNEX_MCP_HOST")
+
+
 def web_port(environ: Mapping[str, str] = os.environ) -> int:
     """The port of the web app, next to the one of the agents."""
     return _integer(environ, "ORYLUNEX_PORT", 8764, MAX_PORT)
@@ -150,19 +183,37 @@ def mcp_port(environ: Mapping[str, str] = os.environ) -> int:
     return _integer(environ, "ORYLUNEX_MCP_PORT", 8765, MAX_PORT)
 
 
+def local_host(environ: Mapping[str, str] = os.environ) -> str:
+    """Where this machine itself reaches the web app: not at the address of every network."""
+    host = web_host(environ)
+    if _names_a_host(host):
+        return host
+    return "::1" if ":" in host else "127.0.0.1"
+
+
+def web_address(environ: Mapping[str, str] = os.environ) -> str:
+    """Where a browser of this machine opens the web app."""
+    host = local_host(environ)
+    return f"http://{f'[{host}]' if ':' in host else host}:{web_port(environ)}"
+
+
 def mcp_url(environ: Mapping[str, str] = os.environ) -> str | None:
     """ORYLUNEX_MCP_URL without a final slash, or None when it is not set."""
     url = environ.get("ORYLUNEX_MCP_URL", "").strip().rstrip("/")
     return url or None
 
 
+def named_hosts(environ: Mapping[str, str] = os.environ) -> tuple[str, ...]:
+    """The names in ORYLUNEX_ALLOWED_HOSTS, lowercase."""
+    names = (name.strip().lower() for name in environ.get("ORYLUNEX_ALLOWED_HOSTS", "").split(","))
+    return tuple(name for name in names if name)
+
+
 def allowed_hosts(environ: Mapping[str, str] = os.environ) -> frozenset[str]:
     """The host names the server answers to: the local ones, the
     address it listens on unless that is every network, and ORYLUNEX_ALLOWED_HOSTS. Lowercase, without ports."""
     listening = environ.get("ORYLUNEX_HOST", "").strip().strip("[]").lower()
-    names = {name.strip().lower() for name in environ.get("ORYLUNEX_ALLOWED_HOSTS", "").split(",")}
-    names.add(listening)
-    return LOCAL_HOSTS | {name for name in names if _names_a_host(name)}
+    return LOCAL_HOSTS | {name for name in (*named_hosts(environ), listening) if _names_a_host(name)}
 
 
 @dataclass(frozen=True)

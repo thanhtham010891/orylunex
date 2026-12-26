@@ -1,5 +1,6 @@
 """Shared fixtures."""
 
+import os
 from datetime import UTC, date, datetime
 
 import pytest
@@ -108,7 +109,18 @@ def filled_service(service):
 
 
 @pytest.fixture(autouse=True)
-def test_client_host(monkeypatch):
+def environment_put_back():
+    """A command fills the environment with its settings (config_file.py): they must not reach the next test."""
+    before = dict(os.environ)
+    yield
+    for name in [name for name in os.environ if name.startswith("ORYLUNEX_")]:
+        if name not in before:
+            del os.environ[name]
+    os.environ.update({name: text for name, text in before.items() if name.startswith("ORYLUNEX_")})
+
+
+@pytest.fixture(autouse=True)
+def test_client_host(environment_put_back, monkeypatch):
     """FastAPI's TestClient sends `Host: testserver`: the tests' server answers to that name besides the local ones
     (tests/core/test_same_origin.py checks the names a real server answers to)."""
     monkeypatch.setenv("ORYLUNEX_ALLOWED_HOSTS", "testserver")

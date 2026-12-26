@@ -4,9 +4,10 @@ requests a limited time only. And it gives up a request that does not arrive in 
 each of these connections holds one of the files the process may open."""
 
 import asyncio
+import os
 import sys
 from contextlib import suppress
-from socket import socket
+from socket import gaierror, socket
 from typing import Any
 
 import h11
@@ -118,6 +119,14 @@ def check_address(host: str, port: int) -> None:
         server.close()
 
     asyncio.run(bind())
+
+
+def why_not(exc: OSError) -> str:
+    """The system's words for what `check_address` raised."""
+    if isinstance(exc, gaierror):
+        return str(exc.strerror)
+    # asyncio wraps them in its own, and without a number, it found no address it could try.
+    return os.strerror(exc.errno) if exc.errno else "this machine does not have that address"
 
 
 def run(app: str, **options: Any) -> None:

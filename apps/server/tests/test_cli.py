@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from orylunex.cli import build_parser, main
+from orylunex.config_cli import choose_settings
 from orylunex.core.db import Database
 from orylunex.core.migrations import SCHEMA_VERSION
 from orylunex.services import build_services
@@ -192,11 +193,18 @@ def test_the_release_builds_the_version_its_script_installs():
     assert f'\nVERSION="{version}"\n' in (root / "install.sh").read_text()
 
 
-def test_serve_listens_on_8764_by_default(monkeypatch):
+def _address(db, *command):
+    """Where the command would listen."""
+    args = build_parser().parse_args(["--db", str(db), *command])
+    choose_settings(args)
+    return args.host, args.port
+
+
+def test_serve_listens_on_8764_by_default(tmp_path, monkeypatch):
     monkeypatch.delenv("ORYLUNEX_PORT", raising=False)
-    assert build_parser().parse_args(["serve"]).port == 8764
+    assert _address(tmp_path / "o.db", "serve") == ("127.0.0.1", 8764)
     monkeypatch.setenv("ORYLUNEX_PORT", "9001")
-    assert build_parser().parse_args(["serve"]).port == 9001
+    assert _address(tmp_path / "o.db", "serve") == ("127.0.0.1", 9001)
 
 
 def test_backup_leaves_only_the_copy(tmp_path):
@@ -262,12 +270,48 @@ def test_one_database_is_served_once(tmp_path, capsys, monkeypatch):
     assert seen == [1, "again"]
 
 
+def test_a_database_is_served_once_also_through_a_link(tmp_path, capsys, monkeypatch):
+    """Two servers on one file would both run its jobs, and one could upgrade it under the other."""
+    from orylunex.core import serving
+
+    path, link = tmp_path / "real" / "orylunex.db", tmp_path / "link.db"
+    Database(path).close()
+    link.symlink_to(path)
+    seen = []
+    for first, second in ((path, link), (link, path)):
+        monkeypatch.setattr(
+            serving, "run", lambda *a, other=second, **k: seen.append(run(other, "serve", "--port", "0"))
+        )
+        assert run(first, "serve", "--port", "0") == 0
+        assert f"Orylunex serves {second} already" in capsys.readouterr().err
+    assert seen == [1, 1]
+
+
+@pytest.mark.parametrize("linked", ["orylunex.db", "."])
+def test_a_link_to_a_drive_that_is_not_there_makes_no_new_database(tmp_path, capsys, monkeypatch, linked):
+    from orylunex.core import serving
+
+    monkeypatch.setattr(serving, "run", lambda *a, **k: 0)
+    here, drive = tmp_path / "here", tmp_path / "drive"
+    if linked == ".":
+        here.symlink_to(drive)
+    else:
+        here.mkdir()
+        (here / linked).symlink_to(drive / linked)
+    assert run(here / "orylunex.db", "serve", "--port", "0") == 1
+    assert "through a link to a folder that does not exist" in capsys.readouterr().err
+    assert not drive.exists()
+    drive.mkdir()
+    assert run(here / "orylunex.db", "serve", "--port", "0") == 0
+
+
 @pytest.mark.parametrize(
     ("name", "value", "command"),
     [
-        ("ORYLUNEX_PORT", "abc", ("backup", "copy.db")),
+        ("ORYLUNEX_PORT", "abc", ("serve",)),
         ("ORYLUNEX_PORT", "70000", ("serve",)),
-        ("ORYLUNEX_MCP_PORT", "x", ("serve",)),
+        ("ORYLUNEX_MCP_PORT", "x", ("mcp", "--transport", "http")),
+        ("ORYLUNEX_HOST", "a..b", ("serve",)),
         ("ORYLUNEX_SECURE_COOKIES", "yes", ("serve", "--port", "0")),
         ("ORYLUNEX_MAX_FILES_MB", "x", ("serve", "--port", "0")),
         ("ORYLUNEX_TRUSTED_PROXY", "proxy", ("serve", "--port", "0")),
@@ -280,19 +324,35 @@ def test_a_setting_that_cannot_be_is_named(tmp_path, capsys, monkeypatch, name, 
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("options", [("--port", "70000"), ("--port", "-1"), ("--host", "")])
+def test_a_port_that_cannot_be_stops_only_what_needs_it(tmp_path, capsys, monkeypatch):
+    Database(tmp_path / "o.db").close()
+    monkeypatch.setenv("ORYLUNEX_PORT", "abc")
+    monkeypatch.setenv("ORYLUNEX_MCP_PORT", "abc")
+    assert run(tmp_path / "o.db", "backup", str(tmp_path / "copy.db")) == 0
+    # Nor from an agent's connection over stdio, or from the way back of an admin: refused here for other reasons.
+    monkeypatch.delenv("ORYLUNEX_TOKEN", raising=False)
+    assert run(tmp_path / "o.db", "mcp", "--as", "act_1") == 1
+    assert "ORYLUNEX_TOKEN" in capsys.readouterr().err
+    assert run(tmp_path / "o.db", "account", "admin", "nobody") == 1
+    assert "PORT" not in capsys.readouterr().err
+    assert run(tmp_path / "o.db", "account", "setup", "--name", "ana", "--password-stdin") == 1  # it prints the address
+    assert "ORYLUNEX_PORT must be" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("options", [("--port", "70000"), ("--port", "-1"), ("--host", ""), ("--host", "a..b")])
 def test_serve_refuses_an_address_that_cannot_be(tmp_path, options):
     with pytest.raises(SystemExit) as exit_info:
         run(tmp_path / "o.db", "serve", *options)
     assert exit_info.value.code == 2
 
 
-def test_an_empty_address_in_the_environment_is_none(monkeypatch):
+@pytest.mark.parametrize("empty", ["", " "])
+def test_an_empty_address_in_the_environment_is_none(tmp_path, monkeypatch, empty):
     """Listening on every network is asked for by its address, never by an empty line in a file of settings."""
     for name in ("ORYLUNEX_HOST", "ORYLUNEX_PORT", "ORYLUNEX_MCP_HOST", "ORYLUNEX_MCP_PORT"):
-        monkeypatch.setenv(name, "")
-    web, agents = build_parser().parse_args(["serve"]), build_parser().parse_args(["mcp"])
-    assert (web.host, web.port, agents.host, agents.port) == ("127.0.0.1", 8764, "127.0.0.1", 8765)
+        monkeypatch.setenv(name, empty)
+    assert _address(tmp_path / "o.db", "serve") == ("127.0.0.1", 8764)
+    assert _address(tmp_path / "o.db", "mcp", "--transport", "http") == ("127.0.0.1", 8765)
 
 
 def test_serve_says_what_is_wrong_with_its_address_and_its_file(tmp_path, capsys):
@@ -313,7 +373,9 @@ def test_serve_on_every_network_says_that_a_name_is_needed(tmp_path, capsys, mon
     monkeypatch.setattr(serving, "run", lambda *a, **k: None)
     monkeypatch.delenv("ORYLUNEX_ALLOWED_HOSTS")
     assert run(tmp_path / "o.db", "serve", "--port", "0", "--host", EVERY_ADDRESS) == 0
-    assert "ORYLUNEX_ALLOWED_HOSTS" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "ORYLUNEX_ALLOWED_HOSTS" in err
+    assert "allowed_hosts in config.toml" in err
     monkeypatch.setenv("ORYLUNEX_ALLOWED_HOSTS", "192.168.1.20")
     assert run(tmp_path / "o.db", "serve", "--port", "0", "--host", EVERY_ADDRESS) == 0
     assert "ORYLUNEX_ALLOWED_HOSTS" not in capsys.readouterr().err
@@ -378,7 +440,8 @@ def test_serve_warns_of_a_proxy_without_secure_cookies(tmp_path, capsys, monkeyp
     monkeypatch.setenv("ORYLUNEX_TRUSTED_PROXY", proxy)
     monkeypatch.setenv("ORYLUNEX_SECURE_COOKIES", secure)
     assert run(tmp_path / "org.db", "serve", "--port", "0") == 0
-    assert ("ORYLUNEX_SECURE_COOKIES is off" in capsys.readouterr().err) == warned
+    err = capsys.readouterr().err
+    assert ("ORYLUNEX_SECURE_COOKIES is off" in err) == ("secure_cookies = true in config.toml" in err) == warned
 
 
 def test_serve_warns_about_what_other_users_of_the_machine_can_read(tmp_path, capsys, monkeypatch):

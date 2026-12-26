@@ -89,7 +89,8 @@ start it at your machine's address there, open it at that address, and make a li
 orylunex serve --host 192.168.1.20      # then http://192.168.1.20:8764
 ```
 
-Read [the warning below](#settings) first: passwords cross the network as sent.
+[In the background](#in-the-background), write `host = "192.168.1.20"` in [`config.toml`](#settings) instead, then
+`orylunex service restart`. Read [the warning below](#settings) first: passwords cross the network as sent.
 
 **6. Add AI agents**, if you want them: [how](#ai-agents).
 
@@ -108,18 +109,41 @@ orylunex --db sample/sample.db serve
 
 </details>
 
+### In the background
+
+From version 0.1.1 on, `orylunex service install` runs Orylunex without a terminal, starts it again by itself, and brings
+it back after a crash. Stop an `orylunex serve` in a terminal first.
+
+```bash
+orylunex service install      # and uninstall: your data stays
+orylunex service status       # and start, stop, logs
+orylunex service restart      # after a change of config.toml
+```
+
+- It reads its [settings](#settings) from `config.toml` only, not from the variables of your terminal.
+- **macOS** starts it when you log in, not before.
+- **Linux** needs systemd. It starts with the machine when your user may do so; if not, `install` prints the command that
+  allows it. Without systemd, and in Docker, use `orylunex serve`.
+- It does not run `orylunex mcp --transport http`.
+
 ### Later
 
-- **Back up:** `orylunex backup <new file>`, also while it runs. Copy the attachments folder next to the database too.
-- **Upgrade:** stop Orylunex, run the install command again, and start it again: `serve` first, then
-  `orylunex mcp --transport http` if you use it. When a new version changes the database, `serve` first keeps a copy next
+- **Back up:** `orylunex backup <new file>`, also while it runs. Copy the attachments folder next to the database
+  too, and `config.toml` if you made one.
+- **Upgrade:** stop Orylunex (`orylunex service stop` in the background), run the install command again, and start it
+  again: `serve` or `orylunex service start` first, then `orylunex mcp --transport http` if you use it. When a new version changes the database, `serve` first keeps a copy next
   to it, such as `orylunex.schema-24.db`.
-- **Remove:** `uv tool uninstall orylunex`. Your data stays.
+- **Remove:** `orylunex service uninstall` if it runs in the background, then `uv tool uninstall orylunex`. Your data
+  stays.
 
 <details>
 <summary><b>Go back to an older version</b></summary>
 
 <br>
+
+If Orylunex runs [in the background](#in-the-background), run `orylunex service uninstall` first, and
+`orylunex service install` at the end. 0.1.0 has no such command, and does not read `config.toml`: start it with
+`orylunex serve`, and set the environment variables again.
 
 Stop Orylunex, and the agents that start `orylunex mcp` themselves. Run the `install.sh` of the older version, such as
 `https://github.com/thanhtham010891/orylunex/releases/download/v0.1.0/install.sh`. If the new version had changed the
@@ -134,19 +158,37 @@ A backup is restored in the same two steps, with its attachments folder in place
 
 ## Settings
 
+From version 0.1.1 on, set what you want to change in a file `config.toml` in the folder of the database; 0.1.0 reads
+only the environment variables below. The file is `~/.orylunex/config.toml` unless you chose another database. Start
+Orylunex once first, which makes that folder, then create the file, for example with `nano ~/.orylunex/config.toml`.
+Write only the lines you need: the defaults below apply to the rest. Text goes in quotes; numbers, `true` and `false` do
+not. To use port 9000, and let attachments take 20 GB:
+
+```toml
+port = 9000
+max_files_mb = 20480
+```
+
+Or set an environment variable. A key of the file is the variable's name after `ORYLUNEX_`, in lowercase. An option such
+as `--port` wins over the variable, and the variable over the file. Restart Orylunex after a change
+(`orylunex service restart` in the background). `orylunex config`
+checks the file, and shows each setting and where it comes from.
+
 | Variable | Default | Meaning |
 |---|---|---|
-| `ORYLUNEX_DB` | `~/.orylunex/orylunex.db` | the database file; `--db <file>` before a command names another |
-| `ORYLUNEX_FILES` | `attachments/` next to the database | attachment files |
+| `ORYLUNEX_DB` | `~/.orylunex/orylunex.db` | the database file; `--db <file>` before a command names another. Not in `config.toml` |
+| `ORYLUNEX_FILES` | `attachments/` next to the database | attachment files; in `config.toml`, a relative path starts at its folder |
 | `ORYLUNEX_MAX_FILES_MB` | `10240` | megabytes all attachments may take together; `0`: no limit |
 | `ORYLUNEX_HOST`, `ORYLUNEX_PORT` | `127.0.0.1`, `8764` | where the server listens |
 | `ORYLUNEX_MCP_HOST`, `ORYLUNEX_MCP_PORT` | `127.0.0.1`, `8765` | where `orylunex mcp --transport http` listens |
 | `ORYLUNEX_MCP_URL` | none | the address agents reach that server at, such as `http://127.0.0.1:8765`: the web UI then shows an agent's settings over HTTP too |
-| `ORYLUNEX_SECURE_COOKIES` | `0` | `1` when people reach the server over HTTPS, through a proxy: their browser then uses nothing but HTTPS for this host name, for a year |
+| `ORYLUNEX_SECURE_COOKIES` | `0` | `1` (`true` in `config.toml`) when people reach the server over HTTPS, through a proxy: their browser then uses nothing but HTTPS for this host name, for a year |
 | `ORYLUNEX_TRUSTED_PROXY` | none | the IP address of the proxy right in front of the server: password attempts then count per client, by the address it adds last to `X-Forwarded-For` |
-| `ORYLUNEX_ALLOWED_HOSTS` | none | other names and addresses people reach the server by, comma-separated: needed behind a proxy, and with `--host 0.0.0.0` |
-| `ORYLUNEX_FULL_TRACEBACKS` | `0` | `1` logs errors with their messages, which can quote what people wrote; otherwise only their type and place |
+| `ORYLUNEX_ALLOWED_HOSTS` | none | other names and addresses people reach the server by, comma-separated (`["plan.example.com"]` in `config.toml`): needed behind a proxy, and with `--host 0.0.0.0` |
+| `ORYLUNEX_FULL_TRACEBACKS` | `0` | `1` (`true` in `config.toml`) logs errors with their messages, which can quote what people wrote; otherwise only their type and place |
 | `ORYLUNEX_SCHEDULER_INTERVAL` | `60` | seconds between two passes of the background jobs |
+| `ORYLUNEX_SLOW_REQUEST_MS` | `200` | requests that take at least this many milliseconds are logged |
+| `ORYLUNEX_READ_CONNECTIONS` | `2` | connections that read the database side by side |
 
 > [!WARNING]
 > **Beyond your own machine:** the server has no TLS of its own, and passwords cross the network as sent. Listen on
@@ -168,7 +210,7 @@ orylunex mcp --as <agent id>            # one agent, over stdio, started by its 
 orylunex mcp --transport http           # one server for many agents, at http://127.0.0.1:8765/mcp
 ```
 
-For the second, start `serve` with `ORYLUNEX_MCP_URL=http://127.0.0.1:8765`: the settings it shows for an agent then
+For the second, set `mcp_url = "http://127.0.0.1:8765"` in [`config.toml`](#settings) and restart Orylunex: the settings it shows for an agent then
 include those over HTTP.
 
 ### A team of agents (experimental)
