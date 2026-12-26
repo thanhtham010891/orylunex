@@ -47,6 +47,22 @@ def put_new(written: Path, path: Path) -> None:
         written.replace(path)
 
 
+def why_no_database(db: Path) -> str | None:
+    """Why no server can use this path; None when one can. A link to a drive that is not there must not end in a new,
+    empty database where the drive would be."""
+    if os.path.isdir(db):
+        return f"{db} is a folder, not a database file"
+    lost = os.path.islink(db) and not os.path.isdir(os.path.dirname(os.path.realpath(db)))
+    if lost or any(os.path.islink(folder) and not os.path.isdir(folder) for folder in db.absolute().parents):
+        return f"{db} is reached through a link to a folder that does not exist"
+    return None
+
+
+def lock_of(db: Path) -> Path:
+    """The file `serve` locks for a database: next to the file itself, whatever links lead to it."""
+    return Path(f"{os.path.realpath(db)}.lock")
+
+
 def take(path: Path) -> BinaryIO | None:
     """Locks the file `path`, made when missing, until what it returns is closed or this process ends, however it does.
     BlockingIOError: another process has it. None: it cannot be locked here (Windows, some network drives)."""

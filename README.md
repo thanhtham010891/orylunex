@@ -89,7 +89,8 @@ start it at your machine's address there, open it at that address, and make a li
 orylunex serve --host 192.168.1.20      # then http://192.168.1.20:8764
 ```
 
-Read [the warning below](#settings) first: passwords cross the network as sent.
+[In the background](#in-the-background), write `host = "192.168.1.20"` in [`config.toml`](#settings) instead, then
+`orylunex service restart`. Read [the warning below](#settings) first: passwords cross the network as sent.
 
 **6. Add AI agents**, if you want them: [how](#ai-agents).
 
@@ -108,21 +109,41 @@ orylunex --db sample/sample.db serve
 
 </details>
 
+### In the background
+
+From version 0.1.1 on, `orylunex service install` runs Orylunex without a terminal, starts it again by itself, and brings
+it back after a crash. Stop an `orylunex serve` in a terminal first.
+
+```bash
+orylunex service install      # and uninstall: your data stays
+orylunex service status       # and start, stop, logs
+orylunex service restart      # after a change of config.toml
+```
+
+- It reads its [settings](#settings) from `config.toml` only, not from the variables of your terminal.
+- **macOS** starts it when you log in, not before.
+- **Linux** needs systemd. It starts with the machine when your user may do so; if not, `install` prints the command that
+  allows it. Without systemd, and in Docker, use `orylunex serve`.
+- It does not run `orylunex mcp --transport http`.
+
 ### Later
 
 - **Back up:** `orylunex backup <new file>`, also while it runs. Copy the attachments folder next to the database
   too, and `config.toml` if you made one.
-- **Upgrade:** stop Orylunex, run the install command again, and start it again: `serve` first, then
-  `orylunex mcp --transport http` if you use it. When a new version changes the database, `serve` first keeps a copy next
+- **Upgrade:** stop Orylunex (`orylunex service stop` in the background), run the install command again, and start it
+  again: `serve` or `orylunex service start` first, then `orylunex mcp --transport http` if you use it. When a new version changes the database, `serve` first keeps a copy next
   to it, such as `orylunex.schema-24.db`.
-- **Remove:** `uv tool uninstall orylunex`. Your data stays.
+- **Remove:** `orylunex service uninstall` if it runs in the background, then `uv tool uninstall orylunex`. Your data
+  stays.
 
 <details>
 <summary><b>Go back to an older version</b></summary>
 
 <br>
 
-0.1.0 does not read `config.toml`: set the environment variables again.
+If Orylunex runs [in the background](#in-the-background), run `orylunex service uninstall` first, and
+`orylunex service install` at the end. 0.1.0 has no such command, and does not read `config.toml`: start it with
+`orylunex serve`, and set the environment variables again.
 
 Stop Orylunex, and the agents that start `orylunex mcp` themselves. Run the `install.sh` of the older version, such as
 `https://github.com/thanhtham010891/orylunex/releases/download/v0.1.0/install.sh`. If the new version had changed the
@@ -149,7 +170,8 @@ max_files_mb = 20480
 ```
 
 Or set an environment variable. A key of the file is the variable's name after `ORYLUNEX_`, in lowercase. An option such
-as `--port` wins over the variable, and the variable over the file. Restart Orylunex after a change. `orylunex config`
+as `--port` wins over the variable, and the variable over the file. Restart Orylunex after a change
+(`orylunex service restart` in the background). `orylunex config`
 checks the file, and shows each setting and where it comes from.
 
 | Variable | Default | Meaning |
@@ -188,7 +210,7 @@ orylunex mcp --as <agent id>            # one agent, over stdio, started by its 
 orylunex mcp --transport http           # one server for many agents, at http://127.0.0.1:8765/mcp
 ```
 
-For the second, set `mcp_url = "http://127.0.0.1:8765"` in [`config.toml`](#settings) and restart `serve`: the settings it shows for an agent then
+For the second, set `mcp_url = "http://127.0.0.1:8765"` in [`config.toml`](#settings) and restart Orylunex: the settings it shows for an agent then
 include those over HTTP.
 
 ### A team of agents (experimental)

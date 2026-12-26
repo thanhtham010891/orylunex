@@ -8,9 +8,14 @@ work; what you must do yourself is said here.
 - **Settings in a file:** `config.toml`, in the folder of the database, takes the place of the environment variables you
   choose to put there ([Settings](README.md#settings)). Variables work as before and win over the file.
   A `config.toml` that is already in that folder for something else now stops Orylunex: move one of the two.
+- **`orylunex service`** runs Orylunex in the background, with launchd on macOS and systemd on Linux: `install`, `status`,
+  `start`, `stop`, `restart`, `logs` and `uninstall` ([how](README.md#in-the-background)).
 - `orylunex config` shows each setting and where it comes from, and checks the file.
 - A port in `ORYLUNEX_PORT` or `ORYLUNEX_MCP_PORT` that cannot be one stops only the commands that need it, no longer
   `orylunex backup` and the others.
+- A database is served once also when a second `orylunex serve` reaches it through a symbolic link. A server of 0.1.0
+  started through such a link is not seen: stop it before you upgrade.
+- `orylunex serve` stops when the database is a link to a drive or folder that is not there, and makes no new one.
 - `orylunex account setup` prints the address the server listens on, no longer always `127.0.0.1`.
 - With a database opened through a link, the settings shown for an agent name the link, so that the agent finds the same
   attachments as the server.

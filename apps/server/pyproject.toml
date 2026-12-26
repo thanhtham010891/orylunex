@@ -64,6 +64,10 @@ extend-exclude = ["src/orylunex/static"]
 # The command line talks to a terminal.
 "src/orylunex/cli.py" = ["T201"]
 "src/orylunex/config_cli.py" = ["T201"]
+# It shows the log with journalctl or tail.
+"src/orylunex/service_cli.py" = ["T201", "S603"]
+# `orylunex service` asks launchd and systemd: fixed commands and the paths of the service, never a shell.
+"src/orylunex/background/*.py" = ["S603", "S607"]
 "src/orylunex/*/cli.py" = ["T201"]
 # The test of Start orbit runs the script it writes, with bash and git, against fake programs in a scratch folder:
 # fixed commands, no input from outside the test.

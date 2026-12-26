@@ -7,7 +7,7 @@
 # ~/.local/bin, and downloads Python when none fits. Without uv, it asks before installing it. It never uses sudo, and
 # never touches your data in ~/.orylunex.
 #
-# To remove Orylunex: uv tool uninstall orylunex
+# To remove Orylunex: orylunex service uninstall, if it runs in the background, then uv tool uninstall orylunex
 set -eu
 
 VERSION="0.1.0"
@@ -77,7 +77,8 @@ main() {
   If an orylunex is there already that uv did not install, move it away first."
 
     bin=$("$uv" tool dir --bin)
-    printf '\nOrylunex %s is installed. If it was running, stop it and start it again.\n\n' "$VERSION"
+    printf '\nOrylunex %s is installed. If it was running, stop it and start it again.\n' "$VERSION"
+    printf 'If it runs in the background: orylunex service restart\n\n'
     case ":$PATH:" in
         *":$bin:"*) ;;
         *)
@@ -89,6 +90,7 @@ main() {
     printf 'Start it:                                    orylunex serve\n'
     printf 'The first time, in another terminal:         orylunex account setup\n'
     printf 'Then open:                                   http://127.0.0.1:8764\n'
+    printf 'To run it in the background instead:         orylunex service install\n'
 }
 
 main "$@"

@@ -270,6 +270,41 @@ def test_one_database_is_served_once(tmp_path, capsys, monkeypatch):
     assert seen == [1, "again"]
 
 
+def test_a_database_is_served_once_also_through_a_link(tmp_path, capsys, monkeypatch):
+    """Two servers on one file would both run its jobs, and one could upgrade it under the other."""
+    from orylunex.core import serving
+
+    path, link = tmp_path / "real" / "orylunex.db", tmp_path / "link.db"
+    Database(path).close()
+    link.symlink_to(path)
+    seen = []
+    for first, second in ((path, link), (link, path)):
+        monkeypatch.setattr(
+            serving, "run", lambda *a, other=second, **k: seen.append(run(other, "serve", "--port", "0"))
+        )
+        assert run(first, "serve", "--port", "0") == 0
+        assert f"Orylunex serves {second} already" in capsys.readouterr().err
+    assert seen == [1, 1]
+
+
+@pytest.mark.parametrize("linked", ["orylunex.db", "."])
+def test_a_link_to_a_drive_that_is_not_there_makes_no_new_database(tmp_path, capsys, monkeypatch, linked):
+    from orylunex.core import serving
+
+    monkeypatch.setattr(serving, "run", lambda *a, **k: 0)
+    here, drive = tmp_path / "here", tmp_path / "drive"
+    if linked == ".":
+        here.symlink_to(drive)
+    else:
+        here.mkdir()
+        (here / linked).symlink_to(drive / linked)
+    assert run(here / "orylunex.db", "serve", "--port", "0") == 1
+    assert "through a link to a folder that does not exist" in capsys.readouterr().err
+    assert not drive.exists()
+    drive.mkdir()
+    assert run(here / "orylunex.db", "serve", "--port", "0") == 0
+
+
 @pytest.mark.parametrize(
     ("name", "value", "command"),
     [

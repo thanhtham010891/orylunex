@@ -3,7 +3,6 @@ import errno
 import ipaddress
 import os
 import shlex
-import socket
 import sqlite3
 import sys
 from collections.abc import Callable
@@ -24,10 +23,11 @@ from orylunex.actors.service import ActorService, NotAllowedError
 from orylunex.config_cli import add_config_command, choose_settings
 from orylunex.core.db import Database, DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError
-from orylunex.core.files import readable_by_others, take
+from orylunex.core.files import lock_of, readable_by_others, take, why_no_database
 from orylunex.projects.repository import ProjectRepository
 from orylunex.runner.cli import add_orbit_command, run_orbit_command
 from orylunex.sample import NotEmptyError, add_sample_data
+from orylunex.service_cli import add_service_command, run_service_command
 from orylunex.services import build_services
 
 if TYPE_CHECKING:  # the assistant is imported when `orylunex mcp` runs
@@ -102,6 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Changes each agent may make per day, counted by item (1-{MAX_CHANGES_LIMIT}, default 200)",
     )
     add_config_command(sub)
+    add_service_command(sub)
     add_actor_commands(sub)
     add_account_commands(sub)
     add_orbit_command(sub)
@@ -165,24 +166,20 @@ def serve(args: argparse.Namespace) -> int:
     from orylunex.core import serving
 
     config.load(args.db)  # a setting that cannot be is said here, not in a traceback of uvicorn's
-    if args.db.is_dir():
-        print(f"Error: {args.db} is a folder, not a database file", file=sys.stderr)
+    refused = why_no_database(args.db)
+    if refused is not None:
+        print(f"Error: {refused}", file=sys.stderr)
         return 1
     try:
         # Before the upgrade: whoever holds the port may be the version before, still writing to the file.
         serving.check_address(args.host, args.port)
     except OSError as exc:
-        # asyncio wraps the system's words in its own, except for a name that is not found.
-        if isinstance(exc, socket.gaierror):
-            why = str(exc.strerror)
-        else:  # without a number, asyncio found no address it could try
-            why = os.strerror(exc.errno) if exc.errno else "this machine does not have that address"
         hint = ADDRESS_TAKEN if exc.errno == errno.EADDRINUSE else ""
-        print(ADDRESS_ERROR.format(host=args.host, port=args.port, why=why) + hint, file=sys.stderr)
+        print(ADDRESS_ERROR.format(host=args.host, port=args.port, why=serving.why_not(exc)) + hint, file=sys.stderr)
         return 1
     try:
         # The address does not tell: 0.0.0.0 and 127.0.0.1 can hold one port side by side.
-        lock = take(args.db.with_name(f"{args.db.name}.lock"))
+        lock = take(lock_of(args.db))
     except BlockingIOError:
         print(SERVED_ERROR.format(db=args.db), file=sys.stderr)
         return 1
@@ -431,6 +428,8 @@ def run_command(argv: list[str] | None) -> int:
         parser.error("the following arguments are required: --as")
     if args.command == "orbit":  # it reaches Orylunex over HTTP, and opens no database
         return run_orbit_command(args)
+    if args.command == "service":  # it finds the database and the settings of the service, not of this terminal
+        return run_service_command(args)
     done = choose_settings(args)
     if done is not None:
         return done

@@ -43,6 +43,8 @@ ALLOWED = {
     "launch": {"core", "actors", "projects"},
     # `orylunex orbit` runs on the machine that holds the repository, without the database: it asks over HTTP.
     "runner": {"core"},
+    # The service of the system. It knows neither the settings nor the database's content: service_cli.py does.
+    "background": set(),
     # The tools of an AI assistant answer questions about every feature, so it stands on top of them; none imports it.
     "assistant": {
         "core",
