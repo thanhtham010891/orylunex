@@ -63,16 +63,6 @@ class CommentService:
             self._mentions.count_of_actor(actor_id, projects, since, unread),
         )
 
-    def on_assigned(
-        self, actor_id: int, since: Mapping[int, int | None], limit: int
-    ) -> tuple[list[tuple[TaskEvent, str]], int]:
-        """The comments by others on the agent's unfinished tasks of the projects of `since`, each newer than the
-        event id given for its project (None: those of the last 7 days), the newest first, each with its task's
-        title, and how many."""
-        week = (self._clock() - MENTIONS_KEPT_IN_VIEW).isoformat()
-        bounds = [(p, -1, week) if e is None else (p, e, "") for p, e in sorted(since.items())]
-        return self._mentions.on_assigned(actor_id, bounds, limit), self._mentions.count_on_assigned(actor_id, bounds)
-
     def said(self, task_id: int, actor_id: int, since: datetime) -> bool:
         """Whether an actor commented on a task since then."""
         return self._mentions.said(task_id, actor_id, since)

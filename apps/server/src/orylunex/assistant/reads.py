@@ -255,7 +255,7 @@ class Reads:
                 "brief": project.description,
                 "hash": brief_hash(project.description),
                 "updated_at": local_time(changed, zone) if changed else None,
-                "updated_by": actor_view(last.actor) if last else None,
+                "updated_by": actor_view(last.changes.get("agreed_by") or last.actor) if last else None,
                 "statuses": [status_view(s) for s in view.statuses_of([project_id])],
                 "named": [
                     {"id": t.id, "title": t.title, "finished": not t.is_open, "only_people_wrote": by_people}

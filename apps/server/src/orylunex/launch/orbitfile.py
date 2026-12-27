@@ -30,6 +30,8 @@ base_branch = {text(machine.base_branch)}
 # In each new worktree, and when a package was added. It runs outside the sandbox, so without the packages' scripts.
 setup = {text(machine.setup)}
 check = {text(machine.check_command)}
+# The folder of the Claude Code login the sessions use, such as "~/.claude-work"; empty: the usual one.
+claude_config_dir = {text(machine.claude_config_dir)}
 # What the teammates may run besides git and the check, such as "Bash(node *)" to try their work with it.
 allowed_tools = []
 # No session reads these: who opens Orylunex's database can approve a plan as you.
@@ -40,7 +42,6 @@ allowed_tools = []
 # guarded = []                 # more files and folders whose changes wait for your yes, such as those `setup` runs
 # sandbox = true               # false: what the sessions run reaches all that you can on this machine
 # env = []                     # names of your environment variables that the sessions get
-# claude_config_dir = ""       # the folder of another Claude Code login
 # Folders the commands of the sessions may read outside the repository, such as that of node when it is in your home.
 allow_read = []
 # Domains they may reach, and whether they may reach this machine's own ports (a test server, a database).

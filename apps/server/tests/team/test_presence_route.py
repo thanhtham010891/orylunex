@@ -25,13 +25,14 @@ def by_agent(services, project=None):
 
 def test_each_agent_has_its_state_and_whether_work_waits_for_it(services, db, clock):
     web = services.projects.add("Web", code="WEB")
-    dev = add_teammate(db, services, "dev-bot", web.id)
-    mate = add_teammate(db, services, "test-bot", web.id)
-    idle = add_teammate(db, services, "look-bot", web.id)
+    api = services.projects.add("API", code="API")  # it has no PM, whose runner would ask for them
+    dev = services.actors.add_agent("dev-bot", {web.id: "pm"}).actor
+    mate = add_teammate(db, services, "test-bot", api.id)
+    idle = add_teammate(db, services, "look-bot", api.id)
     now = clock.now
     note(db, Presence(dev.id, now, asked_at=now - timedelta(minutes=2)))
     note(db, Presence(mate.id, now - timedelta(hours=1), asked_at=now - timedelta(hours=1)))
-    services.tasks.add("Build", project_id=web.id, assignee_id=mate.id)
+    services.tasks.add("Build", project_id=api.id, assignee_id=mate.id)
     found = by_agent(services)
     assert set(found) == {dev.id, mate.id, idle.id}  # the agents only, never the person
     assert (found[dev.id].state, found[dev.id].seen_at, found[dev.id].has_work) == ("waiting", now, False)
@@ -42,6 +43,29 @@ def test_each_agent_has_its_state_and_whether_work_waits_for_it(services, db, cl
     assert by_agent(services)[dev.id].state == "not_seen"
 
 
+def test_a_teammate_works_while_its_session_runs_and_then_waits_with_its_pm(services, db, clock):
+    """It called a tool a minute ago, as an agent run by hand would have, but its session has ended."""
+    web = services.projects.add("Web", code="WEB")
+    pm = services.actors.add_agent("pm-bot", {web.id: "pm"}).actor
+    ann = add_teammate(db, services, "ann", web.id)
+    task = services.tasks.add("Build", project_id=web.id, assignee_id=ann.id)
+
+    def said(state):
+        with db.transaction() as conn:
+            at = SessionNote("s1", ann.id, web.id, task.id, "work", state)
+            SessionRepository.note(conn, at, clock.now)
+
+    said("running")
+    note(db, Presence(ann.id, clock.now, tool_at=clock.now))
+    assert by_agent(services)[ann.id].state == "working"
+    said("ended")
+    assert by_agent(services)[ann.id].state == "not_seen"  # no runner asks
+    note(db, Presence(pm.id, clock.now, asked_at=clock.now))
+    assert by_agent(services, web.id)[ann.id].state == "waiting"
+    clock.now += timedelta(minutes=16)
+    assert by_agent(services)[ann.id].state == "not_seen"
+
+
 def test_a_disabled_agent_has_no_work_waiting(services, db):
     web = services.projects.add("Web", code="WEB")
     dev = add_teammate(db, services, "dev-bot", web.id)
@@ -49,6 +73,16 @@ def test_a_disabled_agent_has_no_work_waiting(services, db):
     assert by_agent(services)[dev.id].has_work is True
     services.actors.set_disabled(dev.public_id, True)
     assert by_agent(services)[dev.id].has_work is False
+
+
+def test_a_disabled_teammate_does_not_wait_with_its_pm(services, db, clock):
+    web = services.projects.add("Web", code="WEB")
+    pm = services.actors.add_agent("pm-bot", {web.id: "pm"}).actor
+    ann = add_teammate(db, services, "ann", web.id)
+    note(db, Presence(pm.id, clock.now, asked_at=clock.now))
+    assert by_agent(services)[ann.id].state == "waiting"
+    services.actors.set_disabled(ann.public_id, True)
+    assert by_agent(services)[ann.id].state == "not_seen"
 
 
 def test_work_in_a_paused_project_or_another_project_does_not_count(services, db, clock):

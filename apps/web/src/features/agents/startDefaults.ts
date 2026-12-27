@@ -13,6 +13,8 @@ export interface MachineFields {
   mcp_url: string;
   /** What installs the packages in a new worktree. */
   setup: string;
+  /** Where Claude Code keeps its settings and login on the machine; empty: its own place. */
+  claude_config_dir: string;
 }
 
 const KEY = "orylunex.start-orbit";
@@ -33,6 +35,7 @@ const EMPTY: MachineFields = {
   check_command: "",
   mcp_url: "",
   setup: "",
+  claude_config_dir: "",
 };
 
 /** The fields kept from the last time for this project; the defaults when there are none, or when the browser blocks
@@ -50,6 +53,7 @@ export function storedMachine(project: number): MachineFields {
     check_command: read(own, "check_command"),
     mcp_url: read(all, "mcp_url"),
     setup: read(own, "setup"),
+    claude_config_dir: read(own, "claude_config_dir"),
   };
 }
 

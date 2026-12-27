@@ -14,10 +14,12 @@ from orylunex.core.http import Guard, Id, PathId, ResponseModel, StrictBody, all
 from orylunex.core.machine import (
     MAX_BRANCH,
     MAX_CHECK_COMMAND,
+    MAX_CONFIG_DIR,
     MAX_MCP_URL,
     MAX_REPOSITORY,
     clean_branch,
     clean_check_command,
+    clean_config_dir,
     clean_mcp_url,
     clean_repository,
     clean_setup,
@@ -63,6 +65,7 @@ class OrbitFileRequest(StrictBody):
     check_command: Annotated[StrictStr, Field(max_length=MAX_CHECK_COMMAND), AfterValidator(_check)] = ""
     setup: Annotated[StrictStr, Field(max_length=MAX_CHECK_COMMAND), AfterValidator(_setup)] = ""
     mcp_url: Annotated[StrictStr, Field(max_length=MAX_MCP_URL), AfterValidator(clean_mcp_url)]
+    claude_config_dir: Annotated[StrictStr, Field(max_length=MAX_CONFIG_DIR), AfterValidator(clean_config_dir)] = ""
     lead: LeadChoice
 
 
@@ -86,7 +89,14 @@ def router(
     def orbit_file(project_id: PathId, body: OrbitFileRequest) -> dict[str, Any]:
         """Write the orbit file of a project, with a new token for its lead; Orylunex runs nothing. 409
         `version_conflict` when the lead changed since, and no token is issued."""
-        machine = Machine(body.repository, body.base_branch, body.check_command, body.mcp_url, body.setup)
+        machine = Machine(
+            body.repository,
+            body.base_branch,
+            body.check_command,
+            body.mcp_url,
+            body.setup,
+            body.claude_config_dir,
+        )
         lead = (body.lead.id, body.lead.version, body.lead.model)
         written = guarded(lambda: launch.file(project_id, machine, lead, data_folders))
         return {"text": written.text, "filename": written.filename, "other_projects": written.other_projects}

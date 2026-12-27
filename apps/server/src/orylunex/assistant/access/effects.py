@@ -10,7 +10,7 @@ from typing import Any, Literal
 from orylunex.proposals.models import USES, Basis, Touch
 from orylunex.tasks.models import Task, TaskType, time_text
 
-Act = Literal["make", "change", "trash", "link", "unlink", "attach", "team", "say"]
+Act = Literal["make", "change", "trash", "link", "unlink", "attach", "team", "brief", "say"]
 """`say`: a comment, a question, an answer, a report; and a change that changes nothing."""
 
 FIELDS = (
@@ -131,6 +131,10 @@ class Effects:
     def team(self, project_id: int) -> None:
         self.found.append(Effect("team", project_id, projects=frozenset({project_id})))
 
+    def brief(self, project_id: int, before: str, after: str) -> None:
+        fields = {"description": (before, after)}
+        self.found.append(Effect("brief", project_id, fields=fields, projects=frozenset({project_id})))
+
     def _add(self, act: Act, task: Task, **more: Any) -> None:
         task_id, new = self._task(task.stored_id)
         reached = more.pop("projects", frozenset({task.project_id} if task.project_id is not None else ()))
@@ -163,8 +167,8 @@ def _touches(e: Effect) -> list[Touch]:
         return [Touch("link" if len(named) == 2 else USES, named)] if named else []
     if e.act == "trash" and e.task_id is not None:
         return [Touch("trash", (e.task_id,))]
-    if e.act == "team":
-        return [Touch("team", ())]
+    if e.act in ("team", "brief"):
+        return [Touch(e.act, ())]
     if e.task_id is None:
         return []
     return [Touch(name, (e.task_id,)) for name in e.fields] or [Touch(USES, (e.task_id,))]
@@ -183,6 +187,8 @@ def first_difference(then: list[Any], now: list[Any]) -> str | None:
     for old, new in zip(then, now, strict=False):
         if old == new:
             continue
+        if old[0] == new[0] == "brief":
+            return "The description of the project is no longer as it was when this was proposed"
         if old[:5] == new[:5] and old[1] is not None:
             for name, (was, _) in old[5].items():
                 if name not in new[5] or new[5][name][0] != was:

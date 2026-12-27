@@ -275,7 +275,8 @@ class EventRepository(Repository):
         moves = [
             (row["was"], row["now"])
             for row in self._db.query(
-                "SELECT e.changes ->> '$.assignee.from.id' AS was, e.changes ->> '$.assignee.to.id' AS now"
+                "SELECT json_extract(e.changes, '$.assignee.from.id') AS was,"
+                " json_extract(e.changes, '$.assignee.to.id') AS now"
                 f" FROM events e WHERE e.task_id = ? AND {FEED_KINDS['assigned']} ORDER BY e.id",
                 (task_id,),
             )

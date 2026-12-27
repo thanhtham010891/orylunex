@@ -339,7 +339,8 @@ def sweep_arguments(org, tool_names):
         "read_attachment": [{"task": t, "attachment": a} for t in tasks for a in attachments],
         "create_tasks": [
             {"project": code, "tasks": [{"title": "New", "assignee_id": a}]} for code in codes for a in assignees
-        ],
+        ]
+        + [{"project": code, "tasks": [{"title": "New", "blocks": [t]}]} for code in codes for t in tasks],
         "update_tasks": [{"tasks": [{"id": t, "version": 1, "title": "Renamed"}]} for t in tasks]
         + [{"tasks": [{"id": i["a1"], "version": 1, "status_id": s}]} for s in statuses]
         + [{"tasks": [{"id": i["a1"], "version": 1, "assignee_id": a}]} for a in assignees]
@@ -363,6 +364,7 @@ def sweep_arguments(org, tool_names):
             {"task": t, "old_date": "2026-12-16", "new_date": "2026-12-17", "dry_run": True} for t in tasks
         ],
         "trash_tasks": [{"tasks": [{"id": t, "version": 1}]} for t in tasks],
+        "set_brief": [{"project": code, "brief": "Another", "why": "Told so"} for code in codes],
         "set_team": [
             {"project": code, "team": [{"name": "zoe", "about": "Works", "model": "sonnet"}]} for code in codes
         ]
@@ -442,6 +444,7 @@ SAME_ERROR = [
     ("add_comment", lambda t: {"id": t, "body": "B"}),
     ("attach_text", lambda t: {"id": t, "filename": "a.txt", "content": "x"}),
     ("create_plan", lambda t: {"project": "AA", "tasks": [{"ref": "r", "title": "T", "blocked_by": [t]}]}),
+    ("create_tasks", lambda t: {"project": "AA", "tasks": [{"title": "T", "blocks": [t]}]}),
     ("shift_followers", lambda t: {"task": t, "old_date": "2026-12-16", "new_date": "2026-12-17", "dry_run": True}),
     ("trash_tasks", lambda t: {"tasks": [{"id": t, "version": 1}]}),
 ]

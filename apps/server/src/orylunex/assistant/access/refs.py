@@ -45,9 +45,9 @@ ActorRef = Annotated[Id, Ref(Kind.ACTOR)]
 # A question the PM answers or passes on: who may is the tool's check (MemberView.question_for_me), with its own texts.
 QuestionRef = Annotated[Id, Ref(Kind.QUESTION, role=False)]
 ProposalRef = Annotated[Id, Ref(Kind.PROPOSAL)]
-# A blocker of a new task of create_plan: one of another project is refused by the tool with its own text, not by
-# the role there.
-PlanBlockerRef = Annotated[Id, Ref(Kind.TASK, role=False)]
+# A task a new one waits for, or blocks: one of another project is refused by the tool with its own text, not by the
+# role there.
+NeighbourRef = Annotated[Id, Ref(Kind.TASK, role=False)]
 CODE_INPUT = r"^[A-Za-z][A-Za-z0-9-]{1,9}$"
 ProjectCode = Annotated[
     StrictStr,

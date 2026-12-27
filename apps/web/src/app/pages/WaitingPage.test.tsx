@@ -45,7 +45,8 @@ describe("the proposals on Waiting for you", () => {
             critical_path: [{ new: 2 }, { new: 1 }],
             last_due_date: null,
             without_due_date: [{ new: 2 }],
-            conflicts: 1,
+            conflicts: [{ of: { new: 1 }, starts: "2026-12-22", waits_for: { new: 2 }, blocker_due: "2026-12-23" }],
+            conflicts_left_out: 2,
           },
         }),
       "POST /api/proposals/1/approve": () => {
@@ -62,7 +63,11 @@ describe("the proposals on Waiting for you", () => {
     expect(rows[1]?.textContent).toBe("NewIndex the pagesPriority: High · Assignee: web-1");
     expect(within(card).getByText("4 working days on the longest path · 1 task without a due date")).toBeTruthy();
     expect(within(card).getByText(/Longest path:/).textContent).toBe("Longest path: Index the pages → Search works");
-    expect(within(card).getByText(/^1 date earlier/)).toBeTruthy();
+    const misfits = within(card).getByRole("list", { name: "Dates that do not fit" });
+    expect(within(misfits).getAllByRole("listitem")).toHaveLength(2);
+    expect(misfits.textContent).toMatch(
+      /^Search works starts .*22.*, but waits for Index the pages, due .*23.*and 2 more$/,
+    );
     expect(screen.queryByText("Nothing waits for you")).toBeNull();
     expect(calls.find((c) => c.path === "/api/proposals")?.search.toString()).toBe("project=3&person=true");
 
@@ -153,6 +158,73 @@ describe("the proposals on Waiting for you", () => {
     expect(await screen.findByText(/Could not send back\. This was decided in the meantime/)).toBeTruthy();
     fireEvent.click(await button("Cancel"));
     expect(screen.queryByLabelText(/^Why proposal/)).toBeNull();
+  });
+
+  it("say first what nobody tried, and nothing once all was", async () => {
+    const of = makeProposal({ tool: "update_tasks", not_tried: "Nobody opened it on a phone" });
+    const all = [of, makeProposal({ id: 2, tool: "update_tasks", not_tried: "" })];
+    open(() => all, Object.fromEntries(all.map((p) => [`GET /api/proposals/${p.id}`, () => makeDetail(p)])));
+    const said = await screen.findAllByText("Not tried yet:");
+    expect(said.map((s) => s.parentElement?.textContent)).toEqual(["Not tried yet: Nobody opened it on a phone"]);
+    const show = screen.getAllByRole("button", { name: "Approve" })[0];
+    expect(said[0]?.compareDocumentPosition(show ?? document.body)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("show another description of the project beside the one it has", async () => {
+    const of = makeProposal({ tool: "set_brief" });
+    const fields = [{ name: "description", before: "A list", after: "A list with **colours**" }];
+    open(() => [of], {
+      "GET /api/proposals/1": () => makeDetail(of, { changes: [makeChange({ act: "brief", fields })] }),
+    });
+    const card = await screen.findByRole("listitem", {
+      name: "lead-bot proposes another description of the project",
+    });
+    expect((await within(card).findByText("Description of the project now")).parentElement?.textContent).toContain(
+      "A list",
+    );
+    expect(within(card).getByText("colours").tagName).toBe("STRONG");
+    expect(within(card).queryByRole("link")).toBeNull();
+  });
+
+  it("show first the lines that change in a long description, and both texts on demand", async () => {
+    const of = makeProposal({ tool: "set_brief" });
+    const same = Array.from({ length: 30 }, (_, i) => `Rule ${i}`).join("\n");
+    const fields = [{ name: "description", before: `${same}\nNo libraries`, after: `${same}\nmarked<!-- x -->\u200B` }];
+    open(() => [of], {
+      "GET /api/proposals/1": () => makeDetail(of, { changes: [makeChange({ act: "brief", fields })] }),
+    });
+    const box = (await screen.findByText("What changes in the description")).parentElement;
+    expect(box?.textContent).toBe(
+      "What changes in the description… 29 lines unchangedRule 29−No libraries+marked<!-- x -->⟨U+200B⟩",
+    );
+    const full = screen.getByText("Both texts in full").closest("details");
+    expect(full?.open).toBe(false);
+    expect(within(full ?? document.body).getByText("Description proposed")).toBeTruthy();
+  });
+
+  it("hide no change of white space, and draw a very long change only on demand", async () => {
+    const of = makeProposal({ tool: "set_brief" });
+    const long = Array.from({ length: 400 }, (_, i) => `Rule ${i}`).join("\n");
+    const before = "Top\r\nsent nowhere\r\nin two  \r\nEnd";
+    const fields = [{ name: "description", before, after: `Top\nsent now\rhere\nin two\nEnd\n${long}` }];
+    open(() => [of], {
+      "GET /api/proposals/1": () => makeDetail(of, { changes: [makeChange({ act: "brief", fields })] }),
+    });
+    expect(await screen.findByText("The line endings change too (CRLF or LF).")).toBeTruthy();
+    expect(screen.getByText("sent now⟨U+000D⟩here")).toBeTruthy();
+    expect(screen.getByText("in two⟨U+0020⟩⟨U+0020⟩")).toBeTruthy();
+    expect(screen.queryByText("Rule 399", { selector: "ins span" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "106 more lines not shown: show them" }));
+    expect(screen.getByText("Rule 399", { selector: "ins span" })).toBeTruthy();
+  });
+
+  it("say so when only the line endings change, mixed ones too", async () => {
+    const of = makeProposal({ tool: "set_brief" });
+    const fields = [{ name: "description", before: "Top\na\r\nb\nc", after: "Top\na\nb\r\nc" }];
+    open(() => [of], {
+      "GET /api/proposals/1": () => makeDetail(of, { changes: [makeChange({ act: "brief", fields })] }),
+    });
+    expect(await screen.findByText("The line endings change too (CRLF or LF).")).toBeTruthy();
   });
 
   it("are tried by the server only for the first few; the others wait to be opened, and cannot be approved unseen", async () => {

@@ -59,7 +59,7 @@ describe("ActivityPage", () => {
   it("shows each actor's work, and the activity of one of them", async () => {
     const calls = fakeApi({
       "GET /api/team": () => team,
-      "GET /api/projects": () => [{ id: 3, name: "Web", color: "blue" }],
+      "GET /api/projects": () => [{ id: 3, name: "Web", color: "blue", description: "A site" }],
       "GET /api/activity/latest": () => ({ id: 30 }),
       "GET /api/activity": ({ search }) => {
         const before = Number(search.get("before") ?? 31);
@@ -291,7 +291,7 @@ describe("ActivityPage", () => {
     let down = false;
     const calls = fakeApi({
       "GET /api/team": () => team,
-      "GET /api/projects": () => [{ id: 3, name: "Web", color: "blue" }],
+      "GET /api/projects": () => [{ id: 3, name: "Web", color: "blue", description: "A site" }],
       "GET /api/team/presence": () =>
         down
           ? { status: 400, body: { detail: "No" } }
@@ -345,10 +345,41 @@ describe("ActivityPage", () => {
     }
   });
 
+  it("says that a project without a description gives its project manager nothing to plan", async () => {
+    let description = "";
+    const lead = { id: 2, disabled: false };
+    const serve = (team: object) =>
+      fakeApi({
+        "GET /api/team": () => [member(2, "pm-bot")],
+        "GET /api/projects": () => [{ id: 3, name: "Web", color: "blue", description }],
+        "GET /api/projects/3/team": () => team,
+        "GET /api/activity/latest": () => ({ id: 0 }),
+        "GET /api/activity": () => [],
+      });
+    const show = () => renderApp(<ActivityPage />, { route: "/activity?project=3", path: "/activity" });
+    serve({ lead, teammates: [] });
+    const first = show();
+    expect((await screen.findByRole("link", { name: "Write what to build" })).getAttribute("href")).toBe("/projects/3");
+    first.unmount();
+    // Nobody plans there: nothing is missing.
+    const calls = serve({ lead: null, teammates: [{ id: 3, disabled: false }] });
+    const second = show();
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/projects/3/team")).toBe(true));
+    await screen.findByText("No activity yet.");
+    expect(screen.queryByRole("link", { name: "Write what to build" })).toBeNull();
+    second.unmount();
+    description = "A site";
+    const described = serve({ lead, teammates: [] });
+    show();
+    await screen.findByText("No activity yet.");
+    await screen.findByRole("link", { name: "Web" });
+    expect(described.some((c) => c.path === "/api/projects/3/team")).toBe(false);
+  });
+
   it("shows the work and the activity of one project, or of Home, by its address", async () => {
     const calls = fakeApi({
       "GET /api/team": () => [member(1, "Me")],
-      "GET /api/projects": () => [{ id: 3, name: "Web", color: "blue" }],
+      "GET /api/projects": () => [{ id: 3, name: "Web", color: "blue", description: "A site" }],
       "GET /api/activity/latest": () => ({ id: 0 }),
       "GET /api/activity": () => [],
     });

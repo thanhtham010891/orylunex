@@ -3,7 +3,6 @@ from collections.abc import Mapping
 from datetime import datetime
 
 from orylunex.core.repository import Repository, id_chunks, since_or_unread
-from orylunex.core.status import UNFINISHED_SQL
 from orylunex.history.models import TaskEvent
 from orylunex.history.repository import EVENT_COLUMNS, JOIN_ACTOR, task_event
 from orylunex.tasks.models import ProjectsIn, project_condition
@@ -15,25 +14,11 @@ _MENTIONS = (
     " WHERE m.actor_id = ? AND t.deleted_at IS NULL"
 )
 
-# The comments by others on the unfinished active tasks assigned to an actor, newer than a bound per project (`m`:
-# project_id, event_id, since_at), with their task's content and author.
-_ON_ASSIGNED = (
-    " FROM m JOIN tasks t ON t.project_id = m.project_id JOIN events e ON e.task_id = t.id"
-    f" JOIN contents c ON c.id = t.content_id {JOIN_ACTOR}"
-    f" WHERE t.assignee_id = ? AND t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL} AND e.type = 'commented'"
-    " AND e.id > m.event_id AND e.created_at >= m.since_at AND e.actor_id IS NOT ?"
-)
-
 
 def _mentioned(projects: ProjectsIn, since: datetime, unread: Mapping[int, datetime]) -> tuple[str, tuple[object, ...]]:
     in_projects, of_projects = project_condition(projects)
     recent, instants = since_or_unread("e.created_at", since, unread)
     return f"{recent}{in_projects}", (*instants, *of_projects)
-
-
-def _bounds(since: builtins.list[tuple[int, int, str]]) -> tuple[str, tuple[object, ...]]:
-    values = ", ".join("(?, ?, ?)" for _ in since)
-    return f"WITH m(project_id, event_id, since_at) AS (VALUES {values}) ", tuple(v for b in since for v in b)
 
 
 class AgentMentionRepository(Repository):
@@ -89,23 +74,3 @@ class AgentMentionRepository(Repository):
                 (task_id, actor_id, since.isoformat()),
             )
         )
-
-    def on_assigned(
-        self, actor_id: int, since: builtins.list[tuple[int, int, str]], limit: int
-    ) -> builtins.list[tuple[TaskEvent, str]]:
-        """The comments by others on the actor's unfinished tasks of the projects of `since`, (project id, newer than
-        this event id, at or after this ISO instant), the newest first, with their task's title."""
-        if not since:
-            return []
-        bounds, params = _bounds(since)
-        rows = self._db.query(
-            f"{bounds}SELECT {EVENT_COLUMNS}, e.task_id, c.title{_ON_ASSIGNED} ORDER BY e.id DESC LIMIT ?",
-            (*params, actor_id, actor_id, limit),
-        )
-        return [(task_event(r), r["title"]) for r in rows]
-
-    def count_on_assigned(self, actor_id: int, since: builtins.list[tuple[int, int, str]]) -> int:
-        if not since:
-            return 0
-        bounds, params = _bounds(since)
-        return int(self._db.query(f"{bounds}SELECT COUNT(*){_ON_ASSIGNED}", (*params, actor_id, actor_id))[0][0])

@@ -10,9 +10,10 @@ import { useDescribeWithTasks } from "./describeWithTasks";
 
 /**
  * The conversation of a task, newest first: the comments of the people and of the agents, and the agents' questions
- * with the answers. `files`: those of the task, which a comment can name and show. A link to `#comments` scrolls to it.
+ * with the answers. `files`: those of the task, which a comment can name and show. `agents`: the ids of those it can
+ * call. A link to `#comments` scrolls to it.
  */
-export function Comments({ task, files }: { task: Pick<Task, "id">; files?: TextFiles }) {
+export function Comments({ task, files, agents }: { task: Pick<Task, "id">; files?: TextFiles; agents?: number[] }) {
   const conversation = useTaskHistory(task.id, "conversation");
   const describeEvent = useDescribeWithTasks(conversation.items, files && (() => files));
   // Among comments, "Commented" above each says nothing; a question and an answer still say what they are.
@@ -37,7 +38,7 @@ export function Comments({ task, files }: { task: Pick<Task, "id">; files?: Text
         count={conversation.total || undefined}
         bodyClassName="px-4 py-4"
       >
-        <CommentBox taskId={task.id} files={files} />
+        <CommentBox taskId={task.id} files={files} agents={agents} />
         <ActivityTimeline boxed history={conversation} describe={describeIt} empty="No comments yet." />
       </Section>
     </div>

@@ -84,6 +84,23 @@ def test_this_machine_by_another_address_names_the_folder(client, shop, tmp_path
     assert str(tmp_path.resolve()) in text
 
 
+@pytest.mark.parametrize(
+    ("given", "kept"), [("", ""), ("~/.claude-work/", "~/.claude-work"), (" /srv/claude / ", "/srv/claude")]
+)
+def test_the_file_names_the_claude_code_login(client, shop, tmp_path, given, kept):
+    res = write(client, shop, choice(add(client, "pm", (shop, "pm"))), claude_config_dir=given)
+    path = tmp_path / "orbit.toml"
+    path.write_text(res.json()["text"], encoding="utf-8")
+    path.chmod(0o600)
+    assert orbitfile.load(path).claude_config_dir == kept
+
+
+@pytest.mark.parametrize("wrong", ["claude", "~root/.claude", "/", "~/", "~/a\nb", "~/a/../.claude", "/a/..", "~/."])
+def test_a_login_folder_that_is_none_is_refused(client, shop, wrong):
+    res = write(client, shop, choice(add(client, "pm", (shop, "pm"))), claude_config_dir=wrong)
+    assert res.status_code == 422, wrong
+
+
 def test_an_address_is_this_machines_when_it_can_be_bound(monkeypatch):
     names = {"my-mac.local": "127.0.0.2" if sys.platform == "linux" else "127.0.0.1", "far.example": "192.0.2.7"}
 

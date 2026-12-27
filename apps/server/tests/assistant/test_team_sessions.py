@@ -1,5 +1,5 @@
 """What a PM run by hand asks: `has_work`, the seen marks
-`my_work` moves, `my_work.comments_on_yours` and `work_cycle`. Records are made by the owner through the services, or
+`my_work` moves and `work_cycle`. Records are made by the owner through the services, or
 by other agents through their tools."""
 
 import json
@@ -113,39 +113,17 @@ def test_answered_when_a_person_answers(services, add, team, last_question):
     assert "answered" not in new(pm)
 
 
-def test_commented_on_a_task_of_its_own_and_shown_in_my_work(services, add, team):
+def test_a_comment_that_does_not_call_the_pm_is_not_for_it(services, add, team):
+    """On whatever task, by a person or an agent: it wakes nothing, and `my_work` does not show it."""
     pm, dev, _ = team
-    mine = add("Accept", assignee_id=pm.agent.id)
-    caught_up(pm)
-    services.comments.add(mine.id, "Please hurry")
-    assert new(pm) == ["commented", "project"]
-    found = pm("my_work")["comments_on_yours"]
-    assert [(c["task"]["id"], c["comment"]) for c in found] == [(mine.id, "Please hurry")]
-    assert found[0]["by"] == {"id": 1, "name": "Me", "kind": "person"}
-    assert new(pm) == []
-    dev("add_comment", id=mine.id, body="Me too")
-    assert [(c["comment"], c["by"]["name"]) for c in pm("my_work")["comments_on_yours"]] == [("Me too", "dev-bot")]
-
-
-def test_comments_on_yours_leaves_out_its_own_finished_and_others_tasks(services, add, team):
-    pm, _, tester = team
-    mine, done = add("Accept", assignee_id=pm.agent.id), add("Old", assignee_id=pm.agent.id)
-    theirs = add("Check", assignee_id=tester.agent.id)
+    mine, theirs, done = add("Accept", assignee_id=pm.agent.id), add("Build", assignee_id=dev.agent.id), add("Old")
     services.tasks.update(done.id, status="done")
     caught_up(pm)
-    pm("add_comment", id=mine.id, body="My own note")
-    services.comments.add(done.id, "On a finished one")
-    services.comments.add(theirs.id, "On the teammate's")
-    assert pm("my_work").get("comments_on_yours") is None
-
-
-def test_comments_on_yours_without_a_mark_are_those_of_the_last_week(services, add, team, clock):
-    pm, _, _ = team
-    mine = add("Accept", assignee_id=pm.agent.id)
-    services.comments.add(mine.id, "Old")
-    clock.now += timedelta(days=8)
-    services.comments.add(mine.id, "New")
-    assert [c["comment"] for c in pm("my_work")["comments_on_yours"]] == ["New"]
+    for task in (mine, theirs, done):
+        services.comments.add(task.id, "Shall we make it blue?")
+    dev("add_comment", id=theirs.id, body="Half done")
+    assert new(pm) == []
+    assert "blue" not in json.dumps(pm("my_work"))
 
 
 def test_mentioned_when_a_comment_calls_it(services, add, team):
@@ -153,7 +131,7 @@ def test_mentioned_when_a_comment_calls_it(services, add, team):
     task = add("Somebody's")
     caught_up(pm)
     services.comments.add(task.id, f"@{pm.agent.id} look")
-    assert new(pm) == ["mentioned", "project"]
+    assert new(pm) == ["mentioned"]
 
 
 def test_a_pm_s_own_changes_never_count(add, team):
@@ -280,12 +258,12 @@ def test_an_event_made_while_my_work_reads_is_new_again(services, add, team, mon
     def then_a_comment(self):
         top = newest(self)
         monkeypatch.setattr(repository.SeenMarks, "newest_event_id", newest)
-        services.comments.add(mine.id, "Just in")
+        services.comments.add(mine.id, f"@{pm.agent.id} just in")
         return top
 
     monkeypatch.setattr(repository.SeenMarks, "newest_event_id", then_a_comment)
     pm("my_work")
-    assert new(pm) == ["commented", "project"]
+    assert new(pm) == ["mentioned"]
 
 
 def test_the_mark_write_counts_no_change(db, team):
@@ -498,7 +476,7 @@ def answers_of_a_team(tmp_path, with_outside):
     outside()
     seen_answers += read()
     task = owner.tasks.add("Build", project_id=work.id, assignee_id=pm.actor.id)
-    owner.comments.add(task.id, "Go")
+    owner.comments.add(task.id, f"@{pm.actor.id} go")
     seen_answers += read()
     clock.now += timedelta(minutes=61)
     seen_answers += read()
@@ -511,7 +489,7 @@ def test_the_answers_are_the_same_bytes_whatever_exists_outside(tmp_path):
     crowded = answers_of_a_team(tmp_path / "crowded", with_outside=True)
     assert crowded == alone
     assert alone.count('{"work":false}') == 3  # caught up, whatever happened outside since
-    assert any('"commented"' in a for a in alone) and any('"due"' in a for a in alone)
+    assert any('"mentioned"' in a for a in alone) and any('"due"' in a for a in alone)
 
 
 def test_has_work_runs_as_many_statements_for_1_and_for_50_projects(services, connect):
@@ -614,7 +592,6 @@ def test_the_repositories_answer_nothing_for_nothing(db, services):
 
     assert TeamRepository(db).reasons(1, [], "2026-01-01") == []
     assert TeamRepository(db).actionable_counts([]) == {}
-    assert services.comments.on_assigned(1, {}, 10) == ([], 0)
     with pytest.raises(ValueError), db.transaction() as conn:
         PresenceRepository.note(conn, Presence(1))
     assert PresenceRepository(db).of([1]) == {}

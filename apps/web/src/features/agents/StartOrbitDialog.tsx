@@ -107,7 +107,7 @@ function StartOrbit({
   }, [writing]);
   const guard = useUnsavedGuard(writing || !!file.data, LEAVING);
   const lead = leadOf(agents.data ?? [], project);
-  const name = projects.find((p) => p.id === project)?.name ?? "";
+  const { name = "", description } = projects.find((p) => p.id === project) ?? {};
   const served = settings.data?.mcp_url ?? "";
   const mcpUrl = addressEdited ? machine.mcp_url : machine.mcp_url || served;
   const rereading = agents.isFetching && agents.dataUpdatedAt <= usedUp;
@@ -153,6 +153,12 @@ function StartOrbit({
         Each task gets a Claude Code session and a branch, is merged once it is done, and all keep within your account's
         limits.
       </p>
+      {description?.trim() === "" && (
+        <p className="mb-4 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-warning">
+          This project has no description, which the lead plans from. First write what to build, on the project's
+          Overview.
+        </p>
+      )}
       <fieldset disabled={writing} className="min-w-0">
         <StartMachine
           machine={{ ...machine, mcp_url: mcpUrl }}

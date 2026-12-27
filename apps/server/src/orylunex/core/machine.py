@@ -15,6 +15,7 @@ MAX_REPOSITORY = 500
 MAX_BRANCH = 100
 MAX_CHECK_COMMAND = 190
 MAX_MCP_URL = 300
+MAX_CONFIG_DIR = 500
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _BRANCH = re.compile(r"[A-Za-z0-9._/-]+")
@@ -35,6 +36,16 @@ def clean_repository(value: str) -> str:
         raise InvalidError("The repository folder is an absolute path, not /")
     if len(value) > MAX_REPOSITORY:
         raise InvalidError(f"The repository folder has at most {MAX_REPOSITORY} characters")
+    return folder
+
+
+def clean_config_dir(value: str) -> str:
+    """The folder of a Claude Code login, absolute or in the home folder (`~/.claude-work`); empty: the usual one."""
+    folder = no_control(value, "The Claude Code folder").strip().rstrip("/").rstrip()
+    if value.strip() and (not folder.startswith(("/", "~/")) or len(folder) > MAX_CONFIG_DIR):
+        raise InvalidError(f"The Claude Code folder starts with / or ~/, and has at most {MAX_CONFIG_DIR} characters")
+    if {".", ".."} & set(folder.split("/")):  # it is compared, as text, with the folders the sessions may read
+        raise InvalidError("The Claude Code folder is written without . or .. between its /")
     return folder
 
 

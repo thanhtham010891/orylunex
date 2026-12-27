@@ -23,9 +23,11 @@ Before the upgrade, if you use `orylunex orbit`:
 After it:
 
 1. Look at **Team** in the settings of each project: how many teammates its PM may have, and on which models. It is 4,
-   or as many as the project had at work, on `sonnet` and `haiku`; agents that ran on `opus` are on `sonnet` now.
+   or as many as the project had at work, up to 20, on `sonnet` and `haiku`; agents that ran on `opus` are on `sonnet` now.
 2. A project without a PM has nobody who works: make an agent its PM.
-3. Write a new orbit file from Start orbit. `orylunex orbit` says what else of the old run is in the way.
+3. Keep the old orbit file under another name, write a new one from Start orbit, and copy over the keys you had added,
+   such as `guarded`, `env` and `[limits]`. `allowed_tools` is one list for all teammates now, and `merge_status` is gone.
+   `orylunex orbit` says what else of the old run is in the way.
 4. If you start `orylunex mcp` with `--max-changes`, choose the number again: it now counts for the whole project.
 
 What changed:
@@ -33,20 +35,27 @@ What changed:
 - **A project manager forms its own team.** An admin adds only the PM of a project; the PM makes its teammates, each with
   what it is for and a model, within the limits you set in the project's settings.
 - **The roles `developer`, `tester` and `viewer` are gone.** Developers and testers become teammates of their project, on
-  the model `sonnet`; viewers are members no longer, and only a PM can take their place. PMs, names and history stay.
+  the model `sonnet`; viewers are members no longer, and only a PM can take their place. PMs, names and history stay. A
+  task assigned to a viewer stays so: give it to someone else. A PM has no specialty any more.
 - **The token of an agent opens only the projects where it is the PM.** Teammates work through `orylunex orbit` only: an
-  agent you ran by hand as a developer or a tester can no longer connect to a project.
+  agent you ran by hand as a developer or a tester reaches no project any more.
 - **Some decisions of a PM wait for you**, in Waiting for you and on the task: a milestone made, changed, closed or
-  trashed. Closing a task with code waits for the merge of that code. You approve, or send back with a reason.
+  trashed, or the description of the project changed. Closing a task with code waits for the merge of that code. You
+  approve, or send back with a reason. A milestone to close says what of it nobody has tried yet.
 - `orylunex orbit` runs one PM and the teammates it makes. **Write the orbit file again** from Start orbit: a file of
   before is refused, and says so. It works for a project from one repository at a time, and refuses partial clones,
   reftable and git filters that run a file of the repository a session could change.
+- Start orbit asks for the folder of another Claude Code login (`claude_config_dir`), which was only a comment in the file.
+- **A PM acts on a comment only when it calls the PM.** Typing `@` in a comment offers the agents it can call by name. Any
+  other comment does not start the PM, and `my_work` has no `comments_on_yours` any more, nor `has_work` the reason
+  `commented`.
 - The daily limit of changes is counted per project, for all its agents together: 1,000 a day, where each agent had 200.
 - `orylunex actor add` and `set`: `--in 3` makes the agent the PM of project 3. `--in 3:developer:frontend` is refused.
 - The unfinished tasks of an agent you take out of a project go to its PM, or to nobody when it has none.
 - JSON API: `role` is `pm` or `teammate`, and `specialty` is no longer taken when an admin sets an agent's projects.
-  `POST /api/projects/{id}/orbit-file` takes the `lead` only, and `GET /api/questions/counts` counts the proposals that
-  wait for a person too.
+  `POST /api/projects/{id}/orbit-file` takes the `lead` only, no `agents` nor `merge_status`, and
+  `GET /api/questions/counts` counts the proposals that wait for a person too. The `step` of an agent's session is `lead`
+  or `work`. An agent has `made_by_project`.
 - MCP: the ready-made requests of a developer and a tester, and the header `X-Orylunex-Task`, are gone.
 
 ## 0.1.1 (beta)

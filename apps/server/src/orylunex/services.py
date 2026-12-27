@@ -17,7 +17,7 @@ from orylunex.attachments.service import AttachmentService
 from orylunex.attachments.storage import FileStore
 from orylunex.comments.repository import AgentMentionRepository
 from orylunex.comments.service import CommentService
-from orylunex.core.acting import acting
+from orylunex.core.acting import acting, current
 from orylunex.core.clock import Clock, OrgTime, utcnow
 from orylunex.core.db import Database
 from orylunex.core.scheduler import Job, Scheduler
@@ -111,7 +111,13 @@ def build_services(
     settings = SettingsService(SettingsRepository(db), events, clock=clock, clean_statuses=clean_default_statuses)
     org_time = OrgTime(clock, settings.timezone)
     proposals_repo = ProposalRepository(db)
-    work = WorkService(WorkRepository(db), proposals_repo, actors_repo, clock=clock)
+
+    def author() -> int | None:
+        now = current()
+        by = actor if actor is not None else now.actor if now is not None else None
+        return None if by is None else int(by["id"])
+
+    work = WorkService(WorkRepository(db), proposals_repo, actors_repo, clock=clock, author=author)
     dependencies = DependencyService(
         dependencies_repo,
         tasks_repo,

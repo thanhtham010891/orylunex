@@ -26,13 +26,15 @@ class ProposalTaskOut(ResponseModel):
 
 class ProposalOut(ResponseModel):
     """A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
-    its call is no longer kept). `reason`: of one sent back or void."""
+    its call is no longer kept). `reason`: of one sent back or void.
+    `not_tried`: what its proposer says nobody ran or looked at, if anything."""
 
     id: int
     project_id: int
     proposer: ProposalActorOut
     tool: str
     why: str
+    not_tried: str | None
     state: State
     waits_for: str | None
     tasks: list[ProposalTaskOut]
@@ -67,12 +69,22 @@ class PlanTaskOut(ResponseModel):
     new: int | None = None
 
 
+class PlanConflictOut(ResponseModel):
+    """A task planned to start (`of`, `starts`) before one it waits for ends. It stops nothing."""
+
+    of: PlanTaskOut
+    starts: str
+    waits_for: PlanTaskOut
+    blocker_due: str
+
+
 class PlanOutcomeOut(ResponseModel):
     working_days: int
     critical_path: list[PlanTaskOut]
     last_due_date: str | None
     without_due_date: list[PlanTaskOut]
-    conflicts: int
+    conflicts: list[PlanConflictOut]
+    conflicts_left_out: int
 
 
 class TextOut(ResponseModel):
@@ -114,6 +126,7 @@ def router(proposals: ProposalService, titles: Titles, guarded: Guard) -> APIRou
                 "proposer": p.proposer,
                 "tool": p.tool,
                 "why": p.why,
+                "not_tried": p.not_tried,
                 "state": p.state,
                 "waits_for": p.waits_for,
                 "tasks": [

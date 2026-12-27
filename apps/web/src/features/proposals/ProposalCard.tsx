@@ -6,7 +6,7 @@ import { Markdown } from "../../shared/ui/Markdown";
 import { allShown } from "./allShown";
 import { Answer } from "./Answer";
 import { useProposal } from "./api";
-import { about, proposes, waits } from "./describe";
+import { about, notTried, proposes, waits } from "./describe";
 import { ProposalChanges } from "./ProposalChanges";
 import type { ProjectOfProposals, Proposal, ProposalDetail } from "./types";
 
@@ -37,6 +37,7 @@ export function ProposalCard({
   if (now && now !== shown && waits(now) && (now.changes.length > 0 || !shown)) setShown(now);
   const problem = now && waits(now) ? now.problem : null;
   const labelId = `proposal-${proposal.id}`;
+  const untried = notTried(proposal);
   return (
     <li className={plain ? "min-w-0" : "card min-w-0 px-4 py-3.5"} aria-labelledby={labelId}>
       <p className="text-xs break-words text-muted">
@@ -50,6 +51,11 @@ export function ProposalCard({
       <div className="my-2 text-[13px]">
         <Markdown text={proposal.why} plugin={allShown} />
       </div>
+      {untried && (
+        <p className="mb-3 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[13px] break-words whitespace-pre-line text-warning">
+          <span className="font-semibold">Not tried yet:</span> {untried}
+        </p>
+      )}
       {open === null ? (
         <button type="button" className="btn btn-sm" disabled={gone} onClick={() => setOpen("asked")}>
           Show what changes

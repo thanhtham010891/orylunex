@@ -1,7 +1,6 @@
 import {
   Suspense,
   lazy,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -12,11 +11,11 @@ import {
 } from "react";
 import type { TextFiles } from "../lib/fileLinks";
 import { applyEdit, formatText, type Format } from "../lib/markdownFormat";
-import { mentionAt } from "../lib/mentions";
 import { FilePicker } from "./FilePicker";
 import { Icon } from "./Icon";
 import { MentionList, type MentionOption } from "./MentionList";
 import { useFilesInText } from "./useFilesInText";
+import { type Mentions, useOffer } from "./useOffer";
 
 // Only loaded once the preview is opened: the form pages stay without the markdown library. Marked pure, so that the
 // tasks barrel of the first visit does not keep this module (see Markdown.tsx).
@@ -33,13 +32,6 @@ const BUTTONS: { format: Format; label: string; face: ReactNode }[] = [
 ];
 
 const KEYS: Record<string, Format> = { b: "bold", i: "italic" };
-
-/** What a mention typed (`#chec`) offers: `onQuery` gets the text after `#` (null when none is typed), and `options`
- * are the tasks found for it. */
-export interface Mentions {
-  options: MentionOption[];
-  onQuery: (query: string | null) => void;
-}
 
 const QUIET = "opacity-0 group-focus-within/md:opacity-100 max-md:opacity-100 pointer-coarse:opacity-100";
 
@@ -58,7 +50,7 @@ type Props = Omit<ComponentProps<"textarea">, "value" | "onChange"> & {
  * A textarea for markdown, with Write and Preview tabs and buttons that format the
  * selection. A button's change goes through the browser's undo where it can. The textarea stays mounted behind the
  * preview, so its label, its error and what Ctrl+Z undoes stay. With `mentions`, typing `#` and a word offers tasks to
- * mention (a combobox: the arrows choose, Enter, Tab or a click writes `#12`). With `files`, a file is
+ * mention, and `@` its agents (a combobox: the arrows choose, Enter, Tab or a click writes `#12` or `@7`). With `files`, a file is
  * named as `[name](attachment:12)`.
  */
 export function MarkdownField({
@@ -83,19 +75,7 @@ export function MarkdownField({
   }
   // The selection to restore once React has rendered a value changed without the browser's undo.
   const pending = useRef<[number, number] | null>(null);
-  const [caret, setCaret] = useState<number | null>(null);
-  const [active, setActive] = useState(0);
-  // The mention whose offer Escape closed: closed until another one is typed.
-  const [closedAt, setClosedAt] = useState<number | null>(null);
-  const typing = mentions && caret !== null ? mentionAt(value, caret) : null;
-  const query = typing && typing.query && typing.start !== closedAt ? typing.query : null;
-  const offered = query !== null ? (mentions?.options ?? []) : [];
-  // The options can change under the arrows: the row chosen stays in the list.
-  const at = Math.min(active, Math.max(offered.length - 1, 0));
-  const onQuery = mentions?.onQuery;
-  useEffect(() => {
-    onQuery?.(query);
-  }, [onQuery, query]);
+  const { typing, mark, offered, at, caret, setCaret, setActive, setClosedAt } = useOffer(value, mentions);
 
   useLayoutEffect(() => {
     if (!pending.current) return;
@@ -120,11 +100,11 @@ export function MarkdownField({
     }
   }
 
-  /** Writes `#12 ` over the mention typed, through the browser's undo where it can. */
+  /** Writes `#12 ` or `@7 ` over the mention typed, through the browser's undo where it can. */
   function mention(option: MentionOption) {
     const el = area.current;
     if (!el || !typing || caret === null) return;
-    const insert = `#${option.id} `;
+    const insert = `${mark}${option.id} `;
     el.focus();
     el.setSelectionRange(typing.start, caret);
     const typed = typeof document.execCommand === "function" && document.execCommand("insertText", false, insert);
@@ -136,6 +116,9 @@ export function MarkdownField({
   }
 
   function keys(e: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter then ends the word being composed (a Vietnamese or Japanese keyboard), and chooses nothing.
+    // Safari tells it by the code 229 alone.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const chosen = offered[at];
     if (offered.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
@@ -255,7 +238,14 @@ export function MarkdownField({
           onPaste={named.onPaste}
         />
         {mentions && (
-          <MentionList id={`${base}-mentions`} offered={offered} at={at} onPoint={setActive} onChoose={mention} />
+          <MentionList
+            id={`${base}-mentions`}
+            mark={mark}
+            offered={offered}
+            at={at}
+            onPoint={setActive}
+            onChoose={mention}
+          />
         )}
       </div>
       {files?.adding && (

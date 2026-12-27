@@ -40,6 +40,7 @@ describe("the machine's fields are kept in this browser, never a token", () => {
       check_command: "",
       mcp_url: "",
       setup: "",
+      claude_config_dir: "",
     });
     const kept = {
       repository: "/w/shop",
@@ -47,6 +48,7 @@ describe("the machine's fields are kept in this browser, never a token", () => {
       check_command: "make",
       mcp_url: "http://h:1",
       setup: "npm ci --ignore-scripts",
+      claude_config_dir: "~/.claude-work",
     };
     storeMachine(1, kept);
     expect(storedMachine(1)).toEqual(kept);
@@ -61,7 +63,14 @@ describe("the machine's fields are kept in this browser, never a token", () => {
       "orylunex.start-orbit",
       JSON.stringify({ projects: { 1: { repository: 7, base_branch: "x" }, 2: null } }),
     );
-    expect(storedMachine(1)).toEqual({ repository: "", base_branch: "x", check_command: "", mcp_url: "", setup: "" });
+    expect(storedMachine(1)).toEqual({
+      repository: "",
+      base_branch: "x",
+      check_command: "",
+      mcp_url: "",
+      setup: "",
+      claude_config_dir: "",
+    });
     localStorage.setItem("orylunex.start-orbit", "null");
     expect(storedMachine(1).base_branch).toBe("main");
     localStorage.setItem("orylunex.start-orbit", "{");

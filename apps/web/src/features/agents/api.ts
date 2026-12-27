@@ -81,6 +81,25 @@ export const useTeamAgents = (project: number | undefined): number[] | undefined
     select: ({ lead, teammates }) => [lead, ...teammates].flatMap((a) => (a && !a.disabled ? [a.id] : [])),
   }).data;
 
+/** The agents a comment on a task of the project can call: its PM, and the teammate that has the task (`assignee`). */
+export const useAgentsToCall = (project: number | undefined, assignee: number | undefined): number[] | undefined =>
+  useQuery({
+    queryKey: keys.projectTeam(project ?? 0),
+    queryFn: ({ signal }) => agentsApi.team(project ?? 0, signal),
+    enabled: project !== undefined,
+    select: ({ lead, teammates }) =>
+      [lead, ...teammates.filter((a) => a.id === assignee)].flatMap((a) => (a && !a.disabled ? [a.id] : [])),
+  }).data;
+
+/** Whether an agent that may work leads the project; false until it is read, and without a project. */
+export const useHasLead = (project: number | undefined): boolean =>
+  useQuery({
+    queryKey: keys.projectTeam(project ?? 0),
+    queryFn: ({ signal }) => agentsApi.team(project ?? 0, signal),
+    enabled: project !== undefined,
+    select: ({ lead }) => !!lead && !lead.disabled,
+  }).data ?? false;
+
 /** Makes the PM of a project. Its token is dropped: Start orbit makes the one that is used. */
 export const useAddLead = () =>
   useAgentMutation(({ project, name }: { project: number; name: string }) =>

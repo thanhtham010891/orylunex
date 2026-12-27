@@ -28,6 +28,7 @@ def proposal_view(proposal: Proposal, code: str, zone: str) -> dict[str, Any]:
             "project": code,
             "tool": proposal.tool,
             "why": proposal.why,
+            "not_tried": proposal.not_tried,
             "state": proposal.state.value,
             "waits_for": proposal.waits_for,
             "proposed_at": local_time(proposal.created_at, zone),

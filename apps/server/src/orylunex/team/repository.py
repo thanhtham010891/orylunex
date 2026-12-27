@@ -50,7 +50,6 @@ def _reasons(me: int, before: str) -> list[tuple[str, str, tuple[object, ...]]]:
             (me, me),
         ),
         ("answered", f"{_ACTIVE} AND e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?)", (me,)),
-        ("commented", f"{_ACTIVE}{_UNFINISHED} AND e.type = 'commented' AND t.assignee_id = ?", (me,)),
         (
             "mentioned",
             f"{_ACTIVE} AND e.type = 'commented'"
@@ -59,9 +58,10 @@ def _reasons(me: int, before: str) -> list[tuple[str, str, tuple[object, ...]]]:
         ),
         ("question", f" AND m.role = 'pm'{_ACTIVE} AND e.type = 'asked' AND EXISTS ({_QUESTION}{waits})", waits_params),
         (
-            # In the trash too: the project as a whole is the PM's. A task never leaves its project.
+            # In the trash too: the project as a whole is the PM's. A task never leaves its project. Not a comment: one
+            # that calls the PM is `mentioned`, any other is not for it.
             "project",
-            " AND m.role = 'pm' AND t.project_id = m.project_id",
+            " AND m.role = 'pm' AND t.project_id = m.project_id AND e.type <> 'commented'",
             (),
         ),
     ]
@@ -94,13 +94,22 @@ class TeamRepository(Repository):
     Each counts those of one project, or of Home (None), when `project` says so."""
 
     def work(self, done_since: str, project: ProjectFilter = ANY_PROJECT) -> dict[int, tuple[int, int, int]]:
-        """By assignee: its active tasks in progress, unfinished, and done since `done_since` (an ISO instant)."""
-        condition, params = project_condition(project, "project_id")
+        """By assignee: its active tasks in progress, unfinished, and done since `done_since` (an ISO instant). One
+        that ends with an agent counts as done for the teammates whose sessions worked on it, not for the PM they gave
+        it to."""
+        condition, params = project_condition(project)
+        worked = "SELECT 1 FROM agent_sessions s WHERE s.task_id = t.id"
+        by_an_agent = "EXISTS (SELECT 1 FROM actors a WHERE a.id = t.assignee_id AND a.kind = 'agent')"
         rows = self._db.query(
-            f"SELECT assignee_id, SUM(status = 'in_progress'), SUM(status IN {UNFINISHED_SQL}),"
-            " SUM(status = 'done' AND completed_at >= ?) FROM tasks"
-            f" WHERE assignee_id IS NOT NULL AND deleted_at IS NULL{condition} GROUP BY assignee_id",
-            (done_since, *params),
+            "SELECT who, SUM(going), SUM(unfinished), SUM(done) FROM ("
+            f"SELECT t.assignee_id AS who, t.status = 'in_progress' AS going, t.status IN {UNFINISHED_SQL}"
+            " AS unfinished, t.status = 'done' AND t.completed_at >= ?"
+            f" AND NOT (EXISTS ({worked}) AND {by_an_agent}) AS done"
+            f" FROM tasks t WHERE t.assignee_id IS NOT NULL AND t.deleted_at IS NULL{condition}"
+            " UNION ALL SELECT s.actor_id, 0, 0, 1 FROM agent_sessions s JOIN tasks t ON t.id = s.task_id"
+            f" WHERE t.status = 'done' AND t.completed_at >= ? AND t.deleted_at IS NULL AND {by_an_agent}{condition}"
+            ") GROUP BY who",
+            (done_since, *params, done_since, *params),
         )
         return {r[0]: (r[1], r[2], r[3]) for r in rows}
 

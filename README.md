@@ -130,7 +130,8 @@ orylunex service restart      # after a change of config.toml
 
 - **Back up:** `orylunex backup <new file>`, also while it runs. Copy the attachments folder next to the database
   too, and `config.toml` if you made one.
-- **Upgrade:** stop Orylunex (`orylunex service stop` in the background), run the install command again, and start it
+- **Upgrade:** read what changes in the [changelog](CHANGELOG.md) first: a version may ask for steps before it. Then stop
+  Orylunex (`orylunex service stop` in the background), run the install command again, and start it
   again: `serve` or `orylunex service start` first, then `orylunex mcp --transport http` if you use it. When a new version changes the database, `serve` first keeps a copy next
   to it, such as `orylunex.schema-24.db`.
 - **Remove:** `orylunex service uninstall` if it runs in the background, then `uv tool uninstall orylunex`. Your data
@@ -150,7 +151,9 @@ Stop Orylunex, and the agents that start `orylunex mcp` themselves. Run the `ins
 database, the older one refuses to open it. Then, before you start it again:
 
 1. Move `orylunex.db`, and `orylunex.db-wal` and `orylunex.db-shm` if they are there, to another folder.
-2. Copy the kept copy to `orylunex.db`. What was done since the upgrade is not in it.
+2. Copy the kept copy to `orylunex.db`; of several, the one that version made its database with: `orylunex.schema-28.db`
+   for 0.1.1. If you upgraded from it more than once, the last is the one with the highest number at its end, such as
+   `orylunex.schema-28-2.db`. What was done since the upgrade is not in it.
 
 A backup is restored in the same two steps, with its attachments folder in place of the other.
 
@@ -245,7 +248,8 @@ It takes the `orbit.toml` of the current folder; `-f <file>` names another.
 It runs the team on your Claude Code subscription: one session for the lead, and one with a git branch of its own for each
 task. The team decides who does, reviews and tests what; the code of a finished task is merged into the branch of its
 milestone, and you merge each milestone yourself. The file's comments name the keys you may add: `setup_runs_scripts`,
-`guarded`, `env`, `claude_config_dir` and `sandbox` among them.
+`guarded`, `env` and `sandbox` among them.
 
 A file or a run of 0.1.1 or earlier cannot go on. Before you upgrade, follow the steps in the [changelog](CHANGELOG.md):
-the work of an unfinished task is only on its own branch. Then write a new file.
+the work of an unfinished task is only on its own branch. Then write a new file, and copy
+your own keys over from the old one.

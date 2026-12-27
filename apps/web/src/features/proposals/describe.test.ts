@@ -26,7 +26,12 @@ describe("the words of a proposal", () => {
   it("count what it changes, once there is more than one task", () => {
     const changed = makeChange({ task: 7, title: "Beta" });
     expect(counts(byTask([changed]))).toBe("");
-    const all = [changed, makeChange({ act: "trash", task: 8 }), makeChange({ act: "team" })];
+    const all = [
+      changed,
+      makeChange({ act: "trash", task: 8 }),
+      makeChange({ act: "team" }),
+      makeChange({ act: "brief" }),
+    ];
     expect(counts(byTask(all))).toBe("1 changed, 1 to the trash");
   });
 });

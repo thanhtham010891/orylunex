@@ -7,7 +7,15 @@ from dataclasses import dataclass
 from orylunex.actors.models import Role
 from orylunex.assistant.access.effects import Effect, basis_of
 from orylunex.assistant.access.view import MemberView
-from orylunex.assistant.errors import CODE_ALONE, CODE_NOWHERE, NOT_REPORTED, ONE_PROJECT, SAY_WHY, ToolError
+from orylunex.assistant.errors import (
+    CODE_ALONE,
+    CODE_NOWHERE,
+    NOT_REPORTED,
+    ONE_PROJECT,
+    SAY_NOT_TRIED,
+    SAY_WHY,
+    ToolError,
+)
 from orylunex.assistant.features import Features
 from orylunex.core.http import StrictBody
 from orylunex.proposals.models import Basis, State
@@ -33,6 +41,8 @@ NOBODY, OTHER_PM, BOTH = Needs(), Needs(other_pm=True), Needs(other_pm=True, per
 def needs(e: Effect) -> Needs:
     ends = e.closes or e.reopens or (e.finished and "status" in e.fields)  # the last: Done or Skipped is an outcome
     if e.milestone and (e.act in ("make", "trash") or ends or MILESTONE_FIELDS & e.fields.keys()):
+        return BOTH
+    if e.act == "brief":
         return BOTH
     if e.act in ("make", "trash", "link", "unlink", "team") or e.closes or e.reopens or e.shifted:
         return OTHER_PM
@@ -72,6 +82,10 @@ class Gate:
         why = getattr(data, "why", None)
         if not why:
             raise ToolError(SAY_WHY.format(who="a person's agreement" if person else "the merge of its code"))
+        ended = next((e.task_id for e in decided if e.milestone and e.closes), None)
+        not_tried = getattr(data, "not_tried", None)
+        if ended is not None and (not_tried is None or (not_tried and not not_tried.strip())):
+            raise ToolError(SAY_NOT_TRIED.format(id=ended))
         (project_id,) = reached
         state = State.WAITS_PERSON if person else State.WAITS_MERGE
         return Held(project_id, why, self.basis(view, effects), state, commit)

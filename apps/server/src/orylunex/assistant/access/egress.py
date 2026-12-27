@@ -45,7 +45,7 @@ TASK_ROW = [
 BRIEF = ("id", "title", "status", "due")
 
 PROPOSAL = (
-    *("tool", "why", "state", "waits_for", "proposed_at", "decided_at", "reason"),
+    *("tool", "why", "not_tried", "state", "waits_for", "proposed_at", "decided_at", "reason"),
     *("decided_by.name", "decided_by.kind"),
 )
 
@@ -82,7 +82,7 @@ REFERENCES: dict[str, str] = {
             "projects[].pm.id",
             "pm.id",
             "members[].id",
-            "updated_by.id",  # get_brief: the person who last changed the Brief
+            "updated_by.id",  # get_brief: the person who last changed the Brief, or agreed to its change
         ),
         "actor",
     ),
@@ -211,7 +211,6 @@ PLAIN = {
     *(f"{kind}[].{k}" for kind in ("waiting_for_answer", "answered") for k in ("answer", "answered_at")),
     *(f"questions_for_you[].{k}" for k in ("question", "asked_at", "escalates_at", "asker.name", "task.title")),
     *(f"mentioned_you[].{k}" for k in ("task.title", "by.name", "comment", "at")),
-    *(f"comments_on_yours[].{k}" for k in ("task.title", "by.name", "comment", "at")),
     # has_work: reasons and counts only
     "work",
     "new[]",
@@ -273,8 +272,9 @@ PLAIN = {
     *(f"changes[].fields[].{k}" for k in ("name", "before", "after")),
     "problem",
     *(f"texts[].{k}" for k in ("agreed", "now")),
-    *(f"plan_outcome.{k}" for k in ("working_days", "last_due_date", "conflicts")),
+    *(f"plan_outcome.{k}" for k in ("working_days", "last_due_date", "conflicts_left_out")),
     *(f"plan_outcome.{k}[].new" for k in ("critical_path", "without_due_date")),
+    *(f"plan_outcome.conflicts[].{k}" for k in ("of.new", "waits_for.new", "starts", "blocker_due")),
     # get_brief: the tasks the Brief names
     *(f"named[].{k}" for k in ("title", "finished", "only_people_wrote")),
     # set_team

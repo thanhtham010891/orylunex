@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Unpack, get_type_hints
 
+from orylunex.core.acting import current
 from orylunex.core.clock import Clock, utcnow
 from orylunex.core.errors import DuplicateNameError, InvalidError, NotFoundError
 from orylunex.core.patch import changed_by_someone, check_fields, expect_version
@@ -183,10 +184,13 @@ class ProjectService:
         return replace(updated, version=project.version + 1)
 
     def _brief_changed(self, project_id: int, before: str, after: str, at: datetime) -> None:
-        """Records who changed the description, by its lengths: the text itself is the project's."""
-        self._events.add_for_project(
-            project_id, "brief_changed", {"description": {"from": len(before), "to": len(after)}}, at
-        )
+        """Records who changed the description, by its lengths: the text itself is the project's. A change an agent
+        proposed names the person who agreed to it, who is acting while it is made."""
+        changes: dict[str, Any] = {"description": {"from": len(before), "to": len(after)}}
+        now = current()
+        if now is not None and now.actor is not None and now.actor["id"] != self._events.actor_id:
+            changes["agreed_by"] = now.actor
+        self._events.add_for_project(project_id, "brief_changed", changes, at)
 
     def history(self, project_id: int, limit: int = 50, offset: int = 0) -> tuple[builtins.list[ProjectEvent], int]:
         """Who changed the project's description, paused its agents or resumed them, and when, newest first, and how

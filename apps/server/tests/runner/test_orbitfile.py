@@ -32,6 +32,7 @@ def test_a_file_becomes_a_team(make_team):
         'allow_read = ["/"]',
         'allow_read = ["~"]',
         'allow_read = ["/work"]',
+        'allow_read = ["/srv/x/../data"]',
         "unknown = 1",
         "sandbox = 1",
         "[deputy]\nmodel = 'opus'",

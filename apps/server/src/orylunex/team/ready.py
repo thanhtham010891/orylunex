@@ -182,27 +182,31 @@ class ReadyRepository(Repository):
 
     def pm_events(self, me: int, project_id: int) -> tuple[int, int]:
         """The newest event that ever gave the PM something, dealt with or not, and the newest one not its own; 0 for
-        none. Tasks in the trash count too, or trashing one would tell an older event as the newest."""
+        none. A comment counts only when it calls the PM, in both: people talk to each other on the tasks. Tasks in
+        the trash count too, or trashing one would tell an older event as the newest."""
+        calls = (
+            "(e.type = 'commented' AND EXISTS (SELECT 1 FROM actor_mentions am"
+            " WHERE am.event_id = e.id AND am.actor_id = ?))"
+        )
         gave = (
             f"(e.type = 'created' AND {_HAD_IT} = ?)"
             " OR (e.type = 'updated' AND json_extract(e.changes, '$.assignee.to.id') = ?)"
             f" OR (e.type = 'asked' AND EXISTS ({_QUESTION} AND q.recipient_id = ?))"
             f" OR (e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?))"
-            " OR (e.type = 'commented' AND (EXISTS (SELECT 1 FROM actor_mentions am"
-            f" WHERE am.event_id = e.id AND am.actor_id = ?) OR ({_BY_A_PERSON} AND ({_HAD_IT} = ?"
-            " OR EXISTS (SELECT 1 FROM questions q WHERE q.task_id = t.id AND q.asked_by = ?"
-            " AND q.asked_at <= e.created_at)))))"
+            f" OR {calls}"
         )
         row = self._db.query(
-            f"SELECT COALESCE(MAX(CASE WHEN {gave} THEN e.id END), 0), COALESCE(MAX(e.id), 0)"
+            f"SELECT COALESCE(MAX(CASE WHEN {gave} THEN e.id END), 0),"
+            f" COALESCE(MAX(CASE WHEN e.type <> 'commented' OR {calls} THEN e.id END), 0)"
             " FROM tasks t JOIN events e ON e.task_id = t.id WHERE t.project_id = ? AND e.actor_id IS NOT ?",
-            (me, me, me, me, me, me, me, project_id, me),
+            (me, me, me, me, me, me, project_id, me),
         )[0]
         return row[0], row[1]
 
     def handover(self, me: int, project_id: int) -> list[int]:
-        """The unfinished milestones whose tasks, at least one, are all finished, and on which no question of the PM
-        waits: it proposes to finish the milestone, which a person agrees to."""
+        """The unfinished milestones whose tasks, at least one, are all finished, and on which, or on one of
+        whose tasks (not one in the trash, where nobody can answer), no question of the PM waits: it proposes to
+        finish the milestone, which a person agrees to."""
         blockers = (
             "SELECT 1 FROM task_dependencies d JOIN tasks t ON t.id = d.blocked_by_id WHERE d.task_id = ms.id"
             " AND t.deleted_at IS NULL AND t.type <> 'milestone'"
@@ -210,8 +214,10 @@ class ReadyRepository(Repository):
         rows = self._db.query(
             f"WITH {_MILESTONES} SELECT ms.id FROM ms WHERE EXISTS ({blockers})"
             f" AND NOT EXISTS ({blockers} AND t.status IN {UNFINISHED_SQL})"
-            " AND NOT EXISTS (SELECT 1 FROM questions q WHERE q.task_id = ms.id AND q.asked_by = ?"
-            " AND q.answer IS NULL) ORDER BY ms.due IS NULL, ms.due, ms.id LIMIT ?",
+            " AND NOT EXISTS (SELECT 1 FROM questions q WHERE q.asked_by = ? AND q.answer IS NULL"
+            " AND (q.task_id = ms.id OR EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks t"
+            " ON t.id = d.blocked_by_id WHERE d.task_id = ms.id AND t.id = q.task_id AND t.deleted_at IS NULL)))"
+            " ORDER BY ms.due IS NULL, ms.due, ms.id LIMIT ?",
             (project_id, me, MAX_MILESTONES),
         )
         return [r[0] for r in rows]

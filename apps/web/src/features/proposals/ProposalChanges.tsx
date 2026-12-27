@@ -5,7 +5,18 @@ import { Collapsible } from "../../shared/ui/Collapsible";
 import { Icon } from "../../shared/ui/Icon";
 import { Markdown } from "../../shared/ui/Markdown";
 import { allShown } from "./allShown";
-import { byTask, counts, fieldLabel, fieldValue, finishes, taskKey, type TaskOfProposal, titlesOf } from "./describe";
+import { BeforeAfter } from "./BeforeAfter";
+import {
+  byTask,
+  counts,
+  fieldLabel,
+  fieldValue,
+  finishes,
+  ofProject,
+  taskKey,
+  type TaskOfProposal,
+  titlesOf,
+} from "./describe";
 import type { Change, PlanOutcome, ProjectOfProposals, ProposalDetail } from "./types";
 
 type Titles = Map<string, string>;
@@ -30,8 +41,8 @@ export function ProposalChanges({ proposal, project }: { proposal: ProposalDetai
         <ul aria-label="What would change" className="divide-y divide-line rounded-lg border border-line">
           {groups.map((group) => (
             <li key={group.key} className="grid gap-1.5 px-3 py-2.5">
-              {group.key === "team" ? (
-                "The team of the project"
+              {ofProject(group) ? (
+                <ProjectChanges group={group} />
               ) : (
                 <TaskChanges changes={group.changes} titles={titles} finished={finishes(group.changes, project)} />
               )}
@@ -47,6 +58,21 @@ export function ProposalChanges({ proposal, project }: { proposal: ProposalDetai
       ))}
     </div>
   );
+}
+
+/** What changes of the project itself: its team, or its description. */
+function ProjectChanges({ group }: { group: ReturnType<typeof byTask>[number] }) {
+  if (group.key === "team") return "The team of the project";
+  return group.changes
+    .flatMap((c) => c.fields)
+    .map((f) => (
+      <BeforeAfter
+        key={f.name}
+        before={f.before ?? ""}
+        after={f.after ?? ""}
+        labels={["Description of the project now", "Description proposed"]}
+      />
+    ));
 }
 
 function TaskName({ of, titles }: { of: TaskOfProposal; titles: Titles }) {
@@ -83,8 +109,21 @@ function PlanSummary({ plan, titles }: { plan: PlanOutcome; titles: Titles }) {
           ))}
         </p>
       )}
-      {plan.conflicts > 0 && (
-        <p className="text-warning">{plural(plan.conflicts, "date")} earlier than what the task waits for.</p>
+      {plan.conflicts.length > 0 && (
+        <div>
+          <p className="text-warning">
+            Dates that do not fit, as a due day counts to its end. This stops nothing: each task still waits its turn.
+          </p>
+          <ul aria-label="Dates that do not fit" className="ml-4 list-disc">
+            {plan.conflicts.map((c) => (
+              <li key={`${taskKey(c.of)} ${taskKey(c.waits_for)}`} className="break-words">
+                <TaskName of={c.of} titles={titles} /> starts {formatDay(c.starts)}, but waits for{" "}
+                <TaskName of={c.waits_for} titles={titles} />, due {formatDay(c.blocker_due)}
+              </li>
+            ))}
+            {plan.conflicts_left_out > 0 && <li>and {plan.conflicts_left_out} more</li>}
+          </ul>
+        </div>
       )}
     </div>
   );
@@ -170,21 +209,5 @@ function Blockers({ label, of, titles }: { label: string; of: TaskOfProposal[]; 
         </Fragment>
       ))}
     </p>
-  );
-}
-
-/** Two versions of a description, side by side where there is room. */
-function BeforeAfter({ before, after, labels }: { before: string; after: string; labels: [string, string] }) {
-  return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      {[before, after].map((text, i) => (
-        <div key={labels[i]} className="min-w-0 rounded-lg border border-line bg-surface-2 px-3 py-2">
-          <p className="mb-1 text-xs font-medium text-muted">{labels[i]}</p>
-          <Collapsible compact counted>
-            {text ? <Markdown text={text} plugin={allShown} /> : <p className="text-muted">Empty</p>}
-          </Collapsible>
-        </div>
-      ))}
-    </div>
   );
 }

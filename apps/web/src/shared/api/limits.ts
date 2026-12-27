@@ -40,6 +40,7 @@ export const LIMITS = {
   baseBranch: 100,
   checkCommand: 190,
   mcpUrl: 300,
+  configDir: 500,
 } as const;
 
 /**

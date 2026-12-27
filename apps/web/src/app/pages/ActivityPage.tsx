@@ -1,6 +1,8 @@
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
+import { useHasLead } from "../../features/agents";
 import { filesOf } from "../../features/attachments";
 import { ACTIVITY_KINDS, ActivityFeed, type ActivityKind } from "../../features/history";
+import { useProjects } from "../../features/projects";
 import { KindFilter, TeamTable } from "../../features/team";
 import { useLatestEvent } from "../../shared/api/liveUpdates";
 import { Breadcrumbs, Section } from "../../shared/ui/Feedback";
@@ -11,6 +13,25 @@ const idParam = (value: string | null) => (value && /^[1-9]\d*$/.test(value) ? N
 
 /** A kind of event from the address, or none (everything). */
 const kindParam = (value: string | null) => ACTIVITY_KINDS.find((k) => k === value);
+
+/** A project manager without a description and without work stops at once, and only its log says why. */
+function NoDescription({ project }: { project: number }) {
+  const { data: projects } = useProjects();
+  const empty = projects?.find((p) => p.id === project)?.description.trim() === "";
+  const led = useHasLead(empty ? project : undefined);
+  if (!empty || !led) return null;
+  return (
+    <p
+      role="status"
+      className="mb-4 rounded-lg border border-warning/30 bg-warning-soft px-4 py-2.5 text-[13px] text-warning"
+    >
+      This project has no description, which its project manager plans from.{" "}
+      <Link to={`/projects/${project}`} className="font-medium underline">
+        Write what to build
+      </Link>
+    </p>
+  );
+}
 
 /** The work and the activity of a project, or of Home: a card per actor beside what they did. */
 export function ActivityPage() {
@@ -37,6 +58,7 @@ export function ActivityPage() {
       {/* The breadcrumbs say it already: the heading is for a screen reader. */}
       <h1 className="sr-only">Activity</h1>
       <Breadcrumbs items={crumbs} />
+      {typeof project === "number" && <NoDescription project={project} />}
       {/* The people beside the activity on a wide screen; above it on a narrow one. */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 lg:order-last">

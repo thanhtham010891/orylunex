@@ -94,9 +94,12 @@ class Replay:
 class _Waits(Exception):
     """Undoes a call that has to be agreed first."""
 
-    def __init__(self, held: Held):
+    def __init__(self, held: Held, result: dict[str, Any]):
         super().__init__()
         self.held = held
+        self.conflicts = {k: v for k, v in result.items() if k.startswith("conflicts") and v}
+        """Of a plan, with how many are left out or elsewhere: its proposer may send it again with better
+        dates, before anybody reads it."""
 
 
 def _by_project(count: int, effects: list[Effect]) -> dict[int, int]:
@@ -274,13 +277,14 @@ class Toolbox:
                 if self._gate is not None:
                     held = self._gate.judge(view, tool.name, data, self._access.writes.effects.found)
                     if held is not None:
-                        raise _Waits(held)
+                        raise _Waits(held, result)
                 count = tool.changes(data) if tool.changes is not None else 0
                 return result, _by_project(count, self._access.writes.effects.found)
         except _Waits as waits:
-            held = waits.held
+            held, conflicts = waits.held, waits.conflicts
         call = {name: value for name, value in arguments.items() if name != "why"}
-        return self._access.propose(tool.name, call, held), {held.project_id: 1}
+        answer = self._access.propose(tool.name, call, held)
+        return answer | conflicts, {held.project_id: 1}
 
     def _inside(
         self, tool: Tool[Any], data: StrictBody, scope: int | None, arguments: dict[str, Any]

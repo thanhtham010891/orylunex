@@ -195,12 +195,38 @@ class ProposalRepository(Repository):
             found |= {r[0]: r[1] for r in rows}
         return found
 
+    def milestone_projects(self, task_id: int) -> list[int]:
+        """The projects of the unfinished milestones a task blocks."""
+        rows = self._db.query(
+            "SELECT DISTINCT m.project_id FROM task_dependencies d JOIN tasks m ON m.id = d.task_id"
+            " WHERE d.blocked_by_id = ? AND m.type = 'milestone' AND m.deleted_at IS NULL AND m.project_id IS NOT NULL"
+            f" AND m.status IN {UNFINISHED_SQL}",
+            (task_id,),
+        )
+        return [r[0] for r in rows]
+
+    def held_open(self, ending: Collection[int]) -> dict[int, tuple[int, int | None]]:
+        """{unfinished milestone: an unfinished task it waits for, and its project}, of those among the tasks `ending`
+        together that wait for any other."""
+        found: dict[int, tuple[int, int | None]] = {}
+        for marks, chunk in id_chunks(ending):
+            rows = self._db.query(
+                "SELECT m.id, b.id, b.project_id FROM tasks m JOIN task_dependencies d ON d.task_id = m.id"
+                " JOIN tasks b ON b.id = d.blocked_by_id"
+                f" WHERE m.id IN ({marks}) AND m.type = 'milestone' AND m.status IN {UNFINISHED_SQL}"
+                f" AND b.deleted_at IS NULL AND b.status IN {UNFINISHED_SQL} ORDER BY b.id DESC",
+                chunk,
+            )
+            found |= {r[0]: (r[1], r[2]) for r in rows if r[1] not in ending}
+        return found
+
     def last_decided(self, project_id: int, proposer_id: int) -> int:
-        """The number of the last decision on a proposal of an agent there, but for those it replaced itself."""
+        """The number of the last decision on a proposal of an agent there, but for those it replaced or ended."""
         return scalar_int(
             self._db.query(
                 "SELECT COALESCE(MAX(turn), 0) FROM proposals WHERE project_id = ? AND proposer_id = ?"
-                " AND decided_at IS NOT NULL AND state <> 'replaced'",
+                " AND decided_at IS NOT NULL AND state <> 'replaced'"
+                " AND NOT (state = 'void' AND decided_by IS proposer_id)",
                 (project_id, proposer_id),
             )
         )

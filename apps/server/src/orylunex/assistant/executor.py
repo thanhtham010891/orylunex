@@ -124,7 +124,16 @@ def _plan(result: dict[str, Any]) -> dict[str, Any]:
         "critical_path": [named(t) for t in path.get("tasks", [])],
         "last_due_date": result.get("last_due_date"),
         "without_due_date": [named(ref) for ref in result.get("without_due_date", [])],
-        "conflicts": len(result.get("conflicts", [])) + (result.get("conflicts_left_out") or 0),
+        "conflicts": [
+            {
+                "of": named(c["task"]),
+                "starts": c["starts"],
+                "waits_for": named(c["blocker"]),
+                "blocker_due": c["blocker_due"],
+            }
+            for c in result.get("conflicts", [])
+        ],
+        "conflicts_left_out": result.get("conflicts_left_out") or 0,
     }
 
 

@@ -11,10 +11,12 @@ from orylunex.assistant.access.effects import Effects
 from orylunex.assistant.access.lookup import Lookup
 from orylunex.assistant.access.view import MemberView
 from orylunex.assistant.errors import (
+    EMPTY_BRIEF,
     NO_ROOM,
     OTHER_TASK,
     PROJECT_QUESTIONS_FULL,
     REPORTS_FULL,
+    SAME_BRIEF,
     SAY_FIRST,
     TEAMMATE_CLOSES,
     TEAMMATE_FIELDS,
@@ -229,6 +231,17 @@ class MemberWrites:
         self._view.membership.check_not_paused(project_id)
         self.effects.team(project_id)
         return self._f.roster.set_team(project_id, wanted)
+
+    def set_brief(self, project_id: int, text: str) -> None:
+        """Another Brief for a member project, which the input guard checked this agent is the PM of."""
+        self._view.membership.check_not_paused(project_id)
+        if not text.strip():
+            raise ToolError(EMPTY_BRIEF)
+        before = self._view.project(project_id).description
+        after = self._f.projects.update(project_id, description=text).description
+        if after == before:
+            raise ToolError(SAME_BRIEF)
+        self.effects.brief(project_id, before, after)
 
     def report(self, project_id: int, title: str, body: str) -> Report:
         """A report to the people about a member project, which the input guard checked this agent is the PM of."""

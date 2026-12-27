@@ -66,6 +66,10 @@ def close(task):
     return {"tasks": [{"id": task.id, "version": task.version, "status": "done"}], "why": WHY}
 
 
+def finish(goal, not_tried=""):
+    return close(goal) | {"not_tried": not_tried}
+
+
 # ---------------- which calls wait ----------------
 
 
@@ -78,7 +82,7 @@ def milestone_calls(goal, plain, done):
         "a time": ("update_tasks", {"tasks": [{**one, "due_time": "12:00"}]}),
         "a title": ("update_tasks", {"tasks": [{**one, "title": "Gamma"}]}),
         "a text": ("update_tasks", {"tasks": [{**one, "description": "More"}]}),
-        "finishing": ("update_tasks", {"tasks": [{**one, "status": "done"}]}),
+        "finishing": ("update_tasks", {"tasks": [{**one, "status": "done"}], "not_tried": "The page"}),
         "mixed": ("update_tasks", {"tasks": [{"id": plain.id, "version": 1, "title": "X"}, {**one, "title": "Y"}]}),
         "reopening": ("update_tasks", {"tasks": [{"id": done.id, "version": done.version, "status": "open"}]}),
         "the trash": ("trash_tasks", {"tasks": [one]}),
@@ -242,21 +246,169 @@ def test_a_field_changed_in_between_voids_it_and_a_new_assignee_does_not(service
 
 
 def test_a_text_changed_in_between_voids_the_end_of_a_milestone(services, goal, do, approve):
-    held = do("update_tasks", **close(goal))
+    held = do("update_tasks", **finish(goal))
     services.tasks.update(goal.id, description="And one more thing")
     decided = approve(held["proposal"])
     assert (decided.state, "description of task" in decided.reason) == (State.VOID, True)
     assert services.tasks.get(goal.id).is_open
 
 
-def test_a_rule_that_refuses_it_now_voids_it(services, add, goal, do, approve):
-    held = do("update_tasks", **close(goal))
-    late = add("Late")
-    services.dependencies.add(goal.id, late.id)
+def test_a_rule_that_refuses_it_now_voids_it(services, goal, do, approve):
+    held = do("create_tasks", project="WK", tasks=[{"title": "For ann", "assignee_id": do.agent.id}, GOAL], why=WHY)
+    services.actors.set_disabled(do.agent.public_id, True)
     assert approve(held["proposal"]).state == State.VOID
+    services.actors.set_disabled(do.agent.public_id, False)
     services.tasks.delete(goal.id)
     again = do("create_tasks", project="WK", tasks=[GOAL], why=WHY)
     assert approve(again["proposal"]).state == State.APPLIED
+
+
+def test_more_work_in_a_milestone_ends_the_proposal_to_finish_it(services, add, goal, do, people):
+    """The Brief changed after the PM proposed the end, and the PM gave the milestone another task."""
+    done = add("First")
+    services.dependencies.add(goal.id, done.id)
+    services.tasks.complete(done.id)
+    first, other = do("update_tasks", **finish(goal))["proposal"], add("Other", type="milestone", due=goal.due)
+    kept = do("update_tasks", **finish(other))["proposal"]
+    decided = people.proposals.last_decided(goal.project_id, do.agent.id)
+
+    late = add("Late")
+    do("link_tasks", add=[{"task": goal.id, "blocked_by": late.id}])
+    ended = people.proposals.get(first)
+    assert (ended.state, f"task {late.id}" in ended.reason) == (State.VOID, True)
+    assert people.proposals.get(kept).state == State.WAITS_PERSON
+    # It did so itself: it is not started again to be told.
+    assert people.proposals.last_decided(goal.project_id, do.agent.id) == decided
+
+    services.tasks.complete(late.id)
+    again = do("update_tasks", **finish(services.tasks.get(goal.id)))["proposal"]
+    services.tasks.update(done.id, status="open")  # a person reopens a task: the PM learns of it
+    assert people.proposals.get(again).state == State.VOID
+    assert people.proposals.last_decided(goal.project_id, do.agent.id) > decided
+
+
+def test_milestones_that_end_together_do_not_hold_each_other_open(services, add, goal, do, people, approve):
+    after = add("After", type="milestone", due=goal.due)
+    services.dependencies.add(after.id, goal.id)
+    both = {"tasks": [*close(goal)["tasks"], *close(after)["tasks"]], "why": WHY, "not_tried": ""}
+    held = do("update_tasks", **both)["proposal"]
+    a, b = add("A"), add("B")
+    do("link_tasks", add=[{"task": a.id, "blocked_by": b.id}])
+    assert people.proposals.get(held).state == State.WAITS_PERSON
+    assert approve(held).state == State.APPLIED
+
+
+def test_a_milestone_that_only_changes_its_status_may_have_open_tasks(services, work, add, goal, do, people):
+    services.dependencies.add(goal.id, add("First").id)
+    items = [
+        {"id": s.id, "name": s.name, "color": s.color, "category": s.category}
+        for s in services.projects.statuses(work.id)
+    ]
+    services.projects.set_statuses(work.id, None, [*items, {"name": "Backlog", "color": "slate", "category": "open"}])
+    backlog = next(s.id for s in services.projects.statuses(work.id) if s.name == "Backlog")
+    change = {"id": goal.id, "version": goal.version, "status_id": backlog, "due": "2026-12-23"}
+    held = do("update_tasks", tasks=[change], why=WHY)["proposal"]
+    a, b = add("A"), add("B")
+    do("link_tasks", add=[{"task": a.id, "blocked_by": b.id}])
+    assert people.proposals.get(held).state == State.WAITS_PERSON
+
+
+def test_more_work_from_another_project_ends_it_too_and_is_not_named(services, goal, do, connect, people):
+    other = services.projects.add("Other", code="OT").id
+    elsewhere, theirs = services.tasks.add("Hidden", project_id=other), connect(projects=[other], name="secret-bot")
+    held = do("update_tasks", **finish(goal))["proposal"]
+    services.dependencies.add(goal.id, elsewhere.id)
+    ended = people.proposals.get(held)
+    assert ended.state == State.VOID
+    assert "more work since: a task in another project." in ended.reason
+
+    services.tasks.complete(elsewhere.id)
+    again = do("update_tasks", **finish(services.tasks.get(goal.id)))["proposal"]
+    version = services.tasks.get(elsewhere.id).version
+    theirs("update_tasks", tasks=[{"id": elsewhere.id, "version": version, "status": "open"}])
+    assert people.proposals.get(again).state == State.VOID
+    assert "secret-bot" not in json.dumps([do("get_proposal", id=again), do("my_work")])
+
+
+def test_the_end_of_a_milestone_says_what_nobody_tried(goal, do, people):
+    with pytest.raises(ToolError, match=f"Say with `not_tried` what of milestone {goal.id}"):
+        do("update_tasks", **finish(goal, "  "))
+    with pytest.raises(ToolError, match=f"Say with `not_tried` what of milestone {goal.id}"):
+        do("update_tasks", **close(goal))
+    assert people.proposals.waiting() == []
+    held = do("update_tasks", **finish(goal, "The page was never opened: open index.html"))["proposal"]
+    assert do("get_proposal", id=held)["not_tried"] == "The page was never opened: open index.html"
+    tried = do("update_tasks", **finish(goal))["proposal"]
+    assert "not_tried" not in do("get_proposal", id=tried)
+
+
+def test_another_brief_waits_for_a_person(services, work, do, approve, stored):
+    services.projects.update(work.id, description="No libraries")
+    before = stored()
+    with pytest.raises(ToolError, match="This waits for a person's agreement"):
+        do("set_brief", project="WK", brief="Tailwind only")
+    first = do("set_brief", project="WK", brief="Any library", why="You said so")["proposal"]
+    held = do("set_brief", project="WK", brief="Tailwind only", why="You said so")
+    assert (held["waits_for"], held["replaces"]) == ("a person", [first])
+    [change] = do("get_proposal", id=held["proposal"])["changes"]
+    assert change["act"] == "brief"
+    assert change["fields"] == [{"name": "description", "before": "No libraries", "after": "Tailwind only"}]
+    assert stored() == before
+
+    assert approve(held["proposal"]).state == State.APPLIED
+    assert services.projects.get(work.id).description == "Tailwind only"
+    # The PM made the change, a person stands for it.
+    person = services.actors.get(1)
+    last = services.projects.last_brief_change(work.id)
+    assert (last.actor["id"], last.changes["agreed_by"]) == (do.agent.id, actor_ref(person))
+    assert do("get_brief", project="WK")["updated_by"] == {"id": 1, "name": person.name, "kind": "person"}
+    with acting(actor_ref(person)):
+        services.projects.update(work.id, description="Mine")
+    assert "agreed_by" not in services.projects.last_brief_change(work.id).changes
+    services.projects.update(work.id, description="Tailwind only")
+    with pytest.raises(ToolError, match="only people empty it"):
+        do("set_brief", project="WK", brief=" \n", why="Again")
+    with pytest.raises(ToolError, match="That is the Brief of now"):
+        do("set_brief", project="WK", brief="Tailwind only", why="Again")
+
+
+def test_a_brief_a_person_changed_meanwhile_is_not_written_over(services, work, do, approve):
+    held = do("set_brief", project="WK", brief="By the PM", why="You said so")["proposal"]
+    services.projects.update(work.id, description="By a person")
+    decided = approve(held)
+    assert (decided.state, "description of the project is no longer" in decided.reason) == (State.VOID, True)
+    assert services.projects.get(work.id).description == "By a person"
+
+
+def test_a_plan_that_waits_names_the_dates_that_overlap(add, do):
+    old = add("Old", start_date=date(2026, 12, 10), due=date(2026, 12, 14))
+    tasks = [
+        {"ref": "a", "title": "A", "start_date": "2026-12-14", "due": "2026-12-15", "blocked_by": [old.id]},
+        {"ref": "b", "title": "B", "start_date": "2026-12-16", "due": "2026-12-17", "blocked_by": ["a"]},
+        {"ref": "m", **GOAL, "due": "2026-12-17", "blocked_by": ["b"]},
+    ]
+    held = do("create_plan", project="WK", tasks=tasks, why=WHY)
+    assert held["conflicts"] == [
+        {"task": "a", "starts": "2026-12-14", "blocker": old.id, "blocker_due": "2026-12-14"},
+        {"task": "m", "starts": "2026-12-17", "blocker": "b", "blocker_due": "2026-12-17"},
+    ]
+    assert do("get_proposal", id=held["proposal"])["plan_outcome"]["conflicts"] == [
+        {"of": {"new": 1}, "starts": "2026-12-14", "waits_for": {"task": old.id}, "blocker_due": "2026-12-14"},
+        {"of": {"new": 3}, "starts": "2026-12-17", "waits_for": {"new": 2}, "blocker_due": "2026-12-17"},
+    ]
+    tasks[0]["start_date"], tasks[2]["due"] = "2026-12-15", "2026-12-18"
+    better = do("create_plan", project="WK", tasks=tasks, why=WHY)
+    assert ("conflicts" in better, better["replaces"]) == (False, [held["proposal"]])
+
+
+def test_a_plan_that_waits_says_how_many_dates_that_overlap_are_left_out(do):
+    follow = [
+        {"ref": f"t{n}", "title": f"T{n}", "start_date": "2026-12-14", "due": "2026-12-15", "blocked_by": ["a"]}
+        for n in range(22)
+    ]
+    tasks = [{"ref": "a", "title": "A", "due": "2026-12-14"}, *follow, {"ref": "m", **GOAL}]
+    held = do("create_plan", project="WK", tasks=tasks, why=WHY)
+    assert (len(held["conflicts"]), held["conflicts_left_out"]) == (20, 2)
 
 
 def test_a_trashed_milestone_is_made_again(services, goal, do, approve):
@@ -583,7 +735,7 @@ def test_a_teammate_writes_the_status_the_assignee_and_a_text_of_its_own(service
     change(assignee_id=do.agent.id)
     with pytest.raises(ToolError, match=f"A teammate finishes no task: assign task {task} to the PM"):
         change(status="done")
-    with pytest.raises(ToolError, match=rf"Say in a comment on task {task} what should change \(title, due\)"):
+    with pytest.raises(ToolError, match=rf"in a comment on task {task} to say what should change \(title, due\)"):
         change(title="Other", due="2026-12-18", status="open")
     services.tasks.update(task, description="As I want it")
     with pytest.raises(ToolError, match=r"what should change \(description\)"):

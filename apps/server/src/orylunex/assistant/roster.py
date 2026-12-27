@@ -1,4 +1,5 @@
-"""The tool a PM forms its team with. How the team works together is the PM's to say, in words."""
+"""The tools a PM changes a project itself with: its team, and its Brief, which a person agrees to. How the team works
+together is the PM's to say, in words."""
 
 from typing import Annotated, Any
 
@@ -13,6 +14,7 @@ from orylunex.assistant.toolbox import RolledBack, Tool
 from orylunex.assistant.views import compact
 from orylunex.core.errors import InvalidError
 from orylunex.core.http import StrictBody
+from orylunex.projects.service import MAX_PROJECT_DESCRIPTION_LENGTH
 
 
 class TeammateInput(StrictBody):
@@ -46,6 +48,15 @@ class SetTeamInput(StrictBody):
     why: Why = None
 
 
+class SetBriefInput(StrictBody):
+    project: Annotated[ProjectCode, Field(description="The code of a project where you are the PM")]
+    brief: Annotated[
+        StrictStr,
+        Field(min_length=1, max_length=MAX_PROJECT_DESCRIPTION_LENGTH, description="Markdown: the whole new text"),
+    ]
+    why: Why = None
+
+
 class Roster:
     def __init__(self, access: Access):
         self._a = access
@@ -57,6 +68,10 @@ class Roster:
         if data.dry_run:
             raise RolledBack({"saved": False, **outcome})
         return {"saved": True, **outcome}
+
+    def set_brief(self, data: SetBriefInput) -> dict[str, Any]:
+        self._a.writes.set_brief(self._a.resolved.project(data.project), data.brief)
+        return {"saved": True}
 
     def tools(self) -> list[Tool[Any]]:
         return [
@@ -72,7 +87,18 @@ class Roster:
                 writes=True,
                 destructive=True,
                 changes=lambda data: max(1, len(data.team)),
-            )
+            ),
+            Tool(
+                "set_brief",
+                "As the PM of a project, by its code: propose another text for its Brief, which a person agrees to. For"
+                " when people told you something since that the Brief does not say, or that goes against it: they then"
+                " need not write it twice. Keep their words, and change only what they said.",
+                SetBriefInput,
+                self.set_brief,
+                writes=True,
+                destructive=True,
+                changes=lambda _data: 1,
+            ),
         ]
 
 

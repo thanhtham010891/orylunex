@@ -18,7 +18,7 @@ export function StartOrbitButton({ project }: { project: number }) {
       <StartOrbitDialog
         open={open}
         onClose={() => setOpen(false)}
-        projects={projects.map((x) => ({ id: x.id, name: x.name, code: x.code }))}
+        projects={projects.map((x) => ({ id: x.id, name: x.name, code: x.code, description: x.description }))}
         project={project}
       />
     </>

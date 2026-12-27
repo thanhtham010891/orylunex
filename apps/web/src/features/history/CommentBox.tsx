@@ -4,20 +4,22 @@ import { describeError } from "../../shared/api/errors";
 import type { TextFiles } from "../../shared/lib/fileLinks";
 import { MarkdownField } from "../../shared/ui/MarkdownField";
 import { useUnsavedGuard } from "../../shared/ui/useUnsavedGuard";
-import { useMentionOptions } from "../tasks";
+import { useActors, useMentionOptions } from "../tasks";
 import { useAddComment } from "./api";
 
 /**
  * Writes a comment on a task, in markdown, with Write and Preview tabs and the buttons that format: it goes to the top
- * of its comments. Typing `#` and a word offers tasks to mention; a file
- * chosen, dropped or pasted is attached to the task and named in the text. Ctrl or ⌘ + Enter sends it. Leaving
+ * of its comments. Typing `#` and a word offers tasks to mention, and `@` the
+ * agents to call (`agents`: their ids); a file chosen, dropped or pasted is attached to the task and named in the text. Ctrl or ⌘ + Enter sends it. Leaving
  * the page with a comment not sent asks first.
  */
-export function CommentBox({ taskId, files }: { taskId: number; files?: TextFiles }) {
+export function CommentBox({ taskId, files, agents }: { taskId: number; files?: TextFiles; agents?: number[] }) {
   const [body, setBody] = useState("");
   const form = useRef<HTMLFormElement>(null);
   const add = useAddComment(taskId);
-  const mentions = useMentionOptions();
+  const { data: actors } = useActors();
+  const called = agents?.flatMap((id) => actors?.find((a) => a.id === id) ?? []);
+  const mentions = { ...useMentionOptions(), agents: called?.map((a) => ({ id: a.id, title: a.name })) };
   const over = tooLong(body, LIMITS.comment);
   // A file still being uploaded is about to be named in the text.
   const empty = !body.trim() || !!over || !!files?.adding;
@@ -39,7 +41,7 @@ export function CommentBox({ taskId, files }: { taskId: number; files?: TextFile
     <form ref={form} onSubmit={submit} className="mb-4 grid gap-2">
       <MarkdownField
         aria-label="Comment"
-        placeholder="Write a comment (markdown; # mentions a task)…"
+        placeholder="Write a comment (markdown; # mentions a task, @ calls an agent)…"
         className="input min-h-16 resize-y py-2 text-[13px]"
         rows={2}
         value={body}

@@ -282,15 +282,6 @@ class MemberView:
         self._inside(projects)
         return self._f.comments.mentioning(self.membership.agent.id, projects, limit, read_at)
 
-    def comments_on_mine(
-        self, projects: ProjectsIn, since: Mapping[int, int | None], limit: int
-    ) -> tuple[list[tuple[TaskEvent, str]], int]:
-        """The comments by others on the agent's unfinished tasks of `projects`, each newer than the event id of its
-        project in `since` (none: those of the last 7 days), the newest first, and how many."""
-        self._inside(projects)
-        bounds = {p: since.get(p) for p in projects.ids}
-        return self._f.comments.on_assigned(self.membership.agent.id, bounds, limit)
-
     def wake(self, marks: Mapping[int, tuple[int, str]]) -> list[str]:
         """The reasons of `has_work` found in the history above the marks {member project: (event id, role)}."""
         self._inside(ProjectsIn(frozenset(marks)))

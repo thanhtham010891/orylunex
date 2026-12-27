@@ -13,6 +13,7 @@ from orylunex.core.files import readable_by_others
 from orylunex.core.machine import (
     clean_branch,
     clean_check_command,
+    clean_config_dir,
     clean_mcp_url,
     clean_repository,
     clean_setup,
@@ -153,6 +154,8 @@ def _absolute(paths: tuple[str, ...], what: str) -> tuple[str, ...]:
     found = [str(Path(p).expanduser()) for p in paths if p != NOT_ON_THIS_MACHINE]
     if any(not p.startswith("/") or p == "/" for p in found):
         raise InvalidError(f"{what}: each is an absolute folder, not /")
+    if any({".", ".."} & set(p.split("/")) for p in found):  # they are compared as text
+        raise InvalidError(f"{what}: each is written without . or .. between its /")
     return tuple(found)
 
 
@@ -178,7 +181,7 @@ def parse(text: str, path: Path) -> Team:
         setup_runs_scripts=runs_scripts,
         check=clean_check_command(_take(table, "check", str, "")),
         allowed_tools=_texts(table, "allowed_tools"),
-        claude_config_dir=_take(table, "claude_config_dir", str, ""),
+        claude_config_dir=clean_config_dir(_take(table, "claude_config_dir", str, "")),
         private_paths=_absolute(private, "private_paths"),
         guarded=_texts(table, "guarded"),
         sandbox=_take(table, "sandbox", bool, True),

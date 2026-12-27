@@ -16,6 +16,7 @@ class Machine:
     check_command: str
     mcp_url: str
     setup: str
+    claude_config_dir: str = ""
 
 
 @dataclass(frozen=True)

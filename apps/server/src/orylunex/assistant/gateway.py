@@ -51,13 +51,14 @@ was answered.
 ROLE_PARTS = {
     "pm": """\
 - As a `pm` you may plan, form the team, answer its questions, and finish or reopen tasks. A person agrees first to a \
-milestone made, trashed, finished, reopened or given another date or text, and a task with code is finished once that \
-is merged: send such a call with `why`, and the end of a task with code alone. It \
+milestone made, trashed, finished, reopened or given another date or text, or to another Brief, and a task with code \
+is finished once that is merged: send such a call with `why`, and the end of a task with code alone. It \
 is answered with a `proposal`, and `my_work` says what became of it.
 """,
     "teammate": """\
 - As a `teammate` you may change the status and the assignee of your task, and its description unless a person wrote \
-it last. What else should change, say in a comment. Only the PM finishes a task.
+it last. What else should change, say in a comment that calls the PM (`@` and its id, in \
+`get_brief`). Only the PM finishes a task.
 """,
 }
 READING = """\

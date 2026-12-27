@@ -23,12 +23,10 @@ const KEPT = [
 const NOTHING = /(?![\t\n\r \u00A0\u202F\u3000])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Co}\p{Cc}\p{Z}\u2800]/u;
 const UNSEEN = new RegExp(`(${KEPT.map((r) => r.source).join("|")})|${NOTHING.source}`, "gu");
 
+export const codeOf = (c: string) => `⟨U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
+
 /** `text` with each character nobody would see named by its code. */
-export const visible = (text: string) =>
-  text.replace(
-    UNSEEN,
-    (c, kept?: string) => kept ?? `⟨U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`,
-  );
+export const visible = (text: string) => text.replace(UNSEEN, (c, kept?: string) => kept ?? codeOf(c));
 
 /** What holds blocks, not words. */
 const HOLDS_BLOCKS = new Set(["root", "blockquote", "listItem", "footnoteDefinition"]);

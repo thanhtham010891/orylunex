@@ -10,6 +10,7 @@ export const makeProposal = (fields: Partial<Proposal> = {}): Proposal => ({
   proposer: LEAD,
   tool: "create_plan",
   why: "The site needs **search**",
+  not_tried: null,
   state: "waits_person",
   waits_for: "a person",
   tasks: [],

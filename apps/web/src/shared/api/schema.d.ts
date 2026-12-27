@@ -2252,6 +2252,11 @@ export interface components {
        * @default
        */
       check_command: string;
+      /**
+       * Claude Config Dir
+       * @default
+       */
+      claude_config_dir: string;
       lead: components["schemas"]["LeadChoice"];
       /** Mcp Url */
       mcp_url: string;
@@ -2379,10 +2384,24 @@ export interface components {
       /** Version */
       version: number;
     };
+    /**
+     * PlanConflictOut
+     * @description A task planned to start (`of`, `starts`) before one it waits for ends. It stops nothing.
+     */
+    PlanConflictOut: {
+      /** Blocker Due */
+      blocker_due: string;
+      of: components["schemas"]["PlanTaskOut"];
+      /** Starts */
+      starts: string;
+      waits_for: components["schemas"]["PlanTaskOut"];
+    };
     /** PlanOutcomeOut */
     PlanOutcomeOut: {
       /** Conflicts */
-      conflicts: number;
+      conflicts: components["schemas"]["PlanConflictOut"][];
+      /** Conflicts Left Out */
+      conflicts_left_out: number;
       /** Critical Path */
       critical_path: components["schemas"]["PlanTaskOut"][];
       /** Last Due Date */
@@ -2613,6 +2632,8 @@ export interface components {
       earlier: components["schemas"]["ProposalOut"][];
       /** Id */
       id: number;
+      /** Not Tried */
+      not_tried: string | null;
       plan: components["schemas"]["PlanOutcomeOut"] | null;
       /** Problem */
       problem: string | null;
@@ -2637,6 +2658,7 @@ export interface components {
      * ProposalOut
      * @description A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
      *     its call is no longer kept). `reason`: of one sent back or void.
+     *     `not_tried`: what its proposer says nobody ran or looked at, if anything.
      */
     ProposalOut: {
       /**
@@ -2649,6 +2671,8 @@ export interface components {
       decided_by: components["schemas"]["ProposalActorOut"] | null;
       /** Id */
       id: number;
+      /** Not Tried */
+      not_tried: string | null;
       /** Project Id */
       project_id: number;
       proposer: components["schemas"]["ProposalActorOut"];

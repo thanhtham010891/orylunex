@@ -64,6 +64,11 @@ class Basis:
         return {t for touch in self.touches for t in touch.tasks}
 
     @property
+    def ends(self) -> set[int]:
+        """The existing tasks it finishes, milestones too: their steps keep the text each had (`basis_of`)."""
+        return {task_id for _, task_id, _, _, _, fields in self.steps if "text" in fields}
+
+    @property
     def acts(self) -> set[Touch]:
         return {t for t in self.touches if t.what != USES}
 
@@ -104,6 +109,11 @@ class Proposal:
     decided_at: datetime | None = None
     reason: str = ""
     merging_until: datetime | None = None
+
+    @property
+    def not_tried(self) -> str | None:
+        """What the proposer says nobody ran or looked at (`update_tasks`), while the call is kept."""
+        return (self.call or {}).get("not_tried") or None
 
     @property
     def waits(self) -> bool:

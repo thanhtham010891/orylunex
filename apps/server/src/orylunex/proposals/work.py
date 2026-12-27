@@ -12,11 +12,20 @@ from orylunex.proposals.repository import ProposalRepository, WorkRepository
 from orylunex.proposals.service import NO_HOME, MergingError
 from orylunex.tasks.models import Task, TaskType
 
+NEWER_WORK = "Milestone {milestone} got more work since: {task}. It is proposed again once that is finished"
+
 
 class WorkService:
     def __init__(
-        self, work: WorkRepository, proposals: ProposalRepository, actors: ActorRepository, clock: Clock = utcnow
+        self,
+        work: WorkRepository,
+        proposals: ProposalRepository,
+        actors: ActorRepository,
+        clock: Clock = utcnow,
+        author: Callable[[], int | None] = lambda: None,
     ):
+        """`author`: the actor whose changes these are."""
+        self._author = author
         self._work = work
         self._proposals = proposals
         self._actors = actors
@@ -81,10 +90,14 @@ class WorkService:
     def on_linked(self, task: Task, _blocker: Task) -> None:
         """A task whose end waits for its merge has to block one unfinished milestone, when the link is changed."""
         self._void_homeless(task, gone=False)
+        self._void_outdated(task.project_id)
 
     def on_back(self, task: Task) -> None:
-        """A milestone reopened, restored or put in the project: the code of a task may have two to go to now."""
+        """A milestone reopened, restored or put in the project: the code of a task may have two to go to now. A task:
+        its milestones, of other projects too, may have to wait for it again."""
         self._void_homeless(task, gone=False)
+        for project_id in {task.project_id, *self._proposals.milestone_projects(task.stored_id)}:
+            self._void_outdated(project_id)
 
     def on_assigned(self, task: Task) -> None:
         """A task given back to a teammate is no longer to be closed."""
@@ -120,8 +133,22 @@ class WorkService:
                 if homes != 1:
                     self._end(proposal, NO_HOME.format(id=task_id))
 
+    def _void_outdated(self, project_id: int | None) -> None:
+        """The proposals to finish a milestone that got more work since: what they say of it is no longer so, and they
+        could not be done. By the proposer itself when it gave that work: it is not started again to learn of it.
+        Nobody else is named: it may be an agent of a project the proposer is not in."""
+        for proposal in self._waiting(project_id):
+            if proposal.basis is None:
+                continue
+            for milestone, (task_id, home) in self._proposals.held_open(proposal.basis.ends).items():
+                # Its proposer may be in this project only: what is elsewhere is not named.
+                task = f"task {task_id}" if home == project_id else "a task in another project"
+                by = proposal.proposer["id"] if self._author() == proposal.proposer["id"] else None
+                self._end(proposal, NEWER_WORK.format(milestone=milestone, task=task), by=by)
+                break
+
     def _waiting(self, project_id: int | None) -> list[Proposal]:
         return [] if project_id is None else self._proposals.waiting(project_id)
 
-    def _end(self, proposal: Proposal, reason: str) -> None:
-        self._proposals.end(proposal.id, State.VOID, reason, None, self._clock())
+    def _end(self, proposal: Proposal, reason: str, by: int | None = None) -> None:
+        self._proposals.end(proposal.id, State.VOID, reason, by, self._clock())

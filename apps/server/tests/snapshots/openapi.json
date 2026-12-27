@@ -1671,6 +1671,12 @@
             "title": "Check Command",
             "type": "string"
           },
+          "claude_config_dir": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Claude Config Dir",
+            "type": "string"
+          },
           "lead": {
             "$ref": "#/components/schemas/LeadChoice"
           },
@@ -2002,11 +2008,46 @@
         "title": "PersonUpdate",
         "type": "object"
       },
+      "PlanConflictOut": {
+        "additionalProperties": false,
+        "description": "A task planned to start (`of`, `starts`) before one it waits for ends. It stops nothing.",
+        "properties": {
+          "blocker_due": {
+            "title": "Blocker Due",
+            "type": "string"
+          },
+          "of": {
+            "$ref": "#/components/schemas/PlanTaskOut"
+          },
+          "starts": {
+            "title": "Starts",
+            "type": "string"
+          },
+          "waits_for": {
+            "$ref": "#/components/schemas/PlanTaskOut"
+          }
+        },
+        "required": [
+          "of",
+          "starts",
+          "waits_for",
+          "blocker_due"
+        ],
+        "title": "PlanConflictOut",
+        "type": "object"
+      },
       "PlanOutcomeOut": {
         "additionalProperties": false,
         "properties": {
           "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/PlanConflictOut"
+            },
             "title": "Conflicts",
+            "type": "array"
+          },
+          "conflicts_left_out": {
+            "title": "Conflicts Left Out",
             "type": "integer"
           },
           "critical_path": {
@@ -2044,7 +2085,8 @@
           "critical_path",
           "last_due_date",
           "without_due_date",
-          "conflicts"
+          "conflicts",
+          "conflicts_left_out"
         ],
         "title": "PlanOutcomeOut",
         "type": "object"
@@ -2685,6 +2727,17 @@
             "title": "Id",
             "type": "integer"
           },
+          "not_tried": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Tried"
+          },
           "plan": {
             "anyOf": [
               {
@@ -2760,6 +2813,7 @@
           "proposer",
           "tool",
           "why",
+          "not_tried",
           "state",
           "waits_for",
           "tasks",
@@ -2778,7 +2832,7 @@
       },
       "ProposalOut": {
         "additionalProperties": false,
-        "description": "A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once\nits call is no longer kept). `reason`: of one sent back or void.",
+        "description": "A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once\nits call is no longer kept). `reason`: of one sent back or void.\n`not_tried`: what its proposer says nobody ran or looked at, if anything.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -2810,6 +2864,17 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "not_tried": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Tried"
           },
           "project_id": {
             "title": "Project Id",
@@ -2858,6 +2923,7 @@
           "proposer",
           "tool",
           "why",
+          "not_tried",
           "state",
           "waits_for",
           "tasks",

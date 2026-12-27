@@ -61,6 +61,7 @@ describe("StartOrbitDialog: the file of a project's lead, written by the server"
     fireEvent.change(field("Repository folder"), { target: { value: "/w/shop" } });
     fireEvent.change(field("Check command"), { target: { value: "npm test" } });
     fireEvent.change(field("Setup command"), { target: { value: "npm ci --ignore-scripts" } });
+    fireEvent.change(field("Claude config folder"), { target: { value: "~/.claude-work" } });
     fireEvent.click(screen.getByRole("button", { name: "Write orbit.toml" }));
     expect(await screen.findByLabelText<HTMLTextAreaElement>("orbit.toml")).toHaveProperty("value", ANSWER.text);
     expect(screen.getByText(/^This file holds the lead's new token.*So did that of ADM\.$/)).toBeTruthy();
@@ -72,12 +73,25 @@ describe("StartOrbitDialog: the file of a project's lead, written by the server"
       check_command: "npm test",
       mcp_url: "http://10.8.0.1:8765",
       setup: "npm ci --ignore-scripts",
+      claude_config_dir: "~/.claude-work",
       lead: { id: "act_pppppppp", version: 3, model: "opus" },
     });
     expect(localStorage.getItem("orylunex.start-orbit")).toContain("/w/shop");
     // Any change drops the file shown: it would no longer be what the dialog says.
     fireEvent.change(field("Base branch"), { target: { value: "dev" } });
     expect(screen.queryByLabelText("orbit.toml")).toBeNull();
+  });
+
+  it("says that a project without a description gives its lead nothing to plan", async () => {
+    const projects = (description: string) => [{ id: 1, name: "Shop", code: "SHP", description }];
+    fakeApi({ "GET /api/agents": () => [PM], "GET /api/agents/settings": () => ({ mcp_url: null }) });
+    const { unmount } = renderApp(<StartOrbitDialog open onClose={vi.fn()} projects={projects(" ")} project={1} />);
+    await model();
+    expect(screen.getByText(/^This project has no description/)).toBeTruthy();
+    unmount();
+    renderApp(<StartOrbitDialog open onClose={vi.fn()} projects={projects("A shop")} project={1} />);
+    await model();
+    expect(screen.queryByText(/^This project has no description/)).toBeNull();
   });
 
   it("writes nothing without the repository folder", async () => {
@@ -124,7 +138,13 @@ describe("StartOrbitDialog: the file of a project's lead, written by the server"
       projects: Record<string, object>;
     };
     expect(Object.keys(kept()).sort()).toEqual(["mcp_url", "projects"]);
-    expect(Object.keys(projects["1"] ?? {}).sort()).toEqual(["base_branch", "check_command", "repository", "setup"]);
+    expect(Object.keys(projects["1"] ?? {}).sort()).toEqual([
+      "base_branch",
+      "check_command",
+      "claude_config_dir",
+      "repository",
+      "setup",
+    ]);
   });
 
   it("shows the server's refusal", async () => {

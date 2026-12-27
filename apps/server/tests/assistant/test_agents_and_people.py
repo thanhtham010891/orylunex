@@ -71,12 +71,12 @@ def test_what_a_person_did_names_them_as_a_person(services, do, add, bob):
     question = services.questions.waiting_of_task(task.stored_id)[0]
     by = {"id": bob.id, "name": "bob", "kind": "person"}
     with acting(actor_ref(bob)):  # as a request of the web UI
-        services.comments.add(task.stored_id, "Hurry")
+        services.comments.add(task.stored_id, f"@{do.agent.id} hurry")
         services.questions.answer(question.id, "This one")
         services.tasks.update(task.stored_id, title="Build it")
     work = do("my_work")
     assert [(a["answer"], a["by"]) for a in work["answered"]] == [("This one", by)]
-    assert [(c["comment"], c["by"]) for c in work["comments_on_yours"]] == [("Hurry", by)]
+    assert [(c["comment"], c["by"]) for c in work["mentioned_you"]] == [(f"@{do.agent.id} hurry", by)]
     seen = do("get_task", id=task.id)
     assert [q["answered_by"] for q in seen["questions"]] == [by]
     assert next(e for e in seen["history"] if e["type"] == "updated")["by"] == by

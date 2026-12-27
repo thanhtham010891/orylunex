@@ -242,7 +242,7 @@ def test_the_pm_is_told_what_came_to_it_and_dealing_with_it_moves_no_turn(ready,
     assert first["pm"]["turn"] > 0 and first["pm"]["held"] == 1
     do("my_work")
     assert ready(do)["cursor"] == first["cursor"]
-    services.comments.add(task.id, "Look at the colours")
+    services.comments.add(task.id, f"@{me} look at the colours")
     second = ready(do)["pm"]
     assert second["turn"] > first["pm"]["turn"]
     version = do("get_task", id=task.id)["version"]
@@ -259,6 +259,22 @@ def test_a_task_the_pm_was_made_the_owner_of_still_counts_once_handed_on(ready, 
     turn = ready(do)["pm"]["turn"]
     services.tasks.update(task.id, assignee_id=agent.agent.id)
     assert ready(do)["pm"]["turn"] == turn
+
+
+def test_only_a_comment_that_calls_the_pm_starts_it(ready, do, agent, add, services, last_question):
+    """Not even later: it is no news of the project either."""
+    goal, mine = add("First version", **MILESTONE), add("Accept", assignee_id=do.agent.id)
+    theirs = add("Build", assignee_id=agent.agent.id)
+    do("ask_human", id=mine.id, question="Which colour?")
+    services.tasks.update(goal.id, status="done")
+    before = ready(do)["pm"]
+    for task in (goal, mine, theirs):
+        services.comments.add(task.id, "Shall we make it blue?")
+    agent("add_comment", id=theirs.id, body="Half done")
+    assert ready(do)["pm"] == before
+    services.comments.add(goal.id, f"@{do.agent.id} make it blue")
+    after = ready(do)["pm"]
+    assert after["turn"] == after["activity"] > before["activity"]
 
 
 def test_a_question_and_a_mention_start_the_pm(ready, do, agent, add, services, clock):
@@ -292,6 +308,42 @@ def test_handover_is_a_milestone_whose_tasks_are_finished_until_the_pm_asks(
     services.questions.answer(last_question(), "Yes")
     answered = ready(do)["pm"]
     assert answered["handover"] == [goal.id] and answered["turn"] > turn
+
+
+def test_a_milestone_waits_for_the_answer_about_one_of_its_tasks_too(
+    ready, do, add, services, milestone, last_question
+):
+    """The PM asked which of three designs to build, on the finished task that made them."""
+    task = add("Designs", assignee_id=do.agent.id)
+    goal = milestone("M1", task)
+    do("update_tasks", tasks=[{"id": task.id, "version": do("get_task", id=task.id)["version"], "status": "done"}])
+    do("ask_human", id=task.id, question="Which one?")
+    asked = ready(do)["pm"]
+    assert (asked["handover"], asked["held"]) == ([], 0)
+    services.questions.answer(last_question(), "The third")
+    answered = ready(do)["pm"]
+    assert answered["handover"] == [goal.id] and answered["turn"] > asked["turn"]
+
+
+def test_a_question_on_a_trashed_task_holds_no_milestone(ready, do, add, services, milestone):
+    """Nobody can answer it there."""
+    kept, dropped = add("Build", assignee_id=do.agent.id), add("Designs", assignee_id=do.agent.id)
+    goal = milestone("M1", kept, dropped)
+    for task in (kept, dropped):
+        do("update_tasks", tasks=[{"id": task.id, "version": do("get_task", id=task.id)["version"], "status": "done"}])
+    do("ask_human", id=dropped.id, question="Which one?")
+    assert ready(do)["pm"]["handover"] == []
+    services.tasks.delete(dropped.id)
+    assert ready(do)["pm"]["handover"] == [goal.id]
+
+
+def test_a_question_on_a_milestone_holds_the_one_that_waits_for_it(ready, do, add, services, milestone):
+    task = add("Build", assignee_id=do.agent.id)
+    first = milestone("M0", add("Else"))
+    milestone("M1", task, first)
+    do("update_tasks", tasks=[{"id": task.id, "version": do("get_task", id=task.id)["version"], "status": "done"}])
+    do("ask_human", id=first.id, question="Still wanted?")
+    assert ready(do)["pm"]["handover"] == []
 
 
 def test_unassigned_work_is_held_by_the_pm(ready, do, add):

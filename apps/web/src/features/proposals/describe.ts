@@ -11,6 +11,7 @@ const ACTS: Record<string, string> = {
   trash_tasks: "to move tasks to the trash",
   link_tasks: "a change of what waits for what",
   shift_followers: "to move the tasks that follow",
+  set_brief: "another description of the project",
 };
 
 export const waits = ({ state }: Pick<Proposal, "state">) => state.startsWith("waits_");
@@ -30,6 +31,9 @@ export function about({ tool, state, tasks }: Proposal, page?: number): string {
     return "";
   return `: #${first.id} ${visible(first.title)}${more.length ? ` and ${more.length} more` : ""}`;
 }
+
+/** What nobody ran or looked at of the work it finishes, as its PM says; else nothing. */
+export const notTried = ({ not_tried }: Pick<Proposal, "not_tried">) => visible(not_tried ?? "").trim();
 
 /** What became of one that no longer waits. */
 export function outcome({ state, decided_by, reason }: Proposal): string {
@@ -82,11 +86,15 @@ interface Group {
   changes: Change[];
 }
 
-/** The changes by the task they are about, the milestones first, else in the order they are made; those about no task (the team) apart. */
+/** Whether these changes are of the project itself, not of a task. */
+export const ofProject = ({ key }: Pick<Group, "key">) => key === "team" || key === "brief";
+
+/** The changes by the task they are about, the milestones first, else in the order they are made; those of the project
+ * itself (its team, its description) apart. */
 export function byTask(changes: Change[]): Group[] {
   const groups = new Map<string, Change[]>();
   for (const change of changes) {
-    const key = change.act === "team" ? "team" : taskKey(change);
+    const key = ofProject({ key: change.act }) ? change.act : taskKey(change);
     groups.set(key, [...(groups.get(key) ?? []), change]);
   }
   const milestone = ({ changes: [first] }: Group) => Number(!!first?.milestone);
@@ -95,7 +103,7 @@ export function byTask(changes: Change[]): Group[] {
 
 /** "12 new tasks, 1 new milestone, 2 changed": how much a proposal of several tasks comes to; else nothing. */
 export function counts(groups: Group[]): string {
-  const about = groups.filter((g) => g.key !== "team");
+  const about = groups.filter((g) => !ofProject(g));
   if (about.length < 2) return "";
   const kinds = about.map(({ changes }) => {
     if (changes.some((c) => c.act === "trash")) return "trash";
@@ -125,6 +133,6 @@ export function finishes(changes: Change[], project?: ProjectOfProposals): boole
 export function titlesOf(proposal: Pick<Proposal, "tasks">, changes: Change[]): Map<string, string> {
   return new Map([
     ...proposal.tasks.map((t) => [taskKey({ task: t.id }), visible(t.title)] as const),
-    ...changes.filter((c) => c.act !== "team").map((c) => [taskKey(c), visible(c.title)] as const),
+    ...changes.filter((c) => !ofProject({ key: c.act })).map((c) => [taskKey(c), visible(c.title)] as const),
   ]);
 }

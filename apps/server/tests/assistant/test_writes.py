@@ -6,7 +6,7 @@ import pytest
 
 from orylunex.assistant.toolbox import ToolError
 from orylunex.assistant.writes import find_loop
-from orylunex.tasks.models import Page, TaskSearch
+from orylunex.tasks.models import Page, TaskSearch, TaskType
 
 PLAN = [
     {"ref": "design", "title": "Design", "start_date": "2026-12-14", "due": "2026-12-16", "description": "- [ ] One"},
@@ -184,6 +184,41 @@ def test_create_tasks_in_a_project_of_the_agent(services, work, do):
         with pytest.raises(ToolError, match=r"not found|project"):
             do("create_tasks", project=elsewhere, tasks=[{"title": "Loose"}])
     assert board(services, None) == []
+
+
+def test_a_new_task_has_what_waits_for_it_from_the_start(services, work, add, do):
+    goal = add("Goal", type=TaskType.MILESTONE, due=date(2026, 12, 21))
+    [made] = do("create_tasks", project="WK", tasks=[{"title": "Build", "blocks": [goal.id]}])["tasks"]
+    assert [t.id for t in services.dependencies.list(goal.id)[0]] == [made["id"]]
+    tasks = [
+        {"ref": "a", "title": "A", "due": "2026-12-15", "blocks": [goal.id]},
+        {"ref": "b", "title": "B", "start_date": "2026-12-16", "due": "2026-12-16", "blocked_by": ["a", made["id"]]},
+    ]
+    planned = do("create_plan", project="WK", tasks=tasks)
+    assert planned["critical_path"]["tasks"][0] == "a"
+    ids = {t["ref"]: t["id"] for t in planned["tasks"]}
+    assert {t.id for t in services.dependencies.list(goal.id)[0]} == {made["id"], ids["a"]}
+
+
+def test_what_a_new_task_cannot_block_undoes_the_whole_call(stored, services, work, add, connect):
+    elsewhere = services.projects.add("Other", code="OT")
+    goal, other = add("Goal"), add("Elsewhere", project_id=elsewhere.id)
+    do = connect(projects=[work.id, elsewhere.id])
+    before = stored()
+    for blocks, refusal in (
+        ([goal.id, goal.id], rf"tasks\.0 \('New'\): blocks names {goal.id} more than once"),
+        ([goal.id, other.id], rf"tasks\.0 \('New'\): .*{other.id} is in project OT"),
+        ([goal.id, 999], "Task 999 not found"),
+    ):
+        with pytest.raises(ToolError, match=refusal):
+            do("create_tasks", project="WK", tasks=[{"title": "New", "blocks": blocks}])
+    loop = {"ref": "r", "title": "R", "blocks": [goal.id], "blocked_by": [goal.id]}
+    with pytest.raises(ToolError, match=r"Nothing was changed\. task 'r': "):
+        do("create_plan", project="WK", tasks=[loop])
+    many = [{"title": f"T{n}", "blocks": [goal.id, 999]} for n in range(26)]
+    with pytest.raises(ToolError, match="at most 50 dependencies"):
+        do("create_tasks", project="WK", tasks=many)
+    assert stored() == before
 
 
 def test_one_refused_task_undoes_the_whole_call(stored, do):

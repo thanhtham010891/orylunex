@@ -8,7 +8,8 @@ function describe(event: ProjectEvent): DescribedEvent {
     case "brief_changed": {
       const { from, to } = event.changes.description;
       const did = from === 0 ? "Wrote" : to === 0 ? "Removed" : "Changed";
-      return { icon: "edit", lines: [`${did} the description`] };
+      const agreed = event.changes.agreed_by ? `, agreed to by ${event.changes.agreed_by.name}` : "";
+      return { icon: "edit", lines: [`${did} the description${agreed}`] };
     }
     case "agents_paused":
       return { icon: "pause", lines: ["Paused the agents"] };

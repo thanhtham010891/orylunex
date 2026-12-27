@@ -32,4 +32,6 @@ export interface ProjectChoice {
   name: string;
   /** How agents name it (SHP); Start orbit names the lead's other projects by it. */
   code?: string;
+  /** What its lead plans from. */
+  description?: string;
 }

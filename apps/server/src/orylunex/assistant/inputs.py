@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from pydantic import Field, StrictBool, StrictStr, WithJsonSchema, model_validator
 
-from orylunex.assistant.access.refs import ActorRef, PlanBlockerRef, ProjectCode, StatusRef, TaskRef
+from orylunex.assistant.access.refs import ActorRef, NeighbourRef, ProjectCode, StatusRef, TaskRef
 from orylunex.core.errors import InvalidError
 from orylunex.core.http import TIME_PATTERN, DueDate, Id, StrictBody, TimeOfDay, VersionedBody
 from orylunex.proposals.models import MAX_WHY_LENGTH
@@ -71,12 +71,16 @@ class NewTask(StrictBody):
         ActorRef | None,
         Field(description="Who does it: a person, or an agent of the task's project (see `overview`'s team)"),
     ] = None
+    blocks: Annotated[
+        list[NeighbourRef],
+        Field(description="Ids of tasks already in the project that wait for this one, such as its milestone"),
+    ] = Field(default_factory=list)
 
 
 class PlannedTask(NewTask):
     ref: Annotated[Ref, Field(description="A short name you choose, to refer to this task in this call")]
     blocked_by: Annotated[
-        list[Ref | PlanBlockerRef],
+        list[Ref | NeighbourRef],
         Field(description="Finished first: the `ref` of tasks of this call, or ids of tasks already in the project"),
     ] = Field(default_factory=list)
 
@@ -92,7 +96,7 @@ class CreatePlanInput(StrictBody):
         twice = repeated(task.ref for task in self.tasks)
         if twice:
             raise InvalidError(f"Each task needs its own ref; used more than once: {', '.join(twice)}")
-        if sum(len(task.blocked_by) for task in self.tasks) > MAX_PLAN_LINKS:
+        if sum(len(task.blocked_by) + len(task.blocks) for task in self.tasks) > MAX_PLAN_LINKS:
             raise InvalidError(f"A plan has at most {MAX_PLAN_LINKS} dependencies")
         return self
 
@@ -101,6 +105,12 @@ class CreateTasksInput(StrictBody):
     project: Annotated[ProjectCode, Field(description="The code of one of your projects")]
     tasks: Annotated[list[NewTask], Field(min_length=1, max_length=MAX_BATCH)]
     why: Why = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "CreateTasksInput":
+        if sum(len(task.blocks) for task in self.tasks) > MAX_BATCH:
+            raise InvalidError(f"Give at most {MAX_BATCH} dependencies in total")
+        return self
 
 
 class TaskChange(VersionedBody):
@@ -139,6 +149,14 @@ class TaskChange(VersionedBody):
 class UpdateTasksInput(StrictBody):
     tasks: Annotated[list[TaskChange], Field(min_length=1, max_length=MAX_BATCH)]
     why: Why = None
+    not_tried: Annotated[
+        StrictStr | None,
+        Field(
+            max_length=MAX_WHY_LENGTH,
+            description="Required when you finish a milestone: what of it nobody ran or looked at, only read, and how"
+            " a person tries it. Empty: all of it was tried",
+        ),
+    ] = None
 
     @model_validator(mode="after")
     def _check(self) -> "UpdateTasksInput":

@@ -111,8 +111,6 @@ class Team:
         answered, answered_count = view.answered(projects, MAX_MY_QUESTIONS, read_at)
         for_me, for_me_count = view.questions_for_me(projects, MAX_MY_QUESTIONS)
         mentions, mentions_count = view.mentions_of_me(projects, MAX_MY_QUESTIONS, read_at)
-        bounds = {p: before[p].event_id if p in before else None for p in projects.ids}
-        comments, comments_count = view.comments_on_mine(projects, bounds, MAX_MY_QUESTIONS)
         proposals = view.proposals_of_mine(projects, read_at)
         self._mark(projects, top, now)
         return compact(
@@ -155,18 +153,6 @@ class Team:
                     for event, title in mentions
                 ],
                 "mentioned_you_left_out": mentions_count - len(mentions) or None,
-                "comments_on_yours": [
-                    compact(
-                        {
-                            "task": {"id": event.task_id, "title": title},
-                            "by": actor_view(event.actor),
-                            "comment": _cut(str(event.changes.get("body", "")), MAX_MENTION_SHOWN),
-                            "at": local_time(event.created_at, zone) if event.created_at else None,
-                        }
-                    )
-                    for event, title in comments
-                ],
-                "comments_on_yours_left_out": comments_count - len(comments) or None,
             }
         )
 
@@ -281,8 +267,7 @@ class Team:
                 " oldest first, with the `question_id` that `answer_question` takes, and `escalates_at`, when it goes"
                 " to the people if you have not answered), and your proposals that wait or were decided lately"
                 " (`proposals`, with the `reason` of one sent back or void; `get_proposal` shows one in full)."
-                " The comments that call you (`mentioned_you`), and the comments by others on your unfinished tasks"
-                " since your last `my_work` (`comments_on_yours`).",
+                " The comments that call you (`mentioned_you`): any other comment is not a request to you.",
                 MyWorkInput,
                 self.my_work,
             ),
