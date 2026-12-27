@@ -41,6 +41,9 @@ _BY_A_PERSON = (
     "((e.actor_id IS NULL AND e.via IS NULL)"
     " OR EXISTS (SELECT 1 FROM actors pa WHERE pa.id = e.actor_id AND pa.kind = 'human'))"
 )
+_TOUCHED = (
+    f"COALESCE((SELECT e.id FROM events e WHERE e.task_id = t.id AND {_BY_A_PERSON} ORDER BY e.id DESC LIMIT 1), 0)"
+)
 
 # Who had the task `t` right after the event `e`: told by the last change of assignee up to then, else by where the
 # first one after it came from, else by the task. It never changes afterwards, whoever gets the task later.
@@ -83,6 +86,7 @@ class OpenTask:
     status_name: str | None
     assignee_id: int | None
     waits: str | None  # question, blocker or pending
+    person: int  # the newest event a person made on it, 0 for none
 
 
 @dataclass
@@ -143,11 +147,11 @@ class ReadyRepository(Repository):
             )
         }
         for r in self._db.query(
-            f"WITH {first} SELECT first.id, t.id, s.name, t.assignee_id, {_waits()} FROM first{belong}"
+            f"WITH {first} SELECT first.id, t.id, s.name, t.assignee_id, {_waits()}, {_TOUCHED} FROM first{belong}"
             f" LEFT JOIN project_statuses s ON s.id = t.status_id WHERE t.status IN {UNFINISHED_SQL} ORDER BY t.id",
             (project_id, MAX_MILESTONES, project_id),
         ):
-            found[r[0]].open.append(OpenTask(r[1], r[2], r[3], r[4]))
+            found[r[0]].open.append(OpenTask(r[1], r[2], r[3], r[4], r[5]))
         return list(found.values())
 
     def loose(self, project_id: int) -> tuple[list[OpenTask], int]:
@@ -162,7 +166,7 @@ class ReadyRepository(Repository):
         rows = self._db.query(
             f"WITH {_MILESTONES}, few AS (SELECT t.id, t.status_id, t.assignee_id, t.status{assigned}"
             " AND m.task_id IS NULL ORDER BY t.id LIMIT ?)"
-            f" SELECT t.id, s.name, t.assignee_id, {_waits()} FROM few t"
+            f" SELECT t.id, s.name, t.assignee_id, {_waits()}, {_TOUCHED} FROM few t"
             " LEFT JOIN project_statuses s ON s.id = t.status_id ORDER BY t.id",
             (project_id, project_id, MAX_LOOSE),
         )
@@ -174,7 +178,7 @@ class ReadyRepository(Repository):
                 (project_id, MAX_MILESTONES, project_id),
             )
         )
-        return [OpenTask(r[0], r[1], r[2], r[3]) for r in rows], unlisted - len(rows)
+        return [OpenTask(*r) for r in rows], unlisted - len(rows)
 
     def pm_events(self, me: int, project_id: int) -> tuple[int, int]:
         """The newest event that ever gave the PM something, dealt with or not, and the newest one not its own; 0 for

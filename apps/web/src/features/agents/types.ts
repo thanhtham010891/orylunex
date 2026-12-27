@@ -12,11 +12,15 @@ export type AgentCreate = Schemas["AgentCreate"];
 export type Role = Schemas["Role"];
 /** What the server knows of the agents' MCP server: its address, when `serve` was given ORYLUNEX_MCP_URL. */
 export type AgentSettings = Schemas["AgentSettings"];
-/** The orbit file `orylunex orbit` reads: the machine, and what each checked agent does. It always holds new tokens. */
+/** The orbit file `orylunex orbit` reads: the machine, and the lead with its model. It always holds a new token. */
 export type OrbitFileRequest = Schemas["OrbitFileRequest"];
 export type OrbitFile = Schemas["OrbitFile"];
-export type AgentChoice = Schemas["AgentChoice"];
-export type Does = AgentChoice["does"];
+/** A project's PM, its teammates and what an admin allows it. */
+export type Team = Schemas["TeamOut"];
+export type Teammate = Schemas["TeammateOut"];
+export type TeamLimits = Schemas["TeamLimitsIn"];
+export type Model = TeamLimits["models"][number];
+export type LeadModel = Schemas["LeadChoice"]["model"];
 
 /** What each role may do, in the order of the choices. */
 export const ROLES: { value: Role; label: string; does: string }[] = [
@@ -32,6 +36,6 @@ export const roleLabel = (role: Role) => ROLES.find((r) => r.value === role)?.la
 export interface ProjectChoice {
   id: number;
   name: string;
-  /** How agents name it (SHP); Start orbit names an agent's other projects by it. */
+  /** How agents name it (SHP); Start orbit names the lead's other projects by it. */
   code?: string;
 }

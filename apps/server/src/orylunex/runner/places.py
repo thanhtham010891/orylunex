@@ -1,17 +1,19 @@
-"""Where a run works: its branch and worktree, made and checked before each one. What needs the owner first raises
-WaitsError; what cannot go on, StuckError."""
+"""Where a run works: its branch and worktree, made and checked before each one; and the branches of the milestones,
+which only the runner moves. What needs the owner first raises WaitsError; what cannot go on, StuckError."""
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from difflib import unified_diff
 
 from orylunex.runner import guard
 from orylunex.runner.choose import Start
-from orylunex.runner.git import GitError, Repo, Worktree, milestone_branch, task_branch
+from orylunex.runner.git import ConflictError, GitError, Repo, Worktree, milestone_branch, task_branch
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner, SaidNoError
 from orylunex.runner.state import Lock, State, TaskState
+
+LOOK = "merge"
+"""The worktree where the runner looks at a commit before it is merged: nobody works there."""
 
 
 class WaitsError(Exception):
@@ -23,7 +25,7 @@ class StuckError(Exception):
 
 
 class UncommittedError(Exception):
-    """The developer left work uncommitted, or committed nothing."""
+    """A session handed its task over and left work uncommitted."""
 
 
 @dataclass
@@ -31,21 +33,33 @@ class Place:
     tree: Worktree
     branch: str | None
     commit: str
-    goes_on: bool = False  # an unfinished merge of the same task is still there
-    facts: dict[str, str] = field(default_factory=dict)
+    home: str = ""  # the commit its work is to go into: of the milestone's branch, or the base
+    refused: list[str] = field(default_factory=list)  # what the owner refused and was undone, in words
 
 
 def place_name(start: Start) -> str:
     """The folder of a run, and of its lock: two runs with the same name never work at once."""
-    if start.task is None:
-        return "pm"
-    return f"m-{start.milestone}" if start.step == "merge" else f"task-{start.task}"
+    return "lead" if start.task is None else f"task-{start.task}"
+
+
+def identity(repo: Repo) -> dict[str, str]:
+    """Who the team commits as: the owner, whose own settings of git are out of the sessions' reach."""
+    found = {"GIT_CONFIG_GLOBAL": "/dev/null"}
+    for name in ("name", "email"):
+        value = repo.setting(f"user.{name}")
+        if not value:
+            raise StuckError(f"git does not know who you are: set user.{name} with git config")
+        found |= {f"GIT_AUTHOR_{name.upper()}": value, f"GIT_COMMITTER_{name.upper()}": value}
+    return found
 
 
 class Places:
     def __init__(self, repo: Repo, team: Team, state: State, owner: Owner):
         self.repo, self.team, self.state, self.owner = repo, team, state, owner
+        self.identity = identity(repo)
+        self.save: Callable[[], None] = lambda: None
         self._closed: set[int] = set()  # the milestones looked at since they were finished
+        self._looked: dict[str, list[guard.Change]] = {}  # by commit: what the owner is to agree to before its merge
         self.lock: Lock | None = None  # of the folder a run is being made ready in: `setup` holds it too
         self.meanwhile: Callable[[], None] = lambda: None  # called while `setup` runs
 
@@ -76,10 +90,10 @@ class Places:
             self.state.base = tip
 
     def _known_tip(self, branch: str) -> str | None:
-        """The tip of a milestone's branch, once the owner agreed to it when anything but a merge step moved it."""
+        """The tip of a milestone's branch, once the owner agreed to it when anybody but the runner moved it."""
         tip, ours = self.repo.commit_of(branch), self.state.tips.get(branch)
-        if tip is not None and tip != ours and self.state.merging != branch:
-            title = f"{branch} is at {tip[:10]}, where no merge of the team left it: go on from there"
+        if tip is not None and tip != ours:
+            title = f"{branch} is at {tip[:10]}, where the team did not leave it: go on from there"
             shown = f"git log {(ours or self.state.base)[:10]}..{tip[:10]}"
             if not self._ask(f"tip:{branch}:{tip}", title, shown, f"Put {branch} back where you want it"):
                 raise WaitsError
@@ -117,18 +131,54 @@ class Places:
         self.owner.say(f"{branch} begins at {start[:10]}")
         return start
 
-    def behind(self, milestone: int, tip: str) -> list[str]:
-        """What a milestone's branch does not hold yet, in the order to bring it in: the base, the one before it."""
+    def behind(self, milestone: int, tip: str) -> list[tuple[str, str]]:
+        """What a milestone's branch does not hold yet, in the order to bring it in: the base, the one before it. Each
+        with the name people know it by."""
         found = []
         if not self.repo.has(self.state.base, tip):
-            found.append(f"{self.state.base} (of {self.team.base_branch})")
+            found.append((self.state.base, self.team.base_branch))
         place = self.state.order.index(milestone)
         if place:
             before = milestone_branch(self.state.order[place - 1])
             commit = self.repo.commit_of(before)
             if commit is not None and not self.repo.has(commit, tip) and not self.repo.has(commit, self.state.base):
-                found.append(before)
+                found.append((commit, before))
         return found
+
+    def bring_in(self, milestone: int) -> str:
+        """The tip of a milestone's branch once it holds what it goes on from. In a conflict it goes on without, noted
+        once for each commit in `apart`: the lead has it settled."""
+        self.follow_base()
+        tip, branch, apart = self.milestone_tip(milestone), milestone_branch(milestone), self.state.apart
+        behind = self.behind(milestone, tip)
+        now = {f"{milestone}:{commit}" for commit, _ in behind}
+        for key in [k for k, a in apart.items() if a["milestone"] == milestone and k not in now]:
+            del apart[key]
+        for commit, name in behind:
+            key = f"{milestone}:{commit}"
+            if key in apart or self.repo.checked_out(branch):
+                continue
+            try:
+                tip = self.merge_into(branch, tip, commit, f"Merge {name} into {branch}", forward=True)
+            except ConflictError as exc:
+                apart[key] = {"milestone": milestone, "commit": commit, "of": name, "files": exc.files, "told": False}
+                self.owner.say(f"{branch} cannot take in {name} ({commit[:10]}), in conflict in {exc}")
+        return tip
+
+    def merge_into(self, branch: str, tip: str, commit: str, message: str, *, forward: bool = False) -> str:
+        """Moves a milestone's branch from `tip` on, with `commit` merged into it. Kept in the state before and after:
+        a runner killed in between knows the move for its own. `forward`: without a merge commit when none is needed."""
+        ahead = forward and self.repo.has(tip, commit)
+        new = commit if ahead else self.repo.merge(tip, commit, message, self.identity)
+        self.state.merging = branch
+        self.save()
+        try:
+            self.repo.move_branch(branch, new, tip)
+            self.state.tips[branch] = new
+        finally:  # not after a kill: then the move, if it was made, is known by this
+            self.state.merging = ""
+        self.save()
+        return new
 
     def unmerged(self, milestone: int) -> bool:
         """Whether the base branch, as it is now, lacks work of a milestone's branch."""
@@ -150,8 +200,6 @@ class Places:
         branch = task_branch(start.task or 0)
         tip = self.repo.commit_of(branch)
         if tip is None:
-            if start.step != "develop":
-                raise StuckError(f"there is no branch {branch} with its work")
             self.repo.make_branch(branch, home)
             task.base = home
             return home
@@ -162,87 +210,32 @@ class Places:
             ):
                 raise WaitsError
             task.base = self.repo.merge_base(tip, home) or tip
-        elif task.clean and tip != task.clean:
-            title = f"{branch} got commits during its review or test, up to {tip[:10]}: go on with them"
-            if not self._ask(
-                f"tip:{branch}:{tip}",
-                title,
-                f"git log {task.clean[:10]}..{tip[:10]}",
-                f"Put {branch} back where you want it",
-            ):
-                raise WaitsError
         return tip
+
+    def tip_of(self, task_id: int) -> str:
+        """The commit of a task's branch, empty without one."""
+        return self.repo.commit_of(task_branch(task_id)) or ""
 
     # ---------------- the place of a run ----------------
 
     def of(self, start: Start, env: dict[str, str]) -> Place:
         """The place of a run, ready. The caller holds the lock of its folder."""
-        if start.task is None or start.milestone is None:
-            return self._of_pm(start)
-        task = self.state.task(start.task)
-        home = self.milestone_tip(start.milestone)
-        tip = self._task_tip(start, task, home)
-        path = self.team.worktrees / f"task-{start.task}"
-        tree = self.repo.find(path)
-        if tree is not None and path.is_dir() and task.clean:  # what a cut review or test left there goes
-            self.repo.reset(tree, task_branch(start.task), tip)
-        task.clean = ""
-        if start.step != "develop":
-            left = tree is not None and path.is_dir() and self.repo.dirty(tree)
-            if left or tip == task.base:
-                raise UncommittedError
-            self._whole(tip)
-        if start.step == "merge":
-            self._of_its_milestone(start, tip, home)
-            return self._of_merge(start, env, tip)
-        branch = task_branch(start.task)
+        if start.task is None:
+            return self._of_lead()
+        if start.milestone is None:
+            self.follow_base()
+            home = self.state.base
+        else:
+            home = self.bring_in(start.milestone)
+        tip, branch = self._task_tip(start, self.state.task(start.task), home), task_branch(start.task)
+        path = self.team.worktrees / place_name(start)
         tree, _ = self.repo.worktree(path, branch, tip)
         self.repo.put_on(tree, branch)
-        if start.step != "develop":
-            self.repo.reset(tree, branch, tip)  # before the files are looked at: a reset writes files too
-        since = self.repo.merge_base(tip, home) or ""
-        refused = self._agreed_files(tree, tip, env, path.name, since=since, undoes=start.step == "develop")
-        if start.step != "develop":
-            task.clean = tip
-            self.repo.reset(tree, branch, tip)
-            self._note_packages(tree, path.name)
-        facts = {
-            "Your branch": f"{branch}, at {tip}",
-            "The milestone's branch": f"{milestone_branch(start.milestone)}, at {home}",
-            "It lacks, and a merge of it needs too": ", ".join(self.behind(start.milestone, home)),
-            "The owner refused, so do without and commit that": "; ".join(refused),
-        }
-        return Place(tree, branch, tip, facts=facts)
-
-    def _whole(self, tip: str) -> None:
-        """A repository inside the branch: its files are in no commit of ours, and git would obey its settings."""
-        for inner in sorted(self.repo.repositories(tip) - self.repo.repositories(self.state.base)):
-            raise StuckError(
-                f"{inner} is a git repository of its own, so its files are not in the commit: its developer removes"
-                f" {inner}/.git and commits them"
-            )
-
-    def _of_its_milestone(self, start: Start, tip: str, home: str) -> None:
-        """A task moved to an earlier milestone after it began: its branch holds work of the later one, which the owner
-        would then get with the earlier."""
-        order, branch = self.state.order, task_branch(start.task or 0)
-        for later in order[order.index(start.milestone or 0) + 1 :]:
-            theirs = self.repo.commit_of(milestone_branch(later))
-            shared = self.repo.merge_base(tip, theirs) if theirs else None
-            if shared is None or self.repo.has(shared, home) or self.repo.has(shared, self.state.base):
-                continue
-            into = milestone_branch(start.milestone or 0)
-            title = f"{branch} holds work of {milestone_branch(later)}: merge it into {into}"
-            if not self._ask(
-                f"later:{branch}:{shared}",
-                title,
-                f"git log {home[:10]}..{shared[:10]}",
-                f"Move the task back to milestone {later}",
-            ):
-                raise WaitsError
+        refused = self._agreed_files(tree, tip, env, path.name, since=self.repo.merge_base(tip, home) or "")
+        return Place(tree, branch, tip, home, refused)
 
     def commit_place(self, task_id: int) -> Place:
-        """The place of a developer who is told to commit what is left there."""
+        """The place of a teammate who is told to commit what it left there."""
         branch = task_branch(task_id)
         tip = self.repo.commit_of(branch)
         tree = self.repo.find(self.team.worktrees / f"task-{task_id}")
@@ -252,61 +245,86 @@ class Places:
         self._agreed_files(tree, tip, None, tree.path.name)
         return Place(tree, branch, tip)
 
-    def _of_merge(self, start: Start, env: dict[str, str], tip: str) -> Place:
-        milestone = start.milestone or 0
-        self.follow_base()
-        branch = milestone_branch(milestone)
-        home = self.milestone_tip(milestone)
-        path = self.team.worktrees / f"m-{milestone}"
-        tree, _ = self.repo.worktree(path, branch, home)
-        last = self.state.task(start.task or 0).last.get(start.agent)
-        goes_on = last is not None and last.install and self._is_ours(tree, tip, milestone)
-        if not goes_on:
-            self.repo.reset(tree, branch, home)
-        self._agreed_files(tree, home, env, path.name, since=home)
-        if not goes_on:
-            self.repo.reset(tree, branch, home)
-            self._note_packages(tree, path.name)
-        facts = {
-            "Your branch, the milestone's": f"{branch}, at {home}",
-            "It is behind on, bring in first": ", ".join(self.behind(milestone, home)),
-            "The task's branch": f"{task_branch(start.task or 0)}, at {tip}",
-            "Packages": "when the merge changes a manifest or a lock file, end your session before the check, the merge"
-            " not committed: they are installed for you, and you go on",
-        }
-        return Place(tree, branch, home, goes_on, facts)
+    def code_of(self, task_id: int, milestone: int | None) -> str | None:
+        """The code of a task nobody works on now: the commit at the tip of its branch, None when that brings nothing
+        its milestone's branch, or the base, lacks. UncommittedError when more was done than is committed."""
+        branch = task_branch(task_id)
+        tip = self.repo.commit_of(branch)
+        if tip is None:
+            return None
+        tree = self.repo.find(self.team.worktrees / f"task-{task_id}")
+        if tree is not None and tree.path.is_dir():
+            self.repo.put_on(tree, branch)  # commits made elsewhere show as work that is not committed here
+            if self.repo.dirty(tree):
+                raise UncommittedError
+        self._whole(tip)
+        home = None if milestone is None else self.repo.commit_of(milestone_branch(milestone))
+        return None if any(c and self.repo.has(tip, c) for c in (self.state.base, home)) else tip
 
-    def _is_ours(self, tree: Worktree, tip: str, milestone: int) -> bool:
-        """Whether the merge that was not ended is of the task, or of what its milestone's branch had to bring in."""
-        try:
-            merged = (tree.git_dir / "MERGE_HEAD").read_text(errors="replace").split()
-        except OSError:
-            return False
-        order = self.state.order
-        before = [c for m in order[: order.index(milestone)] if (c := self.repo.commit_of(milestone_branch(m)))]
-        return bool(merged) and all(
-            re.fullmatch(r"[0-9a-f]{40,64}", c)
-            and (c == tip or any(self.repo.has(c, known) for known in (self.state.base, *before)))
-            for c in merged
-        )
+    def _whole(self, tip: str) -> None:
+        """A repository inside the branch: its files are in no commit of ours, and git would obey its settings."""
+        for inner in sorted(self.repo.repositories(tip) - self.repo.repositories(self.state.base)):
+            raise StuckError(
+                f"{inner} is a git repository of its own, so its files are not in the commit: a teammate removes"
+                f" {inner}/.git and commits them"
+            )
 
-    def _of_pm(self, start: Start) -> Place:
-        """At the newest work that is merged. It never waits: it reads the plan from files the owner agreed to."""
-        tips = {b: c for m in self.state.order if (c := self.repo.commit_of(b := milestone_branch(m)))}
-        ahead = [c for c in reversed(tips.values()) if not self.repo.has(c, self.state.base)]
-        tree, _ = self.repo.worktree(self.team.worktrees / place_name(start), None, self.state.base)
+    def _of_lead(self) -> Place:
+        """At the newest work that is merged. It never waits: it reads the project from files the owner agreed to."""
+        tips = [c for m in self.state.order if (c := self.repo.commit_of(milestone_branch(m)))]
+        ahead = [c for c in reversed(tips) if not self.repo.has(c, self.state.base)]
+        tree, _ = self.repo.worktree(self.team.worktrees / "lead", None, self.state.base)
         for current in (*ahead, self.state.base):
             self.repo.reset(tree, None, current)
             self.repo.clear_ignored(tree)
             if current == self.state.base or not self._differences(tree, current):
                 break
-        facts = {
-            "The commit you are at": current,
-            "The branches of the milestones, to read with `git show <branch>:<file>`": ", ".join(
-                f"{b} at {c[:10]}" for b, c in tips.items() if c in ahead
-            ),
-        }
-        return Place(tree, None, current, facts=facts)
+        return Place(tree, None, current)
+
+    # ---------------- before a merge ----------------
+
+    def may_merge(self, task_id: int, commit: str, milestone: int) -> list[str]:
+        """The files of a commit the owner refused, none when it may be merged. WaitsError while they are asked."""
+        if commit not in self._looked:
+            self._looked[commit] = self._look_at(commit)
+        asked = {c.digest: (c.path, _title(f"task-{task_id}", c), _shown(c)) for c in self._looked[commit]}
+        home = self.repo.commit_of(milestone_branch(milestone)) or self.state.base
+        for later, shared in self._of_later(commit, milestone, home):
+            title = f"{task_branch(task_id)} holds work of {later}: merge it into {milestone_branch(milestone)}"
+            shown = f"git log {home[:10]}..{shared[:10]}"
+            asked[f"later:{task_branch(task_id)}:{shared}"] = (later, title, shown)
+        refused, waits, self.owner.about = [], False, task_id
+        try:
+            for digest, (_, title, shown) in asked.items():
+                try:
+                    waits = not self.owner.agrees(digest, title, shown) or waits
+                except SaidNoError:
+                    refused.append(digest)
+        finally:
+            self.owner.about = None
+        if waits:
+            raise WaitsError
+        for digest in refused:
+            self.owner.let_undo(digest)
+        return [asked[d][0] for d in refused]
+
+    def _look_at(self, commit: str) -> list[guard.Change]:
+        """The guarded files a commit changes, seen in a worktree that holds this commit and nothing else."""
+        tree, _ = self.repo.worktree(self.team.worktrees / LOOK, None, commit)
+        self.repo.reset(tree, None, commit)
+        self.repo.clear_ignored(tree)
+        return self._differences(tree, commit)
+
+    def _of_later(self, commit: str, milestone: int, home: str) -> list[tuple[str, str]]:
+        """A task moved to an earlier milestone after it began: its branch holds work of the later one, which the owner
+        would then get with the earlier. The branches, each with the last commit of it."""
+        order, found = self.state.order, []
+        for later in order[order.index(milestone) + 1 :]:
+            theirs = self.repo.commit_of(milestone_branch(later))
+            shared = self.repo.merge_base(commit, theirs) if theirs else None
+            if shared and not self.repo.has(shared, home) and not self.repo.has(shared, self.state.base):
+                found.append((milestone_branch(later), shared))
+        return found
 
     # ---------------- files and packages ----------------
 
@@ -328,24 +346,25 @@ class Places:
             self.state.setups[name] = guard.packages_digest(self.repo, tree)
 
     def _agreed_files(
-        self, tree: Worktree, tip: str, env: dict[str, str] | None, name: str, *, since: str = "", undoes: bool = False
+        self, tree: Worktree, tip: str, env: dict[str, str] | None, name: str, *, since: str = ""
     ) -> list[str]:
-        """The owner agreed to every guarded file here; then `setup`, when its packages changed (env: for it). For a
-        developer who `undoes` what the owner refused, those files are put back as they were, and given in words;
-        packages from elsewhere stay for it to take out, and nothing is installed. `since`: where its work began."""
+        """The owner agreed to every guarded file here; then `setup`, when its packages changed (env: for it, and None
+        for a session that only commits). What the owner refused before is put back as it was, and given in words;
+        packages from elsewhere stay for the teammate to take out, and nothing is installed. `since`: where the work of
+        this branch began."""
         due = env is not None and self.packages_changed(tree, name)
         found = self._differences(tree, tip, packages=due)
-        refused = [c for c in found if undoes and self.owner.is_to_undo(c.digest)]
+        refused = [c for c in found if env is not None and self.owner.is_to_undo(c.digest)]
         waiting = [
             c
             for c in found
             if c not in refused
             and not self._ask(
                 c.digest,
-                f"{name}: {c.path} is {c.what}: use it",
+                _title(name, c),
                 _shown(c),
-                "To have it undone, comment on the task when its developer has it, or give it back to them; or change"
-                f" it in {tree.path} and commit it",
+                f"To have it undone, comment on the task, or give it to a teammate; or change it in {tree.path} and"
+                " commit it",
             )
         ]
         if waiting:
@@ -385,27 +404,26 @@ class Places:
         if change.what == guard.FROM_ELSEWHERE:
             return f"{change.path} {change.what}: {change.after.splitlines()[0]} (nothing is installed until it is out)"
         self.repo.undo(tree, change.path, self.repo.merge_base(tip, self.state.base) or self.state.base)
-        return f"your change of {change.path}, which was put back as it was"
+        return f"the change of {change.path}, which was put back as it was"
 
     # ---------------- the end ----------------
 
-    def drop(self, task_id: int) -> None:
-        """Removes the worktree of a finished task whose work is merged; otherwise it stays, and the owner is told."""
-        tree = self.repo.find(self.team.worktrees / f"task-{task_id}")
-        if tree is None or not tree.path.is_dir():
-            return
-        tip = self.repo.commit_of(task_branch(task_id))
-        into = [self.state.base, *(self.repo.commit_of(milestone_branch(m)) for m in self.state.order)]
-        merged = tip is not None and any(c and self.repo.has(tip, c) for c in into)
-        try:
-            if merged:
+    def drop(self, task_id: int) -> str:
+        """A task is finished: its worktree goes, unless work is left there that is not committed. Gives the commit at
+        the tip of its branch when that is in no branch of a milestone nor in the base, else nothing."""
+        tree, tip = self.repo.find(self.team.worktrees / f"task-{task_id}"), self.tip_of(task_id)
+        if tree is not None and tree.path.is_dir():
+            try:
                 self.repo.remove(tree)
                 self.state.setups.pop(tree.path.name, None)
-                return
-        except (GitError, OSError) as exc:
-            self.owner.say(f"task {task_id}: {exc}")
-            return
-        self.owner.say(f"task {task_id} is finished and its branch is not merged: {tree.path} stays")
+            except (GitError, OSError) as exc:
+                self.owner.say(f"task {task_id}: {exc}")
+        into = [self.state.base, *(self.repo.commit_of(milestone_branch(m)) for m in self.state.order)]
+        return "" if not tip or any(c and self.repo.has(tip, c) for c in into) else tip
+
+
+def _title(name: str, change: guard.Change) -> str:
+    return f"{name}: {change.path} is {change.what}: use it"
 
 
 def _shown(change: guard.Change) -> str:

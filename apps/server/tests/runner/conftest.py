@@ -5,7 +5,7 @@ import pytest
 from runner_stage import Stage
 from runner_world import STEERING, commit, git
 
-from orylunex.runner import loop
+from orylunex.runner import asking, loop
 from orylunex.runner.git import Repo
 from orylunex.runner.orbitfile import parse
 from orylunex.runner.owner import Owner
@@ -19,38 +19,19 @@ repository = "{repository}"
 base_branch = "main"
 private_paths = ["/work/data"]
 {more}
+[lead]
+id = "act_pm000000"
+token = "oryl_pm"
 [limits]
 {limits}
-[[agents]]
-id = "act_pm000000"
-name = "pm"
-does = "plan"
-token = "oryl_pm"
-[[agents]]
-id = "act_dev00000"
-name = "backend-dev"
-does = "develop"
-token = "oryl_dev"
-[[agents]]
-id = "act_lead0000"
-name = "lead"
-does = "review"
-token = "oryl_lead"
-[[agents]]
-id = "act_test0000"
-name = "tester"
-does = "test"
-token = "oryl_test"
 """
 
 
 @pytest.fixture
 def make_team(tmp_path):
-    def make(more="", limits="", repository=None, without=()):
+    def make(more="", limits="", repository=None):
         text = TEXT.format(repository=repository or tmp_path / "shop", more=more, limits=limits)
-        head, *agents = text.split("[[agents]]")
-        kept = [a for a in agents if not any(f'"{w}"' in a for w in without)]
-        return parse("[[agents]]".join([head, *kept]), tmp_path / "orbit.toml")
+        return parse(text, tmp_path / "orbit.toml")
 
     return make
 
@@ -98,13 +79,13 @@ def signals():
 
 @pytest.fixture
 def stage(tmp_path, repo, make_team, monkeypatch):
-    monkeypatch.setattr(loop, "ASK_EVERY", 0.2)
+    monkeypatch.setattr(asking, "ASK_EVERY", 0.2)
     monkeypatch.setattr(loop, "KILL_AFTER", 1)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
     made = []
 
-    def make(milestones, more="", limits="", without=()):
-        made.append(Stage(tmp_path, repo, make_team(more, limits, without=without), milestones))
+    def make(milestones, more="", limits=""):
+        made.append(Stage(tmp_path, repo, make_team(more, limits), milestones))
         return made[-1]
 
     yield make

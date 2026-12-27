@@ -15,7 +15,7 @@ from orylunex.history.repository import FeedKind
 from orylunex.tasks.api import ProjectQuery, TaskEventOut, parse_project_filter
 from orylunex.team.models import PresenceState
 from orylunex.team.queries import TeamQueries
-from orylunex.team.sessions import SessionStep, StepState
+from orylunex.team.sessions import SessionKind, SessionStep, StepState
 
 
 class TaskRefOut(ResponseModel):
@@ -79,7 +79,7 @@ class AgentSessionOut(ResponseModel):
     actor_id: int
     project_id: int
     task_id: int | None
-    step: Literal["develop", "review", "test", "merge", "plan"]
+    step: SessionKind
     state: Literal["running", "stuck"]
     heard: bool
     minutes: int

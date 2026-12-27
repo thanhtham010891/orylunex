@@ -221,8 +221,9 @@ PLAIN = {
     *(f"events[].changes.{k}" for k in _HISTORY_CHANGES),
     # ready: ids, counts and the names of the project's statuses
     *["cursor", "paused", "statuses[]", "tasks[].turn", "changes_left"],
-    *(f"milestones[].{k}" for k in ("tasks", "open[].status_name", "open[].waits")),
+    *(f"milestones[].{k}" for k in ("tasks", "open[].status_name", "open[].waits", "open[].person")),
     "loose[].waits",
+    "loose[].person",
     *(f"pm.{k}" for k in ("turn", "activity", "brief", "held")),
     *("team.decided", "team.merges[].commit", "team.teammates[].tasks[].turn"),
     *(f"team.teammates[].{k}" for k in ("agent", "name", "model")),

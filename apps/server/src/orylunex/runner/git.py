@@ -3,6 +3,7 @@ trusts what it finds there: hooks and the file monitor are off, and the folders 
 repository's own list, never from the worktree."""
 
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ from orylunex.core.errors import InvalidError
 from orylunex.runner.processes import whole_paths
 
 PREFIX = "orylunex"
+OLDEST = (2, 38)
 _SAFE = tuple(
     word
     for setting in (
@@ -30,6 +32,21 @@ PRIVATE_DIR = ".orylunex"
 
 class GitError(Exception):
     """A git command that failed: its last line."""
+
+
+class ConflictError(Exception):
+    """Two commits that do not go together: the files."""
+
+    def __init__(self, files: list[str]):
+        super().__init__(", ".join(files))
+        self.files = files
+
+
+def can_merge() -> bool:
+    """Whether this git merges without a checkout: since 2.38."""
+    said = subprocess.run(["git", "version"], env=_environment(), capture_output=True, text=True, check=False).stdout
+    found = re.search(r"(\d+)\.(\d+)", said)
+    return found is not None and (int(found[1]), int(found[2])) >= OLDEST
 
 
 def task_branch(task_id: int) -> str:
@@ -61,8 +78,10 @@ class Repo:
             raise InvalidError(f"{path} is not the top folder of a git repository")
         self.common = Path(self._plain("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
 
-    def _run(self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = "") -> str:
-        done = subprocess.run(
+    def _done(
+        self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = ""
+    ) -> "subprocess.CompletedProcess[str]":
+        return subprocess.run(
             ["git", *_SAFE, *args],
             cwd=cwd,
             input=given,
@@ -72,6 +91,9 @@ class Repo:
             errors="replace",
             check=False,
         )
+
+    def _run(self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = "") -> str:
+        done = self._done(args, cwd, extra, given)
         if done.returncode != 0:
             said = (done.stderr.strip() or done.stdout.strip()).splitlines()
             raise GitError(f"git {args[0]}: {said[-1] if said else f'exit {done.returncode}'}")
@@ -83,9 +105,9 @@ class Repo:
         except (GitError, OSError) as exc:
             raise InvalidError(f"{self.path} is not a git repository: {exc}") from None
 
-    def git(self, *args: str) -> str:
+    def git(self, *args: str, env: dict[str, str] | None = None) -> str:
         """In the repository itself, on its shared folder only: never on the owner's own checkout."""
-        return self._run(args, self.common, {"GIT_DIR": str(self.common)}).strip()
+        return self._run(args, self.common, {**(env or {}), "GIT_DIR": str(self.common)}).strip()
 
     def inside(self, tree: Worktree, *args: str, given: str = "") -> str:
         """In a worktree, whatever its `.git` file says by now. Its own settings go first: a session can write them, and
@@ -119,7 +141,7 @@ class Repo:
 
     def commit_of(self, name: str) -> str | None:
         """The commit of a branch, or of a commit's own id; None when there is none."""
-        ref = name if len(name) == 40 and "/" not in name else f"refs/heads/{name}"
+        ref = name if len(name) in (40, 64) and "/" not in name else f"refs/heads/{name}"
         try:
             return self.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") or None
         except GitError:
@@ -142,6 +164,34 @@ class Repo:
             return self.git("merge-base", one, other)
         except GitError:
             return None
+
+    def count(self, commit: str, without: str) -> int:
+        """How many commits the history of `commit` has that `without` lacks."""
+        return int(self.git("rev-list", "--count", commit, f"^{without}"))
+
+    # ---------------- merging, without a checkout ----------------
+
+    def merge(self, ours: str, theirs: str, message: str, who: dict[str, str]) -> str:
+        """The commit that merges `theirs` into `ours`, on no branch yet; ConflictError when they do not go together.
+        No file is written outside git's own store: no hook, filter or program of the repository runs."""
+        args = ("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
+        done = self._done(args, self.common, {"GIT_DIR": str(self.common)})
+        tree, *files = [entry for entry in done.stdout.split("\0") if entry] or [""]
+        if done.returncode == 1 and tree:
+            raise ConflictError(sorted(set(files)))
+        if done.returncode != 0:
+            raise GitError(f"git merge-tree: {(done.stderr.strip() or f'exit {done.returncode}').splitlines()[-1]}")
+        return self.git("commit-tree", tree.strip(), "-p", ours, "-p", theirs, "-m", message, env=who)
+
+    def move_branch(self, name: str, commit: str, before: str) -> None:
+        """Only from `before`: GitError when somebody else moved it meanwhile."""
+        self.git("update-ref", f"refs/heads/{name}", commit, before)
+
+    def checked_out(self, name: str) -> bool:
+        """Whether a worktree is on this branch, the owner's first one included: moving it would confuse that one."""
+        heads = (self.common / "HEAD", *(self.common / "worktrees").glob("*/HEAD"))
+        ref = f"ref: refs/heads/{name}"
+        return any(head.is_file() and head.read_text(errors="replace").strip() == ref for head in heads)
 
     def make_branch(self, name: str, commit: str) -> None:
         self.git("branch", "--no-track", name, commit)
@@ -193,8 +243,15 @@ class Repo:
 
     def show_hidden(self, tree: Worktree) -> None:
         """Takes the marks off the index that make git pass over a file (`assume-unchanged`, `skip-worktree`): with one,
-        a file that is missing or changed looks untouched, and a later reset writes it unseen."""
-        listed = self.inside(tree, "ls-files", "-v", "-z").split("\0")
+        a file that is missing or changed looks untouched, and a later reset writes it unseen. An index that is gone
+        or cannot be read is made again from the commit, and touches no file."""
+        try:
+            listed = self.inside(tree, "ls-files", "-v", "-z").split("\0")
+        except GitError:
+            listed = []
+            (tree.git_dir / "index").unlink(missing_ok=True)
+        if not (tree.git_dir / "index").exists():
+            self.inside(tree, "read-tree", "HEAD")
         marked = [entry[2:] for entry in listed if entry and (entry[0].islower() or entry[0] == "S")]
         if marked:
             for mark in ("--no-assume-unchanged", "--no-skip-worktree"):
@@ -228,11 +285,7 @@ class Repo:
             self.inside(tree, "update-ref", "--no-deref", "HEAD", commit)
         else:
             self.inside(tree, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
-        try:
-            self.show_hidden(tree)
-        except GitError:  # an index that cannot be read: made again from the commit
-            (tree.git_dir / "index").unlink(missing_ok=True)
-            self.inside(tree, "read-tree", "HEAD")
+        self.show_hidden(tree)
         self.inside(tree, "reset", "--quiet", "--hard", commit)
         self.inside(tree, "clean", "-ffdq")
 

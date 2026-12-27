@@ -1,0 +1,52 @@
+import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { json, qs, send } from "../../shared/api/http";
+import { keys, useInvalidateAll } from "../../shared/api/keys";
+import type { Proposal, ProposalDetail } from "./types";
+
+export const proposalsApi = {
+  /** Those of a project that wait, the oldest first. `person`: only those that wait for a person. */
+  waiting: (project: number, person: boolean, signal?: AbortSignal) =>
+    json<Proposal[]>(`/api/proposals${qs({ project, person: person ? "true" : undefined })}`, { signal }),
+  ofTask: (task: number, signal?: AbortSignal) => json<Proposal[]>(`/api/proposals${qs({ task })}`, { signal }),
+  one: (id: number, signal?: AbortSignal) => json<ProposalDetail>(`/api/proposals/${id}`, { signal }),
+  approve: (id: number) => json<Proposal>(`/api/proposals/${id}/approve`, send("POST")),
+  sendBack: (id: number, reason: string) => json<Proposal>(`/api/proposals/${id}/send-back`, send("POST", { reason })),
+};
+
+/** What waits for a person in a project; Home has no agents, so nothing is asked for it. */
+export const useProposalsForPeople = (project: number | "none") =>
+  useQuery({
+    queryKey: keys.waitingProposals(project === "none" ? 0 : project, true),
+    queryFn: ({ signal }) => proposalsApi.waiting(Number(project), true, signal),
+    enabled: project !== "none",
+  });
+
+/** All that wait in a project, whoever for. */
+export const useProjectProposals = (project: number) =>
+  useQuery({
+    queryKey: keys.waitingProposals(project, false),
+    queryFn: ({ signal }) => proposalsApi.waiting(project, false, signal),
+  });
+
+/** Those that name a task, whoever they wait for. */
+export const taskProposalsQuery = (task: number) =>
+  queryOptions({ queryKey: keys.taskProposals(task), queryFn: ({ signal }) => proposalsApi.ofTask(task, signal) });
+export const useTaskProposals = (task: number) => useQuery(taskProposalsQuery(task));
+
+/** What one would change: the server tries it to say so, so it is asked only for those looked at. */
+export const useProposal = (id: number, enabled: boolean) =>
+  useQuery({ queryKey: keys.proposal(id), queryFn: ({ signal }) => proposalsApi.one(id, signal), enabled });
+
+/** Approving changes tasks as any edit does. */
+export function useApprove() {
+  const invalidate = useInvalidateAll();
+  return useMutation({ mutationFn: proposalsApi.approve, onSettled: invalidate });
+}
+
+export function useSendBack() {
+  const invalidate = useInvalidateAll();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: number; reason: string }) => proposalsApi.sendBack(id, reason),
+    onSettled: invalidate,
+  });
+}

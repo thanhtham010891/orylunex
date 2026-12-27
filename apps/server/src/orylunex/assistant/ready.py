@@ -1,6 +1,6 @@
-"""What a runner that opens one session per task asks (assistant/agent_routes.py): what the agent can work on now, and
-the text a session starts with. Internal tools: they pass the checks of every call, and no agent sees or calls them.
-Ids, counts and the names of statuses only: no title, text or name of a person."""
+"""What a runner asks (assistant/agent_routes.py): what the agent, or the team of a PM, can work on now, and what people
+wrote to a session at work; and what it says of its sessions, for people. Internal tools: they pass the checks of every
+call, and no agent sees or calls them. Ids, counts, the names of statuses and agents only, but for the notes."""
 
 import hashlib
 import json
@@ -10,18 +10,19 @@ from pydantic import Field, model_validator
 
 from orylunex.actors.models import Role
 from orylunex.assistant.access.binding import Access
-from orylunex.assistant.access.refs import ProjectCode, TaskRef
+from orylunex.assistant.access.refs import ActorRef, ProjectCode, TaskRef
 from orylunex.assistant.errors import not_found
 from orylunex.assistant.reads import brief_hash
-from orylunex.assistant.session_texts import STEPS, Step, session_text
 from orylunex.assistant.toolbox import Tool
 from orylunex.core.errors import InvalidError
 from orylunex.core.http import MAX_ID, StrictBody
 from orylunex.tasks.models import ProjectsIn, TaskStatus
+from orylunex.team.ready import OpenTask
 from orylunex.team.sessions import (
     MAX_AT,
     MAX_STEP_TEXT,
     MAX_STEPS,
+    SessionKind,
     SessionNote,
     SessionRepository,
     SessionState,
@@ -52,27 +53,16 @@ class SessionInput(StrictBody):
 
     id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
     project: ProjectCode
+    actor: ActorRef  # whose session: the PM itself, or a teammate
     task: TaskRef | None = None
-    step: Step
+    step: SessionKind
     state: SessionState
     steps: Annotated[list[StepInput], Field(max_length=MAX_STEPS)] | None = None  # None: as they were
 
     @model_validator(mode="after")
     def _one(self) -> "SessionInput":
-        if (self.step == "plan") != (self.task is None):
-            raise InvalidError("step plan has no task, any other step one")
-        return self
-
-
-class SessionTextInput(StrictBody):
-    step: Annotated[Step, Field(description=f"One of: {', '.join(STEPS)}")]
-    task: TaskRef | None = None
-    project: ProjectCode | None = None
-
-    @model_validator(mode="after")
-    def _one(self) -> "SessionTextInput":
-        if (self.step == "plan") != (self.task is None) or (self.task is None) == (self.project is None):
-            raise InvalidError("step plan takes a project, any other step a task")
+        if (self.step == "work") != (self.task is not None):
+            raise InvalidError("step work has a task, any other none")
         return self
 
 
@@ -170,27 +160,13 @@ class Ready:
             "held": held + len(handover),
         }
 
-    def session_text(self, data: SessionTextInput) -> dict[str, Any]:
-        """The text of a step. A task that is not this agent's, or is finished, is not found."""
-        view, membership = self._a.view, self._a.membership
-        if data.task is None:
-            code = (data.project or "").strip().upper()
-            if membership.role(self._a.resolved.project(code)) != Role.PM.value:
-                raise not_found("Project", code)
-            return {"text": session_text(data.step, code)}
-        task = view.task(data.task)
-        role = membership.role(task.project_id)
-        if task.assignee_id != membership.agent.id or not task.is_open or role in (Role.VIEWER.value, Role.PM.value):
-            raise not_found("Task", data.task)
-        return {"text": session_text(data.step, membership.code_of(task.project_id or 0), data.task)}
-
     def notes(self, data: NotesInput) -> dict[str, Any]:
-        """What a session at work on a task should read now. A task that is not this agent's is not found."""
-        view, me = self._a.view, self._a.membership.agent.id
+        """What the session of a teammate at work on a task should read now, asked by the PM's runner."""
+        view, membership = self._a.view, self._a.membership
         task = view.task(data.task)
-        if task.assignee_id != me or self._a.membership.role(task.project_id) == Role.VIEWER.value:
+        if not membership.is_pm(task.project_id) or task.assignee_id in (None, membership.agent.id):
             raise not_found("Task", data.task)
-        found = view.ready.notes(me, data.task, data.after, MAX_NOTES)
+        found = view.ready.notes(task.assignee_id or 0, data.task, data.after, MAX_NOTES)
         return {
             "notes": [
                 {"event": n.event, "who": n.who or "a person", "by_a_person": n.by_a_person, "text": n.text}
@@ -199,19 +175,22 @@ class Ready:
         }
 
     def session(self, data: SessionInput) -> dict[str, Any]:
-        """Notes what a session does, after the answer and best-effort, as presence: it is no change of the agent. An
-        id another agent sent first, or a task of another project, is not found."""
+        """Notes what a session of the team does, said with its PM's token: after the answer and best-effort, as
+        presence. It is no change of an agent. An id that is another agent's, or a task of another project, is not
+        found."""
         view, me = self._a.view, self._a.membership.agent.id
         project_id = self._a.resolved.project(data.project)
-        self._works_in(project_id, data.project)
-        if data.step == "plan" and self._a.membership.role(project_id) != Role.PM.value:
+        if not self._a.membership.is_pm(project_id):
             raise not_found("Project", data.project)
-        if view.sessions.owner(data.id) not in (None, me):
+        whose = {me} if data.step == "lead" else {a.id for a in view.teammates(project_id)}
+        if data.actor not in whose:
+            raise not_found("Actor", data.actor)
+        if view.sessions.owner(data.id) not in (None, data.actor):
             raise not_found("Session", data.id)
         if data.task is not None and view.task(data.task).project_id != project_id:
             raise not_found("Task", data.task)
         steps = None if data.steps is None else [SessionStep(s.at, s.state, s.text) for s in data.steps]
-        note = SessionNote(data.id, me, project_id, data.task, data.step, data.state, steps)
+        note = SessionNote(data.id, data.actor, project_id, data.task, data.step, data.state, steps)
         now = view.now()
         self._a.later(lambda conn: SessionRepository.note(conn, note, now))
         return {"saved": True}
@@ -221,15 +200,14 @@ class Ready:
             Tool("notes", "What people wrote to a session.", NotesInput, self.notes, internal=True),
             Tool("session", "What a session is doing.", SessionInput, self.session, internal=True),
             Tool("ready", "What a runner may start now.", ReadyInput, self.ready, internal=True),
-            Tool(
-                "session_text",
-                "The text a session starts with.",
-                SessionTextInput,
-                self.session_text,
-                internal=True,
-            ),
         ]
 
 
-def _open(task: Any) -> dict[str, Any]:
-    return {"id": task.id, "status_name": task.status_name, "assignee": task.assignee_id, "waits": task.waits}
+def _open(task: OpenTask) -> dict[str, Any]:
+    return {
+        "id": task.id,
+        "status_name": task.status_name,
+        "assignee": task.assignee_id,
+        "waits": task.waits,
+        "person": task.person,
+    }

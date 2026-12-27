@@ -1,37 +1,26 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { describeError } from "../../shared/api/errors";
-import { LIMITS } from "../../shared/api/limits";
 import { blockingError } from "../../shared/api/refresh";
 import { QueryError } from "../../shared/ui/Feedback";
 import { FormAlert } from "../../shared/ui/FormFields";
 import { useUnsavedGuard } from "../../shared/ui/useUnsavedGuard";
 import { useAgents, useAgentSettings, useOrbitFile } from "./api";
-import { StartAgentRow } from "./StartAgentRow";
 import { StartMachine } from "./StartMachine";
-import {
-  defaultChoice,
-  defaultDoes,
-  type MachineFields,
-  type StartChoice,
-  storedMachine,
-  storeMachine,
-  teamError,
-  teamOf,
-} from "./startDefaults";
-import type { Agent, ProjectChoice } from "./types";
+import { leadOf, type MachineFields, storedMachine, storeMachine } from "./startDefaults";
+import type { LeadModel, ProjectChoice } from "./types";
 import { WrittenFile } from "./WrittenFile";
 
 const HOLDS_TOKENS =
-  "This file holds the agents' new tokens: keep it as you would a password. Any earlier file of these agents stopped " +
+  "This file holds the lead's new token: keep it as you would a password. Any earlier file of this lead stopped " +
   "working at once.";
 
-const LEAVING = "orbit.toml is shown this once: without it, its agents need another one, with new tokens.";
+const LEAVING = "orbit.toml is shown this once: without it, the lead needs another one, with a new token.";
 
 /** Without an answer for this long, the dialog may be closed. */
 const LONG_MS = 30_000;
 
 /**
- * Start orbit: the file `orylunex orbit` reads on the owner's machine, for a project's agents, written by the server.
+ * Start orbit: the file `orylunex orbit` reads on the owner's machine, for a project's lead, written by the server.
  * Orylunex runs nothing. Closing it forgets the file.
  */
 export function StartOrbitDialog({
@@ -42,13 +31,13 @@ export function StartOrbitDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  /** Every project: the name of this one, and the codes of an agent's other projects. */
+  /** Every project: the name of this one, and the codes of the lead's other projects. */
   projects: ProjectChoice[];
   project: number;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  // Its new tokens may be made already: closed now, the file that holds them would never be seen.
+  // Its new token may be made already: closed now, the file that holds them would never be seen.
   const [held, setHeld] = useState(false);
   useEffect(() => {
     const dialog = ref.current;
@@ -95,11 +84,11 @@ function StartOrbit({
   const settings = useAgentSettings();
   const file = useOrbitFile();
   const [machine, setMachine] = useState<MachineFields>(() => storedMachine(project));
-  const [choices, setChoices] = useState<Record<string, StartChoice>>({});
+  const [model, setModel] = useState<LeadModel>("opus");
   // Until the address is edited here, an empty one is the server's; an edited one may be empty.
   const [addressEdited, setAddressEdited] = useState(false);
   const [missing, setMissing] = useState(false);
-  // When the agents were read that the last file was written from: their versions are old until they are read again.
+  // When the agents were read that the last file was written from: the lead's version is old until they are again.
   const [usedUp, setUsedUp] = useState(0);
   const [late, setLate] = useState(false);
   const writing = file.isPending;
@@ -117,20 +106,14 @@ function StartOrbit({
     };
   }, [writing]);
   const guard = useUnsavedGuard(writing || !!file.data, LEAVING);
-  const team = teamOf(agents.data ?? [], project);
+  const lead = leadOf(agents.data ?? [], project);
   const name = projects.find((p) => p.id === project)?.name ?? "";
   const served = settings.data?.mcp_url ?? "";
   const mcpUrl = addressEdited ? machine.mcp_url : machine.mcp_url || served;
-  const choiceOf = (a: Agent) => choices[a.id] ?? defaultChoice(a);
-  const checked = team.filter((a) => choiceOf(a).checked);
   const rereading = agents.isFetching && agents.dataUpdatedAt <= usedUp;
-  const tooMany = checked.length > LIMITS.teamAgents;
-  const doesOf = (a: Agent) => choiceOf(a).does ?? defaultDoes(a, project);
-  const wrong = checked.length > 0 ? teamError(checked.map(doesOf)) : "";
-  const codesOf = (a: Agent) =>
-    a.projects
-      .filter((m) => m.project_id !== project && m.role !== "viewer")
-      .map((m) => projects.find((p) => p.id === m.project_id)?.code ?? `${m.project_id}`);
+  const others = (lead?.projects ?? [])
+    .filter((m) => m.project_id !== project)
+    .map((m) => projects.find((p) => p.id === m.project_id)?.code ?? `${m.project_id}`);
 
   // Whatever changes, the text shown goes: it would no longer be what the dialog says.
   const changed =
@@ -143,7 +126,7 @@ function StartOrbit({
 
   function write() {
     if (!machine.repository.trim() || !mcpUrl.trim()) return setMissing(true);
-    if (checked.length === 0 || tooMany || wrong) return;
+    if (!lead) return;
     // The server's own address is not kept: it may be another one the next time.
     storeMachine(project, { ...machine, mcp_url: mcpUrl === served ? "" : mcpUrl });
     const readAt = agents.dataUpdatedAt;
@@ -153,8 +136,7 @@ function StartOrbit({
         data: {
           ...machine,
           mcp_url: mcpUrl,
-          merge_status: machine.merge_status.trim(),
-          agents: checked.map((a) => ({ id: a.id, version: a.version, model: choiceOf(a).model, does: doesOf(a) })),
+          lead: { id: lead.id, version: lead.version, model },
         },
       },
       { onSettled: () => setUsedUp(readAt) },
@@ -167,8 +149,9 @@ function StartOrbit({
         Start orbit for {name}
       </h2>
       <p className="mb-4 text-fg-2">
-        orbit.toml is what orylunex orbit reads on your machine: one command that opens a Claude Code session and a
-        branch for each task, passes it on to review, test and merge, and keeps within your account's limits.
+        orbit.toml is what orylunex orbit reads on your machine: one command that starts the lead, who forms its team.
+        Each task gets a Claude Code session and a branch, is merged once it is done, and all keep within your account's
+        limits.
       </p>
       <fieldset disabled={writing} className="min-w-0">
         <StartMachine
@@ -183,28 +166,32 @@ function StartOrbit({
         )}
         {blockingError(agents.error, agents.data) ? (
           <QueryError error={agents.error} what="The agents" compact />
-        ) : !agents.data ? null : team.length === 0 ? (
-          <p className="mb-4 text-fg-2">No agent of this project can be started: give one a role other than viewer.</p>
+        ) : !agents.data ? null : !lead ? (
+          <p className="mb-4 text-fg-2">This project has no agent as its project manager: add one first.</p>
         ) : (
-          <ul className="mb-4 flex flex-col gap-2" aria-label="Agents">
-            {team.map((a) => (
-              <StartAgentRow
-                key={a.id}
-                agent={a}
-                choice={choiceOf(a)}
-                others={codesOf(a)}
-                does={doesOf(a)}
-                onChange={changed((c: StartChoice) => setChoices((all) => ({ ...all, [a.id]: c })))}
-              />
-            ))}
-          </ul>
+          <div className="mb-4">
+            <label className="flex flex-col gap-1.5 sm:max-w-1/2">
+              <span className="label">{`Model of ${lead.name}, the lead`}</span>
+              <select
+                className="input"
+                value={model}
+                onChange={(e) => changed(setModel)(e.target.value === "opus" ? "opus" : "sonnet")}
+              >
+                <option value="opus">opus</option>
+                <option value="sonnet">sonnet</option>
+              </select>
+            </label>
+            {others.length > 0 && (
+              <p className="hint mt-1">
+                {lead.name} also works in {others.join(", ")}: its new token stops the orbit files there.
+              </p>
+            )}
+          </div>
         )}
       </fieldset>
       <p className="mb-4 text-fg-2">
-        Writing the file gives these agents new tokens: any earlier file of theirs stops at once.
+        Writing the file gives the lead a new token: any earlier file of it stops at once.
       </p>
-      {tooMany && <FormAlert message={`One orbit.toml holds at most ${LIMITS.teamAgents} agents: uncheck some.`} />}
-      {wrong && <FormAlert message={wrong} />}
       {missing && (!machine.repository.trim() || !mcpUrl.trim()) && (
         <FormAlert message="Fill in the repository folder and the MCP address to write orbit.toml." />
       )}
@@ -217,8 +204,8 @@ function StartOrbit({
         }
       >
         {file.data && HOLDS_TOKENS}
-        {!!file.data?.other_projects.length && ` So did those of ${file.data.other_projects.join(", ")}.`}
-        {late && "No answer yet. Closed now, the agents may have new tokens already: then write the file again."}
+        {!!file.data?.other_projects.length && ` So did that of ${file.data.other_projects.join(", ")}.`}
+        {late && "No answer yet. Closed now, the lead may have a new token already: then write the file again."}
       </p>
       {file.data && <WrittenFile written={file.data} />}
       {guard}
@@ -226,12 +213,7 @@ function StartOrbit({
         <button type="button" className="btn" disabled={held} onClick={onClose}>
           Close
         </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={writing || rereading || checked.length === 0 || tooMany || !!wrong}
-          onClick={write}
-        >
+        <button type="button" className="btn btn-primary" disabled={writing || rereading || !lead} onClick={write}>
           Write orbit.toml
         </button>
       </div>

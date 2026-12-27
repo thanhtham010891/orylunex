@@ -79,6 +79,15 @@ class ProposalRepository(Repository):
         rows = self._db.query(f"SELECT {COLUMNS} WHERE p.decided_at IS NULL{where} ORDER BY p.id", params)
         return [_proposal(r) for r in rows]
 
+    def waiting_for_people(self) -> dict[int, int]:
+        """{project id: how many wait for a person}."""
+        rows = self._db.query(
+            "SELECT project_id, COUNT(*) AS waiting FROM proposals WHERE decided_at IS NULL AND state = ?"
+            " GROUP BY project_id",
+            (State.WAITS_PERSON.value,),
+        )
+        return {r["project_id"]: r["waiting"] for r in rows}
+
     def count_waiting(self, project_id: int) -> int:
         return scalar_int(
             self._db.query(

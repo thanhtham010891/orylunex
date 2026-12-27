@@ -126,7 +126,6 @@ def test_a_session_of_the_pm_reaches_its_project_only(services, work, runner, do
     ("method", "path", "body"),
     [
         ("GET", "/agent/ready?project=WK", None),
-        ("GET", "/agent/session-text?project=WK&step=plan", None),
         ("GET", "/agent/events?project=WK&after=", None),
         ("GET", "/agent/notes?task=1&after=0", None),
         ("PUT", "/agent/sessions/11111111-2222-3333-4444-555555555555", {}),
@@ -134,6 +133,7 @@ def test_a_session_of_the_pm_reaches_its_project_only(services, work, runner, do
         ("POST", "/agent/sessions/1/renew", None),
         ("POST", "/agent/sessions/1/end", None),
         ("PUT", "/agent/tasks/1/code", {"commit": None}),
+        ("POST", "/agent/tasks/1/unmerged", {"commit": SHA}),
         ("POST", "/agent/merges/1/begin", None),
         ("POST", "/agent/merges/1/end", {"commit": SHA}),
     ],
@@ -501,6 +501,19 @@ def test_a_merge_that_fails_voids_the_closing_with_its_files(services, runner, c
     assert end["state"] == "void" and reason in end["reason"]
     assert runner.ready()["team"]["decided"] > decided
     services.tasks.update(task.id, title="Free again")
+
+
+def test_a_task_a_person_closed_without_its_code_says_where_that_is(services, runner, connect, do, team, given):
+    task = given("Build", team["ann"])
+    path, body = f"/agent/tasks/{task.id}/unmerged", {"commit": SHA}
+    assert runner.say("POST", path, body) == NOT_FOUND  # still open: it is not left yet
+    services.tasks.complete(task.id)
+    dev = connect("developer", name="dev-bot", gateway=do.gateway)
+    assert runner.say("POST", path, body, headers(dev.agent.public_id, dev.token)) == NOT_FOUND
+    assert runner.say("POST", path, {"commit": None}) == (400, {"error": "bad request"})
+    assert runner.say("POST", path, body) == (200, {"saved": True})
+    [said] = do("get_task", id=task.id)["comments"]
+    assert f"`orylunex/task-{task.id}`, at `{SHA[:10]}`" in said["body"] and said["by"]["id"] == do.agent.id
 
 
 def test_a_pause_stops_a_merge_and_its_result_waits(services, work, runner, closing):

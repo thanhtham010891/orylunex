@@ -24,14 +24,17 @@ function Prop({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** The side panel of a task: its status, resume date, priority, assignee and dates, which are changed here, and its schedule,
- * project, tags and times. `onDueMoved` is told when the due date is changed here. */
+ * project, tags and times. `onDueMoved` is told when the due date is changed here. `waiting`: under the
+ * status, what the page says waits for a decision. */
 export function TaskProperties({
   task,
   onDueMoved,
+  waiting,
   className = "",
 }: {
   task: Task;
   onDueMoved?: (move: DueMove) => void;
+  waiting?: ReactNode;
   className?: string;
 }) {
   const done = isDone(task);
@@ -50,6 +53,7 @@ export function TaskProperties({
       <dl className="divide-y divide-line">
         <Prop label="Status">
           <StatusSelect task={task} />
+          {waiting}
         </Prop>
         {task.status === "pending" && (
           <Prop label="Resume on">

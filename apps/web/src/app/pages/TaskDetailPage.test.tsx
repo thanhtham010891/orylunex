@@ -23,6 +23,7 @@ describe("TaskDetailPage", () => {
     renderApp(<TaskDetailPage />, { route: "/tasks/3", path: "/tasks/:taskId" });
     // Nothing was answered yet.
     expect(calls.map((c) => c.path).sort()).toEqual([
+      "/api/proposals",
       "/api/questions",
       "/api/tasks/3",
       "/api/tasks/3/attachments",

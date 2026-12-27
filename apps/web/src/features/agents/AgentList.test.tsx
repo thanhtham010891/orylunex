@@ -11,6 +11,7 @@ const DEV: Agent = {
   name: "dev-bot",
   projects: [],
   disabled: false,
+  made_by_project: null,
   created_at: "2026-12-01T00:00:00+00:00",
   version: 3,
 };
@@ -35,6 +36,9 @@ describe("AgentList: every change carries the version of the agent it was asked 
     const card = await screen.findByRole("listitem", { name: "dev-bot" });
     fireEvent.click(within(card).getByRole("button", { name: "Disable" }));
     await waitFor(() => expect(calls.some((c) => c.path.endsWith("/disable"))).toBe(true));
+    fireEvent.click(within(card).getByRole("button", { name: "New token" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(within(card).getByRole("button", { name: "New token" }));
     fireEvent.click(screen.getByRole("button", { name: "Make a new token" }));
     await screen.findByRole("dialog", { name: "Token of dev-bot" });
@@ -145,5 +149,16 @@ describe("AgentList: every change carries the version of the agent it was asked 
     const card = await screen.findByRole("listitem", { name: "dev-bot" });
     fireEvent.click(within(card).getByRole("button", { name: "Edit projects" }));
     expect(within(card).queryByText(/PM:/)).toBeNull();
+  });
+});
+
+describe("AgentList: the teammates a project manager made", () => {
+  it("are not listed, as they have no token: it says where they are", async () => {
+    open({
+      "GET /api/agents": () => [DEV, { ...DEV, id: "act_mate", actor_id: 5, name: "web-1", made_by_project: 1 }],
+    });
+    expect(await screen.findByRole("listitem", { name: "dev-bot" })).toBeTruthy();
+    expect(screen.queryByRole("listitem", { name: "web-1" })).toBeNull();
+    expect(screen.getByText(/^1 teammate made by a project manager/)).toBeTruthy();
   });
 });

@@ -17,7 +17,8 @@ from orylunex.accounts import api as accounts_api
 from orylunex.accounts.gate import SessionGate, admin_only, read_session_again, still_signed_in
 from orylunex.accounts.models import DEFAULT_COST, PasswordCost
 from orylunex.actors import api as actors_api
-from orylunex.actors.models import Actor, ActorKind
+from orylunex.actors import roster_api
+from orylunex.actors.models import Actor, ActorKind, Team
 from orylunex.agents import proposal_executor
 from orylunex.attachments import api as attachments_api
 from orylunex.comments import api as comments_api
@@ -104,6 +105,7 @@ def create_app(
             Task: serializer.one,
             Schedule: schedule_serializer.one,
             Project: lambda project: projects_api.serialize_one(services.projects, project),
+            Team: roster_api.team_out,
             OrgSettings: lambda settings: settings_api.serialize_settings(settings, services.settings),
             Actor: lambda a: actors_api.agent_out(a) if a.kind == ActorKind.AGENT else accounts_api.person_out(a),
         }
@@ -193,13 +195,14 @@ def create_app(
         attachments_api.router(services.attachments, guarded, read_session_again),
         mentions_api.router(services.mentions, guarded),
         comments_api.router(services.comments, guarded),
-        questions_api.router(services.questions, guarded),
+        questions_api.router(services.questions, guarded, services.proposals.waiting_for_people),
         proposals_api.router(
             services.proposals, lambda ids: {t.stored_id: t.title for t in services.task_queries.many(ids)}, guarded
         ),
         reports_api.router(services.reports, guarded),
         projects_api.router(services.projects, guarded, admin),
         actors_api.router(services.actors, guarded, server.db_path, server.mcp_url, admin),
+        roster_api.router(services.roster, guarded, admin),
         accounts_api.router(services.accounts, guarded, checks, server.secure_cookies),
         settings_api.router(services.settings, guarded, admin),
         team_api.router(services.team, guarded, live, lambda request: still_signed_in(services.accounts, request)),

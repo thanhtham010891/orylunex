@@ -3,14 +3,11 @@ import type { AgentSession } from "./api";
 import { useAgentSessions } from "./api";
 
 const DOES: Record<AgentSession["step"], string> = {
-  develop: "Developing",
-  review: "Reviewing",
-  test: "Testing",
-  merge: "Merging",
-  plan: "Planning",
+  lead: "Leading",
+  work: "Working",
 };
 
-/** What one session does, in a few words: "Developing for 12 min". `about`: the task, where the page does not say it. */
+/** What one session does, in a few words: "Working for 12 min". `about`: the task, where the page does not say it. */
 export function SessionText({ session, about = "" }: { session: AgentSession; about?: string }) {
   const does = `${DOES[session.step]}${about}`;
   if (session.state === "stuck")

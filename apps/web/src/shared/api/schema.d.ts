@@ -428,8 +428,8 @@ export interface paths {
     put?: never;
     /**
      * Orbit File
-     * @description Write the orbit file of the project's checked agents, each with a new token; Orylunex runs nothing. 409
-     *     `version_conflict` when one agent changed since, and no token is issued.
+     * @description Write the orbit file of a project, with a new token for its lead; Orylunex runs nothing. 409
+     *     `version_conflict` when the lead changed since, and no token is issued.
      */
     post: operations["orbit_file_api_projects__project_id__orbit_file_post"];
     delete?: never;
@@ -534,6 +534,66 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/team": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Project Team
+     * @description The agents of a project: its PM and the PM's teammates, with what an admin allows.
+     */
+    get: operations["project_team_api_projects__project_id__team_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/team/limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set Limits
+     * @description Set how many teammates the PM may have at once, and on which models.
+     */
+    put: operations["set_limits_api_projects__project_id__team_limits_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/team/{actor_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Dismiss
+     * @description Take a teammate out of the project: its unfinished tasks go to the PM.
+     */
+    delete: operations["dismiss_api_projects__project_id__team__actor_id__delete"];
     options?: never;
     head?: never;
     patch?: never;
@@ -653,8 +713,8 @@ export interface paths {
     };
     /**
      * Waiting Counts
-     * @description How many questions wait for the people, as `GET /api/questions` lists them, in each project and in Home;
-     *     those without any are left out.
+     * @description How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, and the
+     *     decisions of `GET /api/proposals?person=true`. Those without any are left out.
      */
     get: operations["waiting_counts_api_questions_counts_get"];
     put?: never;
@@ -1623,26 +1683,6 @@ export interface components {
       /** Version */
       version: number;
     };
-    /**
-     * AgentChoice
-     * @description One checked agent of an orbit file, and what it does there; `version` is the one the dialog read.
-     */
-    AgentChoice: {
-      /**
-       * Does
-       * @enum {string}
-       */
-      does: "develop" | "review" | "test" | "plan";
-      /** Id */
-      id: string;
-      /**
-       * Model
-       * @enum {string}
-       */
-      model: "opus" | "sonnet";
-      /** Version */
-      version: number;
-    };
     /** AgentCreate */
     AgentCreate: {
       /** Name */
@@ -1665,6 +1705,7 @@ export interface components {
     /**
      * AgentOut
      * @description An agent: its id (what it connects with), its memberships, and whether it is disabled. Never its token.
+     *     `made_by_project`: the project whose PM made it, which has no token; null for one an admin added.
      */
     AgentOut: {
       /** Actor Id */
@@ -1675,6 +1716,8 @@ export interface components {
       disabled: boolean;
       /** Id */
       id: string;
+      /** Made By Project */
+      made_by_project: number | null;
       /** Name */
       name: string;
       /** Projects */
@@ -1711,7 +1754,7 @@ export interface components {
        * Step
        * @enum {string}
        */
-      step: "develop" | "review" | "test" | "merge" | "plan";
+      step: "lead" | "work";
       /** Task Id */
       task_id: number | null;
     };
@@ -2030,6 +2073,33 @@ export interface components {
       /** Id */
       id: number;
     };
+    /**
+     * LeadChoice
+     * @description The project manager an orbit file is for, and its model; `version` is the one the dialog read.
+     */
+    LeadChoice: {
+      /** Id */
+      id: string;
+      /**
+       * Model
+       * @enum {string}
+       */
+      model: "opus" | "sonnet";
+      /** Version */
+      version: number;
+    };
+    /**
+     * LeadOut
+     * @description The project's PM.
+     */
+    LeadOut: {
+      /** Disabled */
+      disabled: boolean;
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+    };
     /** LinkCheck */
     LinkCheck: {
       /** Secret */
@@ -2162,8 +2232,8 @@ export interface components {
     };
     /**
      * OrbitFile
-     * @description The orbit file `orylunex orbit` reads on the owner's machine. It holds new tokens. `other_projects`: the codes of
-     *     the other projects its agents work in, whose files stop.
+     * @description The orbit file `orylunex orbit` reads on the owner's machine. It holds the new token of the lead.
+     *     `other_projects`: the codes of the other projects the lead works in, whose files stop.
      */
     OrbitFile: {
       /** Filename */
@@ -2175,8 +2245,6 @@ export interface components {
     };
     /** OrbitFileRequest */
     OrbitFileRequest: {
-      /** Agents */
-      agents: components["schemas"]["AgentChoice"][];
       /** Base Branch */
       base_branch: string;
       /**
@@ -2184,13 +2252,9 @@ export interface components {
        * @default
        */
       check_command: string;
+      lead: components["schemas"]["LeadChoice"];
       /** Mcp Url */
       mcp_url: string;
-      /**
-       * Merge Status
-       * @default Ready to merge
-       */
-      merge_status: string;
       /** Repository */
       repository: string;
       /**
@@ -3376,6 +3440,19 @@ export interface components {
       tasks: components["schemas"]["TaskVersion"][];
     };
     /**
+     * TeamLimitsIn
+     * @description 409 `version_conflict`, with the team as it is now, if `version` is not the project's current one. Teammates
+     *     over a new limit stay: it holds when the PM next changes its team.
+     */
+    TeamLimitsIn: {
+      /** Max Teammates */
+      max_teammates: number;
+      /** Models */
+      models: ("opus" | "sonnet" | "haiku" | "fable")[];
+      /** Version */
+      version: number;
+    };
+    /**
      * TeamMemberOut
      * @description An actor and its work. `working_on`: up to 3 of its tasks in progress, the latest changed first; `done_today`:
      *     its tasks done since the start of the org's day; `last_activity`: its newest event of a task, null if none.
@@ -3393,6 +3470,44 @@ export interface components {
       waiting_questions: number;
       /** Working On */
       working_on: components["schemas"]["TaskRefOut"][];
+    };
+    /**
+     * TeamOut
+     * @description `max_teammates` at once, on these `models`: what the PM may choose from. `made` of `max_made`: how many were
+     *     ever made in the project. `version`: the project's.
+     */
+    TeamOut: {
+      lead: components["schemas"]["LeadOut"] | null;
+      /** Made */
+      made: number;
+      /** Max Made */
+      max_made: number;
+      /** Max Teammates */
+      max_teammates: number;
+      /** Models */
+      models: ("opus" | "sonnet" | "haiku" | "fable")[];
+      /** Teammates */
+      teammates: components["schemas"]["TeammateOut"][];
+      /** Version */
+      version: number;
+    };
+    /**
+     * TeammateOut
+     * @description `about`: what it is for, in its PM's words. `unfinished`: how many unfinished tasks it has.
+     */
+    TeammateOut: {
+      /** About */
+      about: string;
+      /** Id */
+      id: number;
+      /** Model */
+      model: string | null;
+      /** Name */
+      name: string;
+      /** Specialty */
+      specialty: string | null;
+      /** Unfinished */
+      unfinished: number;
     };
     /**
      * TextOut
@@ -3551,7 +3666,7 @@ export interface components {
     };
     /**
      * WaitingCountOut
-     * @description How many questions wait for the people about the tasks of one project, or of Home (`project` null).
+     * @description How much waits for the people in one project, or in Home (`project` null).
      */
     WaitingCountOut: {
       /** Project */
@@ -4553,11 +4668,109 @@ export interface operations {
       };
     };
   };
+  project_team_api_projects__project_id__team_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TeamOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_limits_api_projects__project_id__team_limits_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TeamLimitsIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TeamOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  dismiss_api_projects__project_id__team__actor_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+        actor_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   waiting_proposals_api_proposals_get: {
     parameters: {
       query?: {
         project?: number | null;
         task?: number | null;
+        /** @description Only those that wait for a person */
+        person?: boolean;
       };
       header?: never;
       path?: never;

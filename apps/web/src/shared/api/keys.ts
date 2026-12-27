@@ -64,6 +64,13 @@ export const keys = {
   /** One question that left the lists while its answer was being written. */
   question: (id: number) => ["questions", "one", id] as const,
   taskQuestions: (task: number) => ["questions", "task", task] as const,
+  /** The decisions of the agents' PMs that wait; and one of them, with what it would change. */
+  proposals: ["proposals"] as const,
+  proposalLists: ["proposals", "list"] as const,
+  waitingProposals: (project: number, person: boolean) =>
+    ["proposals", "list", project, person ? "person" : "all"] as const,
+  taskProposals: (task: number) => ["proposals", "list", "task", task] as const,
+  proposal: (id: number) => ["proposals", "one", id] as const,
   /** The reports a project's PM agent posted, page by page. */
   reports: (project: number) => ["reports", project] as const,
   /** The people and the agents: who a task can be assigned to. */
@@ -72,6 +79,8 @@ export const keys = {
   agents: ["agents"] as const,
   /** What the server knows of the agents' MCP server (its address), for Start orbit. */
   agentSettings: ["agents", "settings"] as const,
+  /** A project's PM, the teammates it made and what an admin allows it, in the project's settings. */
+  projectTeam: (project: number) => ["project-team", project] as const,
   /** Every actor and its work, on the Activity page. */
   team: (project?: number | "none") => ["team", project ?? "all"] as const,
   /** Each agent's state (working, waiting, not seen), asked at every ring of the server and every 30 seconds by the Activity page. */
@@ -107,6 +116,7 @@ const IN_BACKGROUND = new Set<string>([
   "schedule-preview",
   "actors",
   "questions",
+  "proposals",
   "reports",
   "team",
   "presence",

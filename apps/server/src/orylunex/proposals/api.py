@@ -127,13 +127,19 @@ def router(proposals: ProposalService, titles: Titles, guarded: Guard) -> APIRou
             for p in found
         ]
 
-    @api.get("/proposals", response_model=list[ProposalOut], dependencies=allow_query("project", "task"))
+    @api.get("/proposals", response_model=list[ProposalOut], dependencies=allow_query("project", "task", "person"))
     def waiting_proposals(
         project: Annotated[int | None, Query(ge=1, le=MAX_ID)] = None,
         task: Annotated[int | None, Query(ge=1, le=MAX_ID)] = None,
+        person: Annotated[bool, Query(description="Only those that wait for a person")] = False,
     ) -> list[dict[str, Any]]:
         """The proposals that wait, whoever for, the oldest first: of one project, or that name one task, if given."""
-        return guarded(lambda: out(proposals.waiting(project, task)))
+
+        def run() -> list[dict[str, Any]]:
+            found = proposals.waiting(project, task)
+            return out([p for p in found if not person or p.state == State.WAITS_PERSON])
+
+        return guarded(run)
 
     @api.get("/proposals/{proposal_id}", response_model=ProposalDetailOut, dependencies=allow_query())
     def one_proposal(proposal_id: PathId) -> dict[str, Any]:

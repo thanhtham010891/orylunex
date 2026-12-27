@@ -272,6 +272,7 @@ FLAT = [
     pytest.param("/api/agents", id="agents"),  # 200 actors at most
     pytest.param("/api/agents/settings", id="agents-settings"),
     pytest.param("/api/projects/{small_project}", id="small-project"),
+    pytest.param("/api/projects/{small_project}/team", id="agents-of-small-project"),
     pytest.param("/api/projects/{small_project}/reports", id="reports-of-small-project"),
     pytest.param("/api/projects/{small_project}/history", id="history-of-small-project"),
     pytest.param("/api/activity?limit=50", id="newest-activity"),

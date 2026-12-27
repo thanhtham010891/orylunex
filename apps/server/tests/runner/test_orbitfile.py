@@ -1,32 +1,20 @@
 import argparse
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from orylunex.core.errors import InvalidError
 from orylunex.runner import cli
-from orylunex.runner.choose import step_of
-from orylunex.runner.orbitfile import load
-from orylunex.runner.session import environment
+from orylunex.runner.orbitfile import load, parse
+from orylunex.runner.session import allowed_tools, environment
 
 
 def test_a_file_becomes_a_team(make_team):
-    team = make_team('setup = "pnpm install --ignore-scripts"\ncheck = "pnpm test"', "sessions = 2")
-    assert (team.pm.name, team.merger.name, team.limits.sessions) == ("pm", "lead", 2)
+    more = 'setup = "pnpm install --ignore-scripts"\ncheck = "pnpm test"\nallowed_tools = ["Bash(node *)"]'
+    team = make_team(more, "sessions = 2")
+    assert (team.lead.id, team.lead.model, team.limits.sessions) == ("act_pm000000", "sonnet", 2)
     assert team.setup == ("pnpm", "install", "--ignore-scripts")
-
-
-def test_without_a_reviewer_a_developer_merges(make_team):
-    assert make_team(without=["review"]).merger.name == "backend-dev"
-
-
-def test_every_reviewer_merges(make_team):
-    team = make_team()
-    second = replace(team.merger, id="act_lead0001")
-    team = replace(team, agents=(*team.agents, second))
-    assert [team.merges(a) for a in team.agents] == [False, False, True, False, True]
-    assert step_of(team, second, team.merge_status) == "merge"
+    assert "Bash(node *)" in allowed_tools(team, "work") and "Bash(node *)" not in allowed_tools(team, "lead")
 
 
 @pytest.mark.parametrize(
@@ -46,6 +34,7 @@ def test_every_reviewer_merges(make_team):
         'allow_read = ["/work"]',
         "unknown = 1",
         "sandbox = 1",
+        "[deputy]\nmodel = 'opus'",
     ],
 )
 def test_what_is_refused(make_team, more):
@@ -53,10 +42,26 @@ def test_what_is_refused(make_team, more):
         make_team(more)
 
 
-def test_a_team_needs_a_pm_and_a_developer(make_team):
-    for without in ("plan", "develop"):
-        with pytest.raises(InvalidError):
-            make_team(without=[without])
+@pytest.mark.parametrize(
+    "lead",
+    [
+        "",
+        'id = "pm"\ntoken = "oryl_pm"',
+        'id = "act_pm000000"',
+        'id = "act_pm000000"\ntoken = "pm"',
+        'id = "act_pm000000"\ntoken = "oryl_pm"\nmodel = "gpt"',
+        'id = "act_pm000000"\ntoken = "oryl_pm"\nname = "pm"',
+    ],
+)
+def test_a_lead_that_is_refused(lead):
+    with pytest.raises(InvalidError):
+        parse(SMALLEST.split("[lead]")[0] + f"[lead]\n{lead}\n", Path("orbit.toml"))
+
+
+@pytest.mark.parametrize("old", ['merge_status = "Ready to merge"', "agents = []"])
+def test_a_file_of_the_old_form_says_what_to_do(old):
+    with pytest.raises(InvalidError, match="Write it again from Start orbit"):
+        parse(f"{old}\n{SMALLEST}", Path("orbit.toml"))
 
 
 SMALLEST = """
@@ -65,10 +70,9 @@ server = "http://127.0.0.1:8765"
 repository = "/work/shop"
 base_branch = "main"
 private_paths = ["none"]
-agents = [
-    {id = "act_pm000000", name = "pm", does = "plan", token = "oryl_pm"},
-    {id = "act_dev00000", name = "dev", does = "develop", token = "oryl_dev"},
-]
+[lead]
+id = "act_pm000000"
+token = "oryl_pm"
 """
 
 

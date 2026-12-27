@@ -12,7 +12,7 @@ from orylunex.runner.steps import KEPT, MAX_TEXT, Steps
 @pytest.fixture
 def steps(make_team, tmp_path, monkeypatch):
     monkeypatch.setenv("SHOP_KEY", "hunter2hunter2")
-    return Steps(make_team('env = ["SHOP_KEY"]'), tmp_path / "shop-team" / "task-1")
+    return Steps(make_team('env = ["SHOP_KEY"]'), tmp_path / "shop-team" / "task-1", "oryl_session")
 
 
 def used(tool, use="t1", **given):
@@ -68,8 +68,8 @@ def test_what_looks_like_a_secret_is_masked(steps, command):
     assert "SECRET99" not in text and "***" in text
 
 
-def test_the_secrets_the_team_file_names_are_masked_wherever_they_are(steps):
-    assert steps.shown_text("Bash", {"command": "echo hunter2hunter2 oryl_dev"}) == "$ echo *** ***"
+def test_the_secrets_the_runner_knows_are_masked_wherever_they_are(steps):
+    assert steps.shown_text("Bash", {"command": "echo hunter2hunter2 oryl_pm oryl_session"}) == "$ echo *** *** ***"
 
 
 def test_a_long_command_is_cut(steps):

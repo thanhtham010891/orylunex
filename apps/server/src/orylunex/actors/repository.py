@@ -6,6 +6,7 @@ from datetime import datetime
 from orylunex.actors.models import Access, Actor, ActorKind, Role
 from orylunex.core.acting import FIRST_ADMIN
 from orylunex.core.repository import Repository, dt, dt_required, id_chunks, inserted_id
+from orylunex.core.status import UNFINISHED_SQL
 
 COLUMNS = "id, name, kind, created_at, public_id, disabled_at, version, token_generation, access, made_by_project"
 
@@ -115,6 +116,15 @@ class ActorRepository(Repository):
             ):
                 found[r["id"]] = (r["pm"], bool(r["paused"]))
         return found
+
+    def unfinished_tasks(self, project_id: int) -> dict[int, int]:
+        """{actor id: how many unfinished tasks of the project are assigned to it}."""
+        rows = self._db.query(
+            "SELECT assignee_id, COUNT(*) AS tasks FROM tasks WHERE project_id = ? AND assignee_id IS NOT NULL"
+            f" AND deleted_at IS NULL AND status IN {UNFINISHED_SQL} GROUP BY assignee_id",
+            (project_id,),
+        )
+        return {r["assignee_id"]: r["tasks"] for r in rows}
 
     def escalate_questions_to(self, actor_id: int, project_ids: Iterable[int] | None, at: datetime) -> None:
         """The waiting questions sent to the agent (about the tasks of `project_ids`; None: of every project) wait

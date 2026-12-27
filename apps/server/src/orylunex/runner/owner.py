@@ -109,6 +109,11 @@ class Owner:
         self._to_undo |= self._refused
         self._refused.clear()
 
+    def let_undo(self, digest: str) -> None:
+        """Refused, and the task goes back to a teammate, who goes on without it."""
+        self._refused.discard(digest)
+        self._to_undo.add(digest)
+
     def is_to_undo(self, digest: str) -> bool:
         """Refused before, and the task goes on."""
         return digest in self._to_undo

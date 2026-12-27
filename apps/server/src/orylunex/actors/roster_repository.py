@@ -1,42 +1,33 @@
 """The SQL of a project's teammates: who they are, what the project allows, and their changes."""
 
 import json
-from dataclasses import dataclass
 from datetime import datetime
 
-from orylunex.actors.models import Role
+from orylunex.actors.models import Role, TeamLimits, Teammate
 from orylunex.core.repository import Repository, inserted_id
-
-
-@dataclass(frozen=True)
-class Teammate:
-    id: int
-    name: str
-    specialty: str | None
-    about: str
-    model: str | None
-    made_by_project: int | None
-
-
-@dataclass(frozen=True)
-class TeamLimits:
-    """What an admin allows a project's PM: teammates at once, their models; and how many were ever made there."""
-
-    code: str
-    teammates: int
-    models: tuple[str, ...]
-    made: int
 
 
 class RosterRepository(Repository):
     def limits(self, project_id: int) -> TeamLimits | None:
         rows = self._db.query(
-            "SELECT code, max_teammates, team_models, teammates_made FROM projects WHERE id = ?", (project_id,)
+            "SELECT code, max_teammates, team_models, teammates_made, version FROM projects WHERE id = ?", (project_id,)
         )
         if not rows:
             return None
         r = rows[0]
-        return TeamLimits(r["code"] or "", r["max_teammates"], tuple(json.loads(r["team_models"])), r["teammates_made"])
+        return TeamLimits(
+            r["code"] or "", r["max_teammates"], tuple(json.loads(r["team_models"])), r["teammates_made"], r["version"]
+        )
+
+    def set_limits(self, project_id: int, version: int, teammates: int, models: tuple[str, ...], at: datetime) -> bool:
+        """False if the project is no longer at `version`."""
+        with self._db.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE projects SET max_teammates = ?, team_models = ?, updated_at = ?, version = version + 1"
+                " WHERE id = ? AND version = ?",
+                (teammates, json.dumps(models), at.isoformat(), project_id, version),
+            )
+        return cur.rowcount == 1
 
     def teammates(self, project_id: int) -> list[Teammate]:
         """In the order they joined."""

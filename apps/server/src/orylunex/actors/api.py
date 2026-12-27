@@ -78,13 +78,15 @@ class ProjectRoleOut(ResponseModel):
 
 
 class AgentOut(ResponseModel):
-    """An agent: its id (what it connects with), its memberships, and whether it is disabled. Never its token."""
+    """An agent: its id (what it connects with), its memberships, and whether it is disabled. Never its token.
+    `made_by_project`: the project whose PM made it, which has no token; null for one an admin added."""
 
     id: str
     actor_id: int
     name: str
     projects: list[ProjectRoleOut]
     disabled: bool
+    made_by_project: int | None
     created_at: str
     version: int
 
@@ -134,6 +136,7 @@ def agent_out(agent: Actor) -> dict[str, Any]:
             for p, r in sorted(agent.projects.items())
         ],
         "disabled": agent.disabled_at is not None,
+        "made_by_project": agent.made_by_project,
         "created_at": agent.created_at.isoformat(),
         "version": agent.version,
     }

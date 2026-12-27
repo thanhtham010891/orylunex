@@ -4,12 +4,13 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from orylunex.actors.models import MAX_ABOUT_LENGTH, NOBODY, clean_specialty
+from orylunex.actors.models import MAX_ABOUT_LENGTH, MODELS, NOBODY, Team, TeamLimits, Teammate, clean_specialty
 from orylunex.actors.repository import ActorRepository
-from orylunex.actors.roster_repository import RosterRepository, TeamLimits, Teammate
+from orylunex.actors.roster_repository import RosterRepository
 from orylunex.actors.service import MAX_ACTORS, free_public_id
 from orylunex.core.clock import Clock, utcnow
 from orylunex.core.errors import InvalidError, NotFoundError
+from orylunex.core.patch import changed_by_someone, expect_version
 from orylunex.core.repository import unit_of_work
 from orylunex.core.text import clean_required
 
@@ -60,9 +61,7 @@ class RosterService:
     def set_team(self, project_id: int, wanted: Sequence[Wanted]) -> TeamChange:
         """Makes the teammates of a project those of `wanted`: the new ones are made, the others changed, and those
         left out dismissed. All of it, or nothing."""
-        limits = self._roster.limits(project_id)
-        if limits is None:
-            raise NotFoundError(f"Project {project_id} not found")
+        limits = self._limits(project_id)
         before = {t.id: t for t in self._roster.teammates(project_id)}
         cleaned = _clean(wanted, before, limits)
         kept = {w.actor_id for w in cleaned}
@@ -77,6 +76,51 @@ class RosterService:
                 changed.add(old.id)
         made = {self._make(project_id, limits, w) for w in cleaned if w.actor_id is None}
         return TeamChange(self._roster.teammates(project_id), made, changed, dismissed)
+
+    def _limits(self, project_id: int) -> TeamLimits:
+        limits = self._roster.limits(project_id)
+        if limits is None:
+            raise NotFoundError(f"Project {project_id} not found")
+        return limits
+
+    # ---------------- by people ----------------
+
+    def team(self, project_id: int) -> Team:
+        with self._roster.snapshot():
+            limits = self._limits(project_id)
+            pm = self._actors.pms_of([project_id]).get(project_id)
+            return Team(
+                limits=limits,
+                lead=self._actors.get(pm[0]) if pm else None,
+                teammates=self._roster.teammates(project_id),
+                version=limits.project_version,
+                unfinished=self._actors.unfinished_tasks(project_id),
+            )
+
+    @unit_of_work
+    def set_limits(
+        self, project_id: int, expected_version: int | None, teammates: int, models: tuple[str, ...]
+    ) -> Team:
+        """What an admin allows the PM from its next change of the team on: who is over it stays until then."""
+        now, chosen = self.team(project_id), tuple(m for m in MODELS if m in models)
+        what = f"Project {project_id}"
+        expect_version(now, expected_version, what)
+        if (now.limits.teammates, now.limits.models) == (teammates, chosen):
+            return now
+        if not self._roster.set_limits(project_id, now.version, teammates, chosen, self._clock()):
+            raise changed_by_someone(what, self.team(project_id))
+        return self.team(project_id)
+
+    @unit_of_work
+    def dismiss(self, project_id: int, actor_id: int) -> int:
+        """One teammate leaves, as when its PM leaves it out. How many unfinished tasks went to the PM."""
+        self._limits(project_id)
+        teammate = next((t for t in self._roster.teammates(project_id) if t.id == actor_id), None)
+        if teammate is None:
+            raise NotFoundError(f"Actor {actor_id} is not a teammate of project {project_id}")
+        return self._dismiss(project_id, teammate)
+
+    # ---------------- the changes ----------------
 
     def _make(self, project_id: int, limits: TeamLimits, wanted: Wanted) -> int:
         if len(self._actors.list()) >= MAX_ACTORS:  # said without a number, which would tell of other projects

@@ -38,6 +38,11 @@ class CodeInput(StrictBody):
     commit: Commit | None
 
 
+class UnmergedInput(StrictBody):
+    task: TaskRef
+    commit: Commit
+
+
 class BeginMergeInput(StrictBody):
     id: ProposalRef
 
@@ -76,6 +81,9 @@ class Running:
     def code(self, data: CodeInput) -> dict[str, Any]:
         return self._a.records.code(data.task, data.commit)
 
+    def unmerged(self, data: UnmergedInput) -> dict[str, Any]:
+        return self._a.records.unmerged(data.task, data.commit)
+
     def begin_merge(self, data: BeginMergeInput) -> dict[str, Any]:
         return self._a.records.begin_merge(data.id, self._a.resolved.proposals[data.id])
 
@@ -95,6 +103,7 @@ class Running:
             tool("renew_session", "The session still runs.", SessionIdInput, self.renew),
             tool("end_session", "The session ended.", SessionIdInput, self.end),
             tool("report_code", "The code of a task.", CodeInput, self.code),
+            tool("left_unmerged", "A task was closed without its code.", UnmergedInput, self.unmerged),
             tool("begin_merge", "A merge begins.", BeginMergeInput, self.begin_merge),
             tool("end_merge", "How a merge went.", EndMergeInput, self.end_merge),
         ]

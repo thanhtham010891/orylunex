@@ -4,7 +4,6 @@ import { useProjects } from "../features/projects";
 import { useWaitingCounts } from "../features/questions";
 import { useActiveScheduleCount, useScheduleTrashCount } from "../features/schedules";
 import { ColorDot, useStats, useTrashCount } from "../features/tasks";
-import { plural } from "../shared/lib/format";
 import { parseProject, type ProjectScope, scoped } from "../shared/lib/projectParam";
 import { Icon, type IconName } from "../shared/ui/Icon";
 import { useProjectShown, VIEWS } from "./projectShown";
@@ -26,7 +25,7 @@ function Count({ value, label }: { value: number | undefined; label: string }) {
 const navClass =
   "group flex h-10 lg:h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-fg-2 transition-colors hover:bg-surface-3 hover:text-fg aria-[current=page]:bg-surface aria-[current=page]:text-fg aria-[current=page]:shadow-xs aria-[current=page]:ring-1 aria-[current=page]:ring-line group-data-folded/side:justify-center group-data-folded/side:px-0";
 
-const waitingText = (count: number) => `${plural(count, "question")} waiting`;
+const waitingText = (count: number) => `${count} waiting`;
 
 /** A dot on an icon, where there is no room for a number. The name of what it is on says it in words. */
 export function Dot() {
@@ -35,7 +34,7 @@ export function Dot() {
   );
 }
 
-/** Beside a scope whose views are closed: how many questions wait in it, a link to them. */
+/** Beside a scope whose views are closed: how much waits for the people in it, a link to it. */
 function WaitingMark({ scope, name, count }: { scope: ProjectScope; name: string; count: number }) {
   const text = `${waitingText(count)} in ${name}`;
   return (
@@ -141,8 +140,8 @@ function ScopeViews({ project, folded }: { project: ProjectScope; folded: boolea
 }
 
 /** The links to Home and the projects, each opening its views (one open at a time), to the trash and the settings,
- * with their counts, and beside those not open the questions that wait. Folded, each link shows its icon (a project, its
- * color), with a dot when questions wait, and names itself in a tooltip. */
+ * with their counts, and beside those not open how much waits. Folded, each link shows its icon (a project, its
+ * color), with a dot when something waits, and names itself in a tooltip. */
 export function Navigation({ folded = false }: { folded?: boolean }) {
   const waiting = useWaitingCounts();
   /** What a scope's own link does not show: folded, all but its name; its open views show what waits themselves. */

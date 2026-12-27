@@ -1,151 +1,170 @@
-"""What to start next, from the answers of `/agent/ready`, the state and the clock: fixed rules, no model, no I/O.
-`observe` brings the state up to date with an answer, `settle` with the end of a run, `choose` picks."""
+"""What to start next, from the answer of `/agent/ready`, the state and the clock: fixed rules, no model, no I/O.
+`observe` brings the state up to date with an answer, `settle` with the end of a run, `choose` picks. No rule reads the
+name of a status: who has a task, and what it waits for, is all there is to know."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
-from orylunex.runner.orbitfile import Team, TeamAgent
+from orylunex.runner.orbitfile import MODELS, Team
 from orylunex.runner.quota import Allowance
-from orylunex.runner.state import Last, PmState, State, TaskState
+from orylunex.runner.state import Last, LeadState, State
 
-Answers = Mapping[str, dict[str, Any]]
-"""By agent id: its last answer of `/agent/ready`."""
+View = dict[str, Any]
+"""The last answer of `/agent/ready`, for the whole team."""
 
+LEAD, WORK = "lead", "work"
 RETRY_AFTER = (60, 300)
-PM_RETRY_AFTER = (60, 300, 1800)
-ORDER = {"merge": 0, "back": 1, "test": 2, "review": 3, "new": 4}
+LEAD_RETRY_AFTER = (60, 300, 1800)
+BACK, NEW = 0, 1
 
 
 @dataclass(frozen=True)
 class Start:
     agent: str
-    step: str
-    task: int | None = None  # None: the PM
+    kind: str  # LEAD or WORK
+    task: int | None = None  # None: the lead
     turn: int = 0
-    milestone: int | None = None
-    again: bool = False  # the last run on this work stopped before handing over
+    milestone: int | None = None  # None: its code goes to no milestone, and begins at the base branch
+    again: bool = False  # the last run stopped, and what it had to do is still there
 
 
 @dataclass(frozen=True)
 class Running:
     agent: str
-    step: str
     task: int | None
 
 
-def step_of(team: Team, agent: TeamAgent, status: str | None) -> str:
-    """What an agent does with a task it holds, from what it is for and the task's status."""
-    if status == team.merge_status and team.merges(agent):
-        return "merge"
-    return agent.does
+@dataclass(frozen=True)
+class Member:
+    id: str
+    actor: int
+    name: str
+    model: str
 
 
-def project_view(answers: Answers) -> dict[str, Any] | None:
-    """An answer that tells the state of the project: any agent's, as the milestones are the same in all."""
-    return next(iter(answers.values()), None)
+def members(view: View, team: Team) -> dict[str, Member]:
+    """Who is in the team now, by agent id: the lead, and the teammates it made."""
+    lead = Member(team.lead.id, view["actor"], "lead", team.lead.model)
+    mates = [Member(m["agent"], m["id"], m["name"], m["model"] or "") for m in view["team"]["teammates"]]
+    return {m.id: m for m in (lead, *mates)}
 
 
-def without_merge_status(team: Team, answers: Answers) -> str:
-    """What to say when the project has no status to merge any more, else empty: a tested task would never be merged,
-    and go round. Looked for in every answer, as each may be older than the others: a lead's from before would take a
-    merge for a review."""
-    status = team.merge_status
-    statuses = next((a["statuses"] for a in answers.values() if status not in a["statuses"]), None)
-    if statuses is None:
-        return ""
-    return (
-        f"{team.project} has no status {status!r} in progress any more, only {', '.join(statuses)}: nothing new starts."
-        " Give the status its name back, or stop the team, change merge_status in the orbit file and start it again"
-    )
-
-
-def open_tasks(answer: dict[str, Any]) -> dict[int, dict[str, Any]]:
+def open_tasks(view: View) -> dict[int, dict[str, Any]]:
     """Every unfinished task the answer names, by id."""
-    found = {t["id"]: t for m in answer["milestones"] for t in m["open"]}
-    return found | {t["id"]: t for t in answer["loose"]}
+    found = {t["id"]: t for m in view["milestones"] for t in m["open"]}
+    return found | {t["id"]: t for t in view["loose"]}
 
 
-def observe(state: State, team: Team, answers: Answers) -> list[int]:
-    """Notes what the answers show, and gives the begun tasks that are finished or trashed. While the project is
+def _rows(view: View) -> dict[int, tuple[str, dict[str, Any]]]:
+    """The tasks a teammate can work on now, by id, each with whose it is."""
+    return {row["id"]: (mate["agent"], row) for mate in view["team"]["teammates"] for row in mate["tasks"]}
+
+
+# ---------------- what an answer changes ----------------
+
+
+def observe(state: State, view: View) -> list[int]:
+    """Notes what the answer shows, and gives the begun tasks that are finished or trashed. While the project is
     paused, what leaves a list does not count as leaving."""
-    view = project_view(answers)
-    if view is None or view["paused"]:
+    if view["paused"]:
         return []
-    for milestone in view["milestones"]:
-        if milestone["tasks"] and not milestone["open"] and milestone["id"] not in state.handed:
-            state.handed.append(milestone["id"])
-    unfinished = open_tasks(view)
-    for task_id in unfinished:
-        if task_id in state.tasks:
-            state.tasks[task_id].closed = False
-    for agent_id, answer in answers.items():
-        listed = {t["id"]: t for t in answer["tasks"]}
-        for task_id, task in state.tasks.items():
-            last = task.last.get(agent_id)
-            if last is not None and task_id not in listed and last.end:
+    unfinished, rows = open_tasks(view), _rows(view)
+    for task_id, task in state.tasks.items():
+        whose, row = rows.get(task_id, ("", None))
+        for agent_id, last in task.last.items():
+            if last.end and agent_id != whose:
                 last.away = True
-            if task.stuck is not None and task_id in unfinished and _moved(task.stuck, unfinished[task_id], listed):
-                task.stuck, task.runs, task.installs, task.asked_commit = None, 0, 0, False
-                for run in task.last.values():  # tried again, also when the change gave its agent nothing new
-                    run.away = True
-            if task.waited is not None and task_id in unfinished and _moved(task.waited, unfinished[task_id], listed):
-                task.waited, task.waits_owner = None, False
-    pm = answers.get(team.pm.id, {}).get("pm")
-    if pm is not None:
-        state.pm.handover = [m for m in state.pm.handover if m in pm["handover"]]
-        # A purge or a restored backup lowers them: what comes from there on is new.
-        state.pm.turn, state.pm.activity = min(state.pm.turn, pm["turn"]), min(state.pm.activity, pm["activity"])
+        if task_id not in unfinished:
+            continue
+        task.closed, now = False, unfinished[task_id]
+        if task.stuck is not None:
+            by_a_person = now["person"] > task.stuck["person"]
+            if by_a_person or (not task.stuck["only_person"] and _moved(task.stuck, now, row)):
+                task.stuck, task.runs, task.installs = None, 0, 0
+                task.stuck_at = None if by_a_person else task.stuck_at
+                for last in task.last.values():  # tried again, also when the change gave its agent nothing new
+                    last.away = True
+        if task.waited is not None and _moved(task.waited, now, row):
+            task.waited, task.waits_owner = None, False
+    lead, pm = state.lead, view["pm"]
+    lead.handover = [m for m in lead.handover if m in pm["handover"]]
+    # A purge or a restored backup lowers them: what comes from there on is new.
+    lead.turn, lead.activity = min(lead.turn, pm["turn"]), min(lead.activity, pm["activity"])
+    lead.decided = min(lead.decided, view["team"]["decided"])
     if view["loose_left_out"]:
         return []
-    listed_somewhere = {t["id"] for a in answers.values() for t in a["tasks"]}
     gone = [
         i
         for i, t in state.tasks.items()
-        if (t.base or t.log) and not t.closed and i not in unfinished and i not in listed_somewhere
+        if (t.base or t.log) and not t.closed and i not in unfinished and i not in rows
     ]
     for task_id in gone:
         state.tasks[task_id].closed = True
     return gone
 
 
-def as_it_is(answer: dict[str, Any], task_id: int, turn: int) -> dict[str, Any]:
+def as_it_is(view: View, task_id: int, turn: int) -> dict[str, Any]:
     """What `_moved` compares with later."""
-    now = open_tasks(answer).get(task_id, {})
-    return {"status": now.get("status_name"), "assignee": now.get("assignee"), "turn": turn}
+    now = open_tasks(view).get(task_id, {})
+    kept = {"status": now.get("status_name"), "assignee": now.get("assignee"), "person": now.get("person", 0)}
+    return kept | {"turn": turn}
 
 
-def _moved(stuck: dict[str, Any], now: dict[str, Any], listed: dict[int, dict[str, Any]]) -> bool:
-    """Whether a person did something about a task that is stuck, or waits for the owner: another status or assignee,
-    or something new on it."""
-    if now["status_name"] != stuck["status"] or now["assignee"] != stuck["assignee"]:
+def _moved(kept: dict[str, Any], now: dict[str, Any], row: dict[str, Any] | None) -> bool:
+    """Whether somebody did something about a task that is stuck, or waits for the owner: another status or assignee,
+    something a person did, or something new for who has it."""
+    if now["status_name"] != kept["status"] or now["assignee"] != kept["assignee"] or now["person"] > kept["person"]:
         return True
-    here = listed.get(now["id"])
-    return here is not None and here["turn"] != stuck["turn"]
+    return row is not None and row["turn"] != kept["turn"]
 
 
-def stick(state: State, task_id: int, answer: dict[str, Any], turn: int, reason: str) -> None:
-    """Nothing more is tried on the task until somebody does something about it."""
-    state.task(task_id).stuck = {"reason": reason} | as_it_is(answer, task_id, turn)
+# ---------------- stuck ----------------
 
 
-def worn_out(state: State, team: Team, answers: Answers, running: Collection[int | None]) -> list[Start]:
-    """The tasks that had all their runs and are still not finished, now stuck: also those that two agents hand to
-    each other for ever, each of whose runs ends well."""
+def stick(state: State, view: View, task_id: int, turn: int, reason: str, tip: str) -> None:
+    """Nothing more is tried on the task until somebody does something about it. The first time the lead is started for
+    it (`told`); stuck once more with its branch still at `tip`, only a person frees it."""
+    task = state.task(task_id)
+    again = task.stuck_at == tip
+    task.stuck = {"reason": reason, "only_person": again, "told": again, "shown": False} | as_it_is(view, task_id, turn)
+    task.stuck_at = tip
+
+
+def stuck_tasks(state: State) -> dict[int, dict[str, Any]]:
+    return {i: t.stuck for i, t in state.tasks.items() if t.stuck is not None and not t.closed}
+
+
+def for_people(state: State) -> list[int]:
+    """The stuck tasks that need a person now, each given once: only a person frees them, or the lead was told and
+    left them as they are."""
     found = []
-    for agent_id, answer in answers.items():
-        for row in answer["tasks"]:
-            task = state.tasks.get(row["id"])
-            if task is None or task.stuck is not None or row["id"] in running:
-                continue
-            if task.runs >= team.limits.runs_per_task:
-                stick(state, row["id"], answer, row["turn"], f"{task.runs} runs without an end")
-                step = step_of(team, team.agent(agent_id), row["status_name"])
-                found.append(Start(agent_id, step, row["id"], row["turn"]))
+    for task_id, stuck in stuck_tasks(state).items():
+        if not stuck["shown"] and (stuck["only_person"] or (stuck["told"] and state.lead.end == "done")):
+            stuck["shown"] = True
+            found.append(task_id)
     return found
 
 
-def current_milestones(state: State, view: dict[str, Any]) -> list[int]:
+def worn_out(
+    state: State, team: Team, view: View, running: Collection[int | None], tip_of: Callable[[int], str]
+) -> list[Start]:
+    """The tasks that had all their runs and are still not finished, now stuck: also those that two teammates hand to
+    each other for ever, each of whose runs ends well."""
+    found = []
+    for task_id, (agent_id, row) in _rows(view).items():
+        task = state.tasks.get(task_id)
+        if task is None or task.stuck is not None or task_id in running or task.runs < team.limits.runs_per_task:
+            continue
+        stick(state, view, task_id, row["turn"], f"{task.runs} runs without an end", tip_of(task_id))
+        found.append(Start(agent_id, WORK, task_id, row["turn"]))
+    return found
+
+
+# ---------------- what may start ----------------
+
+
+def current_milestones(state: State, view: View) -> list[int]:
     """The milestones worked on, the current one first: at most two, the second once every task of the first is
     finished or when its branch was made already. Those whose branches exist keep their order, whatever their dates."""
     known = {m["id"]: m for m in view["milestones"] if m["tasks"]}
@@ -156,54 +175,46 @@ def current_milestones(state: State, view: dict[str, Any]) -> list[int]:
     return ordered[:1] + [i for i in second if i in state.order or not known[ordered[0]]["open"]]
 
 
-def home_of(state: State, view: dict[str, Any], task: TaskState | None, milestone: int | None) -> int | None:
-    """The milestone whose branch a task goes into: its own, the one it already went into, or for a task without
-    one the first that was not handed over yet. None: it waits."""
-    worked = current_milestones(state, view)
-    if milestone is not None:  # one that the view leaves out comes after those it shows
-        return milestone if milestone in worked else None
-    if task is not None and task.milestone in worked:
-        return task.milestone
-    return next((m for m in worked if m not in state.handed), None)
-
-
-def _is_due(last: Last | None, turn: int, step: str, now: float) -> bool:
+def _is_due(last: Last | None, turn: int, now: float) -> bool:
     if last is None:
         return True
     if not last.end:
         return False
-    if (last.turn, last.step) != (turn, step) or last.away:
+    if last.turn != turn or last.away:
         return True
     return last.end in ("cut", "again") and now >= last.after
 
 
-def _pm_has_news(last: PmState, pm: dict[str, Any]) -> bool:
-    new = pm["turn"] > last.turn or pm["brief"] != last.brief
+def _lead_has_news(last: LeadState, view: View) -> bool:
+    pm = view["pm"]
+    new = pm["turn"] > last.turn or pm["brief"] != last.brief or view["team"]["decided"] > last.decided
     return new or bool(set(pm["handover"]) - set(last.handover))
 
 
-def left_by_pm(last: PmState, pm: dict[str, Any]) -> int:
-    """How much waits for a PM that does not start for it again by itself: its session had it, and ended."""
-    return pm["held"] if last.end == "done" and last.held_again and not _pm_has_news(last, pm) else 0
+def left_by_lead(last: LeadState, view: View) -> int:
+    """How much waits for a lead that does not start for it again by itself: its session had it, and ended."""
+    held: int = view["pm"]["held"]
+    return held if last.end == "done" and last.held_again and not _lead_has_news(last, view) else 0
 
 
-def _pm_due(state: State, team: Team, answer: dict[str, Any], now: float) -> bool:
-    last, pm = state.pm, answer["pm"]
+def _lead_due(state: State, team: Team, view: View, now: float) -> bool:
+    last, pm = state.lead, view["pm"]
     if not last.end:
         return False
     if last.end in ("cut", "again"):
         return now >= last.after
-    if last.end == "never" or _pm_has_news(last, pm) or (pm["held"] and not last.held_again):
+    if last.end == "never" or _lead_has_news(last, view) or (pm["held"] and not last.held_again):
         return True
-    return pm["activity"] > last.activity and now - last.at >= team.limits.pm_every_minutes * 60
+    if any(not s["told"] for s in (*stuck_tasks(state).values(), *state.apart.values())):
+        return True
+    return bool(pm["activity"] > last.activity and now - last.at >= team.limits.pm_every_minutes * 60)
 
 
-def begun_open(state: State, answers: Answers) -> int:
-    """The begun tasks that wait for nobody: what holds back new work. Not those that wait for a person: stuck, or in a
-    person's hands."""
-    view = project_view(answers)
-    unfinished = open_tasks(view) if view else {}
-    ours = {a["actor"] for a in answers.values()}
+def begun_open(state: State, view: View) -> int:
+    """The begun tasks that are still to be done by the team: what holds back new work. Not those that wait for a
+    person: stuck, in a person's hands, or for their end to be agreed."""
+    unfinished, to_end = open_tasks(view), view["team"]["waits_to_end"]
+    ours = {view["actor"], *(m["id"] for m in view["team"]["teammates"])}
     return sum(
         1
         for i, t in state.tasks.items()
@@ -211,129 +222,119 @@ def begun_open(state: State, answers: Answers) -> int:
         and i in unfinished
         and unfinished[i]["waits"] is None
         and unfinished[i]["assignee"] in ours
+        and i not in to_end
         and not t.waits_owner
         and t.stuck is None
     )
 
 
-def candidates(state: State, team: Team, answers: Answers, now: float) -> list[tuple[tuple[int, int, int], Start]]:
+def candidates(state: State, view: View, now: float) -> list[tuple[tuple[int, int, int], Start]]:
     """Every task with something to do, whatever the places left, each with its rank: finishing before starting."""
-    view = project_view(answers)
-    if view is None:
-        return []
     worked = current_milestones(state, view)
     found = []
-    for agent in team.agents:
-        answer = answers.get(agent.id)
-        if answer is None or agent.does == "plan" or answer["changes_left"] <= 0:
+    for mate in view["team"]["teammates"]:
+        if mate["model"] not in MODELS:
             continue
-        for place, row in enumerate(answer["tasks"]):
-            task = state.tasks.get(row["id"])
-            step = step_of(team, agent, row["status_name"])
+        for place, row in enumerate(mate["tasks"]):
+            task, home = state.tasks.get(row["id"]), row["milestone"]
             if task is not None and (task.stuck is not None or task.waits_owner):
                 continue
-            last = task.last.get(agent.id) if task is not None else None
-            if not _is_due(last, row["turn"], step, now):
-                continue
-            home = home_of(state, view, task, row["milestone"])
-            if home is None:
+            last = task.last.get(mate["agent"]) if task is not None else None
+            if not _is_due(last, row["turn"], now) or (home is not None and home not in worked):
                 continue
             begun = task is not None and bool(task.runs or task.log)
-            kind = step if step != "develop" else ("back" if begun else "new")
-            again = last is not None and last.end == "again" and (last.turn, last.step) == (row["turn"], step)
-            start = Start(agent.id, step, row["id"], row["turn"], home, again)
-            found.append(((ORDER[kind], worked.index(home), place), start))
+            again = last is not None and last.end == "again" and last.turn == row["turn"]
+            start = Start(mate["agent"], WORK, row["id"], row["turn"], home, again)
+            first = len(worked) if home is None else worked.index(home)
+            found.append(((BACK if begun else NEW, first, place), start))
     return sorted(found, key=lambda f: f[0])
 
 
 def choose(
     state: State,
     team: Team,
-    answers: Answers,
+    view: View,
     running: list[Running],
     may: Allowance,
     now: float,
-    aside: Collection[tuple[str, str, int | None]] = (),
+    aside: Collection[tuple[str, int | None]] = (),
+    held: Collection[int] = (),
 ) -> list[Start]:
     """What starts now, in order. The caller still checks the branches and the owner's agreements of each: one it
-    cannot start leaves its place to nobody until the next round, and is then given `aside` for a while: its agent,
-    step and task."""
-    view = project_view(answers)
-    if view is None or view["paused"] or not may.start or state.service.get("after", 0) > now:
+    cannot start leaves its place to nobody until the next round, and is then given `aside` for a while: its agent and
+    task. `held`: the tasks whose last work is not committed or reported yet."""
+    if view["paused"] or view["changes_left"] <= 0 or not may.start or state.service.get("after", 0) > now:
         return []
     single = may.single or bool(state.service)
     chosen: list[Start] = []
-    pm = answers.get(team.pm.id)
     if (
-        pm is not None
-        and pm["changes_left"] > 0
-        and (team.pm.id, "plan", None) not in aside
+        (team.lead.id, None) not in aside
         and not any(r.task is None for r in running)
         and not (single and running)
-        and _pm_due(state, team, pm, now)
+        and _lead_due(state, team, view, now)
     ):
-        chosen.append(Start(team.pm.id, "plan"))
+        chosen.append(Start(team.lead.id, LEAD, again=_same_as_before(state.lead, view)))
     working = {r.task for r in running if r.task is not None}
-    merging = any(r.step == "merge" for r in running)
-    begun = begun_open(state, answers)
-    for (kind, _, _), start in candidates(state, team, answers, now):
+    begun = begun_open(state, view)
+    for (kind, _, _), start in candidates(state, view, now):
         full = len(running) + len(chosen) >= 1 if single else len(working) >= team.limits.sessions
         if full:
             break
-        if (start.agent, start.step, start.task) in aside:
+        if (start.agent, start.task) in aside or start.task is None or start.task in working or start.task in held:
             continue
-        if start.task is None or start.task in working or (start.step == "merge" and merging):
-            continue
-        if kind == ORDER["new"]:
+        if kind == NEW:
             if not may.new_work or begun >= team.limits.unfinished_tasks:
                 continue
             begun += 1
         chosen.append(start)
         working.add(start.task)
-        merging = merging or start.step == "merge"
     return chosen
 
 
-def begin(state: State, start: Start, answers: Answers, now: float) -> None:
+# ---------------- a run begins, and ends ----------------
+
+
+def _same_as_before(last: LeadState, view: View) -> bool:
+    """Whether the lead starts only for what its last session left."""
+    return last.end == "done" and view["pm"]["held"] > 0 and not _lead_has_news(last, view)
+
+
+def begin(state: State, start: Start, view: View, now: float) -> None:
     """Notes the start of a run: what it begins with is what it is held to have worked on."""
     if start.task is None:
-        pm, last = answers[start.agent]["pm"], state.pm
-        same = (pm["turn"], pm["brief"]) == (last.turn, last.brief) and set(pm["handover"]) <= set(last.handover)
-        last.held_again = same and last.end == "done" and pm["held"] > 0
+        pm, last = view["pm"], state.lead
+        last.held_again = _same_as_before(last, view)
         last.turn, last.activity, last.brief = pm["turn"], pm["activity"], pm["brief"]
-        last.handover, last.at, last.end = list(pm["handover"]), now, ""
+        last.decided, last.handover, last.at, last.end = view["team"]["decided"], list(pm["handover"]), now, ""
+        for told in (*stuck_tasks(state).values(), *state.apart.values()):
+            told["told"] = True
         return
     task = state.task(start.task)
     before = task.last.get(start.agent)
-    tries = before.tries if before and (before.turn, before.step) == (start.turn, start.step) and not before.away else 0
-    task.waited = None
-    task.last[start.agent] = Last(start.turn, start.step, tries=tries)
+    tries = before.tries if before and before.turn == start.turn and not before.away else 0
+    task.waited, task.leftover = None, ""
+    task.last[start.agent] = Last(start.turn, tries=tries)
     task.runs += 1
     task.milestone = start.milestone
 
 
-def settle(state: State, team: Team, start: Start, end: str, answer: dict[str, Any] | None, now: float) -> str:
+def settle(state: State, team: Team, start: Start, end: str, view: View | None, now: float, tip: str = "") -> str:
     """After a run ended: `end` is "ok" (by itself, or at its limit of time or turns), "cut" (from outside: counts
     against nothing), "asked" (it was told to stop, and did: the same), "install" (to install a package) or "error".
-    `answer`: that of its agent since, None if Orylunex gave none. Says what comes next, for the terminal."""
+    `view`: the answer of Orylunex since, None if it gave none; `tip`: that of the task's branch. Says what comes next,
+    for the terminal."""
     if start.task is None:
-        return _settle_pm(state, end, now)
+        return _settle_lead(state, end, view, now)
     task = state.task(start.task)
     last = task.last[start.agent]
-    if end == "cut" or answer is None:
+    if end == "cut" or view is None:
         last.end, last.after, last.install = "cut", now, end == "install"
         task.runs = max(0, task.runs - 1)
         return "goes on later"
-    row = next((t for t in answer["tasks"] if t["id"] == start.task), None)
-    if row and last.step == "merge" and row["turn"] == last.turn and team.merge_status not in answer["statuses"]:
-        # Its status was renamed meanwhile, which hands nothing over: the merge is still to do, once the name is back.
-        last.end, last.after, last.install = "cut", now, end == "install"
-        task.runs = max(0, task.runs - 1)
-        return "goes on once the project has its status to merge again"
-    step = step_of(team, team.agent(start.agent), row["status_name"]) if row else ""
-    if row is None or (row["turn"], step) != (last.turn, last.step):
-        last.end, last.tries, last.away = "done", 0, row is None
-        return "handed over" if row is None or step != last.step else "ended, and something new came: it goes on"
+    whose, row = _rows(view).get(start.task, ("", None))
+    if row is None or whose != start.agent or row["turn"] != last.turn:
+        last.end, last.tries, last.away = "done", 0, whose != start.agent
+        return "handed over" if last.away else "ended, and something new came: it goes on"
     if end == "asked":
         last.end, last.after = "cut", now
         task.runs = max(0, task.runs - 1)
@@ -344,32 +345,34 @@ def settle(state: State, team: Team, start: Start, end: str, answer: dict[str, A
         last.end, last.after, last.install = "cut", now, True
         return "goes on once the packages are installed"
     if task.runs >= team.limits.runs_per_task:
-        return _stick(state, start, answer, last, f"{task.runs} runs without an end")
+        return _stick(state, start, view, last, f"{task.runs} runs without an end", tip)
     last.tries += 1
     if end == "error":
         if last.tries > len(RETRY_AFTER):
-            return _stick(state, start, answer, last, "its session keeps failing")
+            return _stick(state, start, view, last, "its session keeps failing", tip)
         last.end, last.after = "again", now + RETRY_AFTER[last.tries - 1]
         return "failed, tried again later"
     if last.tries > 1:
-        return _stick(state, start, answer, last, "its session stops before handing over")
+        return _stick(state, start, view, last, "its session stops before handing over", tip)
     last.end, last.after = "again", now
     return "stopped before handing over, once more"
 
 
-def _stick(state: State, start: Start, answer: dict[str, Any], last: Last, reason: str) -> str:
+def _stick(state: State, start: Start, view: View, last: Last, reason: str, tip: str) -> str:
     last.end, last.tries = "done", 0
-    stick(state, start.task or 0, answer, last.turn, reason)  # a note the run took is nothing new either
+    stick(state, view, start.task or 0, last.turn, reason, tip)  # a note the run took is nothing new either
     return f"stuck: {reason}"
 
 
-def _settle_pm(state: State, end: str, now: float) -> str:
-    pm = state.pm
+def _settle_lead(state: State, end: str, view: View | None, now: float) -> str:
+    lead = state.lead
     if end == "error":
-        pm.end, pm.after = "again", now + PM_RETRY_AFTER[min(pm.tries, len(PM_RETRY_AFTER) - 1)]
-        pm.tries += 1
-        return "failed, tried again later"
-    pm.tries = 0
+        lead.end, lead.after = "again", now + LEAD_RETRY_AFTER[min(lead.tries, len(LEAD_RETRY_AFTER) - 1)]
+        lead.tries += 1
+        return "stuck: its sessions keep failing, tried again later" if lead.tries == 2 else "failed, tried again later"
+    lead.tries = 0
     cut = end in ("cut", "asked")
-    pm.end, pm.after = ("cut" if cut else "done"), now
+    lead.end, lead.after = ("cut" if cut else "done"), now
+    if not cut and view is not None and (left := left_by_lead(lead, view)):
+        return f"stuck: {left} things still wait for it"
     return "goes on later" if cut else "ended"

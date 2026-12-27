@@ -1,49 +1,43 @@
 """What the state says, in lines: for `--status` and the terminal. Pure."""
 
 from collections import Counter
-from typing import Any
 
 from orylunex.runner import quota
-from orylunex.runner.choose import current_milestones, home_of, left_by_pm, open_tasks
+from orylunex.runner.choose import View, current_milestones, left_by_lead, open_tasks
 from orylunex.runner.git import milestone_branch
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.state import State
 
 
-def idle_line(state: State, view: dict[str, Any], questions: int, why: str, pm: dict[str, Any]) -> str:
+def idle_line(state: State, view: View, questions: int, why: str) -> str:
     """Why nothing runs: what the open tasks wait for. `questions`: those the owner has to answer; `why`: what the use
-    of the account forbids; `pm`: the last answer of the PM, whose own tasks need no milestone."""
-    its_actor, left = pm.get("actor"), left_by_pm(state.pm, pm["pm"]) if "pm" in pm else 0
+    of the account forbids."""
+    mates, left = {m["id"] for m in view["team"]["teammates"]}, left_by_lead(state.lead, view)
     tasks = open_tasks(view)
     waits = Counter(str(t["waits"]) for t in tasks.values() if t["waits"])
     stuck = sum(1 for i, t in state.tasks.items() if t.stuck is not None and i in tasks)
     parts = [f"{n} for {'an answer' if w == 'question' else 'a ' + w}" for w, n in sorted(waits.items())]
     parts += [f"{stuck} stuck"] * bool(stuck)
-    parts += [f"{left} for the PM, whose session ended: mention it in a comment to start it again"] * bool(left)
+    parts += [f"{left} for the lead, whose session ended: mention it in a comment to start it again"] * bool(left)
     parts += [f"{questions} questions here for you"] * bool(questions)
     parts += [why] * bool(why)
-    homeless = [
-        t
-        for t in view["loose"]
-        if t["assignee"] not in (None, its_actor) and home_of(state, view, state.tasks.get(t["id"]), None) is None
-    ]
-    parts += [f"{len(homeless)} tasks have no milestone to go into"] * bool(homeless)
+    merges = len(view["team"]["merges"])
+    parts += [f"{merges} to be merged"] * bool(merges)
     worked = current_milestones(state, view)
     later = [
         t
         for m in view["milestones"]
         for t in m["open"]
-        if m["id"] not in worked and not t["waits"] and t["assignee"] not in (None, its_actor)
+        if m["id"] not in worked and not t["waits"] and t["assignee"] in mates
     ]
     parts += [f"{len(later)} for an earlier milestone"] * bool(later)
     done = [str(m["id"]) for m in view["milestones"] if m["tasks"] and not m["open"]]
-    parts += [f"your answer in Orylunex on milestone {', '.join(done)}, once its PM asked"] * bool(done)
+    parts += [f"your answer in Orylunex on milestone {', '.join(done)}, once its lead asked"] * bool(done)
     return f"nothing runs; {len(tasks)} open tasks" + (f" ({', '.join(parts)})" if parts else "")
 
 
 def status_lines(state: State, team: Team, now: float) -> list[str]:
     """What the state says, for `--status` and the terminal."""
-    names = {a.id: a.name for a in team.agents}
     may = quota.allowance(state.quota, team.quota, now)
     lines = [f"Project {team.project}, {team.repository}"]
     for window, label in (("five_hour", "5 hours"), ("seven_day", "week")):
@@ -58,12 +52,12 @@ def status_lines(state: State, team: Team, now: float) -> list[str]:
             continue
         tokens = sum(e["tokens"] for e in task.log)
         minutes = sum(e["minutes"] for e in task.log)
-        now_at = [f"{names.get(a, a)} works on it: {r.step}" for a, r in task.last.items() if not r.end]
+        now_at = [f"{state.name(a)} works on it" for a, r in task.last.items() if not r.end]
         extra = [f"stuck: {task.stuck['reason']}"] if task.stuck else ["closed"] if task.closed else now_at
         lines.append(
             f"task {task_id}: {len(task.log)} runs, {minutes:.0f} min, {tokens} tokens"
             + "".join(f", {e}" for e in extra)
         )
-    tokens = sum(e["tokens"] for e in state.pm.log)
-    lines.append(f"PM: {len(state.pm.log)} runs, {tokens} tokens")
+    tokens = sum(e["tokens"] for e in state.lead.log)
+    lines.append(f"Lead: {len(state.lead.log)} runs, {tokens} tokens")
     return lines

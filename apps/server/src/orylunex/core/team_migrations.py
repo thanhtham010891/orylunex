@@ -102,4 +102,24 @@ TEAM_MIGRATIONS: list[str] = [
     ALTER TABLE proposals ADD COLUMN merging_until TEXT;
     UPDATE proposals SET turn = id WHERE decided_at IS NOT NULL;
     """,
+    # 32: a session is of the PM or of a teammate on a task, no longer a step of a task (`deputy` is allowed already).
+    # The table is made again, as a CHECK cannot be altered; its rows were what the runner of before said last.
+    """
+    DROP TABLE agent_sessions;
+    CREATE TABLE agent_sessions (
+        id         TEXT    NOT NULL PRIMARY KEY,
+        actor_id   INTEGER NOT NULL REFERENCES actors (id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+        task_id    INTEGER REFERENCES tasks (id) ON DELETE CASCADE,
+        step       TEXT    NOT NULL CHECK (step IN ('lead', 'deputy', 'work')),
+        state      TEXT    NOT NULL CHECK (state IN ('running', 'ended', 'failed', 'stuck')),
+        started_at TEXT    NOT NULL,
+        seen_at    TEXT    NOT NULL,
+        steps      TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(steps)),
+        CHECK ((step = 'work') = (task_id IS NOT NULL))
+    );
+    CREATE UNIQUE INDEX idx_agent_sessions_place ON agent_sessions (actor_id, project_id, COALESCE(task_id, 0));
+    CREATE INDEX idx_agent_sessions_task ON agent_sessions (task_id) WHERE task_id IS NOT NULL;
+    CREATE INDEX idx_agent_sessions_project ON agent_sessions (project_id);
+    """,
 ]

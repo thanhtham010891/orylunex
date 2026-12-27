@@ -15,6 +15,9 @@ from orylunex.proposals.models import Proposal
 
 SECONDS = int(LIVES.total_seconds())
 MAX_FILES_SAID = 20
+UNMERGED = """\
+This task was closed with commits that are not merged: they stay on the branch `orylunex/task-{task}`, at `{commit}`. \
+Reopened, it goes on there."""
 
 
 class RunnerRecords:
@@ -62,6 +65,15 @@ class RunnerRecords:
         task = self._view.task(task_id)
         self._as_pm(task.project_id, "Task", task_id)
         self._f.work.reported(task, commit)
+        return {"saved": True}
+
+    def unmerged(self, task_id: int, commit: str) -> dict[str, Any]:
+        """A person closed the task, and its code is in no branch of a milestone: said on the task."""
+        task = self._view.task(task_id)
+        self._as_pm(task.project_id, "Task", task_id)
+        if task.is_open:
+            raise not_found("Task", task_id)
+        self._f.comments.add(task_id, UNMERGED.format(task=task_id, commit=commit[:10]))
         return {"saved": True}
 
     def begin_merge(self, proposal_id: int, project_id: int) -> dict[str, Any]:

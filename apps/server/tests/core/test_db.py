@@ -1062,7 +1062,7 @@ def test_migration_23_keeps_one_session_per_agent_and_task_and_goes_with_them(tm
     db = Database(path)
     row = (
         "INSERT INTO agent_sessions (id, actor_id, project_id, task_id, step, state, started_at, seen_at)"
-        " VALUES (?, 1, 1, ?, 'plan', 'running', '', '')"
+        " VALUES (?, 1, 1, ?, 'lead', 'running', '', '')"
     )
     try:
         with db.transaction() as writing:
@@ -1249,3 +1249,39 @@ def test_migration_31_ties_a_session_to_the_two_memberships_it_needs(db):
     with db.transaction() as tx:
         tx.execute("DELETE FROM actor_projects WHERE actor_id = 7")
     assert left() == []
+
+
+def test_migration_32_drops_the_steps_of_before_and_knows_the_kinds_of_now(tmp_path):
+    """What the runner of before said of its sessions goes: a lead has no task, and work has one."""
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    add_functions(conn)
+    for script in MIGRATIONS[:31]:
+        conn.executescript(script)
+    conn.executescript(
+        "INSERT INTO projects (id, name, created_at, updated_at) VALUES (1, 'P', '', '');"
+        "INSERT INTO agent_sessions (id, actor_id, project_id, task_id, step, state, started_at, seen_at)"
+        " VALUES ('old', 1, 1, NULL, 'plan', 'running', '', ''); PRAGMA user_version = 31;"
+    )
+    conn.close()
+    db = Database(path)
+    add = (
+        "INSERT INTO agent_sessions (id, actor_id, project_id, task_id, step, state, started_at, seen_at)"
+        " VALUES (?, 1, 1, ?, ?, 'running', '', '')"
+    )
+    try:
+        assert db.query("SELECT 1 FROM agent_sessions") == []
+        task = build_services(db, "unused").tasks.add("A", project_id=1).id
+        with db.transaction() as tx:
+            tx.execute(add, ("a", None, "lead"))
+            tx.execute(add, ("b", task, "work"))
+        for wrong in (("c", None, "work"), ("c", task, "lead"), ("c", task, "develop"), ("c", task, "work")):
+            with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+                tx.execute(add, wrong)
+        indexes = {r["name"] for r in db.query("PRAGMA index_list(agent_sessions)")}
+        assert {f"idx_agent_sessions_{n}" for n in ("place", "task", "project")} <= indexes
+        with db.transaction() as tx:
+            tx.execute("DELETE FROM tasks WHERE id = ?", (task,))
+        assert [r["id"] for r in db.query("SELECT id FROM agent_sessions")] == ["a"]
+    finally:
+        db.close()

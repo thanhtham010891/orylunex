@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { formatDateTime } from "../../shared/lib/format";
 import { Icon } from "../../shared/ui/Icon";
 import { useActionToast } from "../../shared/ui/Toast";
@@ -8,17 +8,9 @@ import type { Project } from "./types";
 
 const ROW = "flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-6";
 
-/** What a project's settings do at once, with nothing to save: starting and pausing its agents, and deleting it.
- * `start`: the button that starts them, from the page. `canDelete`: whether to offer the delete. */
-export function ProjectActions({
-  project,
-  start,
-  canDelete,
-}: {
-  project: Project;
-  start?: ReactNode;
-  canDelete: boolean;
-}) {
+/** What a project's settings do at once, with nothing to save: pausing its agents, and deleting it.
+ * `canDelete`: whether to offer the delete. */
+export function ProjectActions({ project, canDelete }: { project: Project; canDelete: boolean }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const setPaused = useSetAgentsPaused();
   const { run } = useActionToast();
@@ -38,25 +30,22 @@ export function ProjectActions({
                 : "They read and change this project. Paused, they only read it."}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {start}
-            <button
-              type="button"
-              className="btn"
-              // Not `disabled`, which would drop the focus.
-              aria-disabled={setPaused.isPending}
-              onClick={() => {
-                if (setPaused.isPending) return;
-                void run(
-                  () => setPaused.mutateAsync({ id, version, paused: !paused }),
-                  paused ? "Agents resumed" : "Agents paused",
-                );
-              }}
-            >
-              <Icon name={paused ? "play" : "pause"} className="size-4" />
-              {paused ? "Resume agents" : "Pause agents"}
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn"
+            // Not `disabled`, which would drop the focus.
+            aria-disabled={setPaused.isPending}
+            onClick={() => {
+              if (setPaused.isPending) return;
+              void run(
+                () => setPaused.mutateAsync({ id, version, paused: !paused }),
+                paused ? "Agents resumed" : "Agents paused",
+              );
+            }}
+          >
+            <Icon name={paused ? "play" : "pause"} className="size-4" />
+            {paused ? "Resume agents" : "Pause agents"}
+          </button>
         </section>
         {canDelete && (
           <section aria-labelledby="project-delete" className={ROW}>

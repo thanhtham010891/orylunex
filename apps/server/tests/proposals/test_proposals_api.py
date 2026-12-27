@@ -94,3 +94,20 @@ def test_two_people_decide_at_once_and_one_wins(client, held):
     assert sorted(answers) == [200, 409, 409, 409, 409, 409]
     made = [t for t in client.get("/api/tasks").json() if t["title"] == "Beta"]
     assert len(made) == (client.get(f"/api/proposals/{proposal}").json()["state"] == "applied")
+
+
+def test_what_waits_for_a_person_is_counted_with_the_questions(client, pm, held, add_task):
+    def counts():
+        return {c["project"]: c["waiting"] for c in client.get("/api/questions/counts").json()}
+
+    proposal, old = held
+    assert counts() == {pm.project: 1}
+    pm("ask_human", id=old["id"], question="Which one?")
+    assert [p["id"] for p in client.get("/api/proposals?person=true").json()] == [proposal]
+    asked = client.get(f"/api/questions?project={pm.project}").headers["X-Total-Count"]
+    assert counts() == {pm.project: 1 + int(asked)}
+    with client.app.state.db.transaction() as conn:
+        conn.execute("UPDATE proposals SET state = 'waits_merge' WHERE id = ?", (proposal,))
+    assert client.get("/api/proposals?person=true").json() == []
+    assert len(client.get("/api/proposals").json()) == 1
+    assert counts().get(pm.project, 0) == int(asked)

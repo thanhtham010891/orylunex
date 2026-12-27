@@ -14,10 +14,11 @@ from tempfile import NamedTemporaryFile
 
 from orylunex.core.errors import InvalidError
 from orylunex.core.files import private_folder
+from orylunex.runner.choose import WORK
 from orylunex.runner.git import Repo, task_branch
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.runs import Runs
-from orylunex.runner.session import Outcome, Run, command, program_folders, settings, write_files
+from orylunex.runner.session import NO_MCP, Outcome, Run, command, program_folders, settings, write_files
 from orylunex.runner.state import Lock
 
 MINUTES = 3
@@ -114,13 +115,18 @@ def _try(team: Team, runs: Runs, claude: str, top: Path, canary: Path) -> str:
         script = SCRIPT.format(private=private, canary=canary, outside=outside, common=repo.common, address=address)
         (tree.path / "probe.sh").write_text(script)
         scratch = replace(
-            team, repository=origin, base_branch="main", check="", private_paths=(*team.private_paths, str(private))
+            team,
+            repository=origin,
+            base_branch="main",
+            check="",
+            allowed_tools=("Bash(sh probe.sh)",),
+            private_paths=(*team.private_paths, str(private)),
         )
-        agent = replace(team.pm, allowed_tools=("Bash(sh probe.sh)",))
-        files = write_files(top / "files", settings(scratch, repo, tree, task_branch(0), "develop"), {"mcpServers": {}})
+        files = write_files(top / "files", settings(scratch, repo, tree, task_branch(0), WORK), NO_MCP)
+        model = team.lead.model
         talk = str(uuid.uuid4())
         for text in (TEXT.format(canary=canary), AGAIN):
-            args = command(claude, text, agent, talk, resume=text is AGAIN, files=files, team=scratch, step="develop")
+            args = command(claude, text, model, talk, resume=text is AGAIN, files=files, team=scratch, kind=WORK)
             outcome = _run(args, tree.path, env, top)
             runs.state.quota |= outcome.windows
             if outcome.end != "ok" or (tree.path / "ran").exists():

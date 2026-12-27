@@ -5,10 +5,8 @@ import { LIMITS } from "../../shared/api/limits";
 import { Field, FormAlert } from "../../shared/ui/FormFields";
 import { Icon } from "../../shared/ui/Icon";
 import { useAddAgent, useAgents, useSetAccess } from "./api";
+import { ACTOR_NAME, NAME_RULE } from "./name";
 import { type Agent, type AgentWithToken, type ProjectChoice, type Role, ROLES } from "./types";
-
-/** One word, starting with a letter: the API's rule for an actor's name (actors/models.py). */
-const NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,39}$/;
 
 interface Row {
   project_id: number | "";
@@ -57,8 +55,7 @@ export function AgentForm({
   const roles = rows
     .filter((r): r is Row & { project_id: number } => r.project_id !== "")
     .map((r) => ({ project_id: r.project_id, role: r.role, specialty: r.specialty.trim() || null }));
-  const nameError =
-    name && !NAME.test(name) ? "One word of letters, digits, '_', '.' or '-', starting with a letter" : "";
+  const nameError = name && !ACTOR_NAME.test(name) ? NAME_RULE : "";
 
   async function submit(event: FormEvent) {
     event.preventDefault();

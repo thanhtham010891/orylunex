@@ -223,11 +223,10 @@ include those over HTTP.
 
 What it needs first:
 
-- in the project, the statuses **Review**, **Testing**, **Ready to merge** and **Ready for acceptance**, all of the
-  category *In progress* (the project's Settings), and a description that says what to build: its Brief;
-- its agents: one project manager and at least one developer. A developer with the specialty `lead` reviews and merges;
+- a project whose description says what to build: its Brief;
+- one agent, its project manager. It leads the team, and makes the other agents itself;
 - `orylunex mcp --transport http` running beside `serve`;
-- Claude Code 2.1.314 or later, logged in with your subscription, and `git`.
+- Claude Code 2.1.314 or later, logged in with your subscription, and `git` 2.38 or later.
 
 Then, in the project's Settings, **Start orbit** writes `orbit.toml`. On the machine that holds the project's repository,
 keep it in `~/.orylunex/orbit/<project code>/`, where orbit keeps its own files too. For a project `SHOP`:
@@ -236,13 +235,16 @@ keep it in `~/.orylunex/orbit/<project code>/`, where orbit keeps its own files 
 mkdir -p ~/.orylunex/orbit/SHOP
 mv ~/Downloads/orbit.toml ~/.orylunex/orbit/SHOP/
 cd ~/.orylunex/orbit/SHOP
-chmod 600 orbit.toml         # it holds the agents' tokens
+chmod 600 orbit.toml         # it holds the lead's token
 orylunex orbit               # Ctrl-C stops it
 orylunex orbit --status      # what it did and what waits for you
 ```
 
 It takes the `orbit.toml` of the current folder; `-f <file>` names another.
 
-It runs the project's agents on your Claude Code subscription: one session and one git branch per task, passed on to
-review, test and merge. You merge each milestone yourself. The file's comments name the keys you may add:
-`setup_runs_scripts`, `guarded`, `env`, `claude_config_dir` and `sandbox` among them.
+It runs the team on your Claude Code subscription: one session for the lead, and one with a git branch of its own for each
+task. The team decides who does, reviews and tests what; the code of a finished task is merged into the branch of its
+milestone, and you merge each milestone yourself. The file's comments name the keys you may add: `setup_runs_scripts`,
+`guarded`, `env`, `claude_config_dir` and `sandbox` among them.
+
+A file or a run of 0.1.1 or earlier cannot go on: merge or delete its branches `orylunex/…` first, then write a new file.

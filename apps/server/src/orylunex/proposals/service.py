@@ -151,6 +151,10 @@ class ProposalService:
         found = self._proposals.waiting(project_id)
         return found if task_id is None else [p for p in found if p.basis is not None and task_id in p.basis.task_ids]
 
+    def waiting_for_people(self) -> dict[int, int]:
+        """{project id: how many wait for a person}, those without any left out."""
+        return self._proposals.waiting_for_people()
+
     def of_proposer(self, actor_id: int, projects: ProjectsIn, read_at: Mapping[int, datetime]) -> list[Proposal]:
         """An agent's proposals that wait, and those decided in the last week, or since it last read their project
         (`read_at`) when that is longer ago; the newest first."""

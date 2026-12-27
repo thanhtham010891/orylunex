@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { AttachmentPanel, filesOf, useTextFiles } from "../../features/attachments";
 import { LinksPanel, ShiftFollowers } from "../../features/dependencies";
 import { ActivityList, Comments } from "../../features/history";
+import { TaskProposalLine, TaskProposals } from "../../features/proposals";
 import { TaskQuestions } from "../../features/questions";
 import { SessionSteps } from "../../features/sessions";
 import {
@@ -93,11 +94,17 @@ function TaskDetail({ id }: { id: number }) {
           {task.assignee?.kind === "agent" && isOpen(task) && (
             <SessionSteps task={task.id} assignee={task.assignee.id} />
           )}
+          <TaskProposals task={task.id} />
           <TaskQuestions task={task.id} />
           <Comments task={task} files={commenting} />
         </div>
         {/* Below the large screen, one column: the properties come first, not under every comment. */}
-        <TaskProperties task={task} onDueMoved={setDueMoved} className="max-lg:order-first" />
+        <TaskProperties
+          task={task}
+          onDueMoved={setDueMoved}
+          waiting={<TaskProposalLine task={task.id} />}
+          className="max-lg:order-first"
+        />
       </div>
       <ShiftFollowers
         task={task}

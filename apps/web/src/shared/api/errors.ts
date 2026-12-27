@@ -37,6 +37,9 @@ const BY_CODE: Record<string, (err: ApiError) => string> = {
   link_gone: () => "This link no longer works: ask for a new one.",
   last_admin: (err) =>
     `${typeof err.body?.name === "string" ? err.body.name : "This person"} is the last active admin: make another person admin first.`,
+  already_decided: () => "This was decided in the meantime, or replaced by a newer proposal.",
+  agents_paused: () => "The agents of this project are paused: resume them in its settings first.",
+  merging: () => "Its code is being merged right now. Try again in a few minutes.",
   schedule_limit: () =>
     `There can be at most ${LIMITS.schedules} schedules, those in the trash included. Delete one you no longer need, then have an admin delete it from the trash for good.`,
 };

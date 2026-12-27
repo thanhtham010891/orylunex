@@ -9,6 +9,7 @@ interface AgentState {
   name: string;
   projects: { project_id: number; role: string }[];
   disabled: boolean;
+  made_by_project: number | null;
   created_at: string;
   version: number;
 }
@@ -19,6 +20,7 @@ const DEV: AgentState = {
   name: "dev-bot",
   projects: [{ project_id: 1, role: "pm" }],
   disabled: false,
+  made_by_project: null,
   created_at: "2026-12-01T00:00:00+00:00",
   version: 1,
 };

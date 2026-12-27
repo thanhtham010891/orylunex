@@ -28,7 +28,6 @@ export function StartMachine({
       {text("check_command", "Check command", LIMITS.checkCommand, "One command, without a shell: npm test")}
       {text("mcp_url", "MCP address", LIMITS.mcpUrl, "Of orylunex mcp --transport http: http://127.0.0.1:8765")}
       {text("setup", "Setup command", LIMITS.checkCommand, "In each new worktree: pnpm install --ignore-scripts")}
-      {text("merge_status", "Status to merge", LIMITS.statusName, "One of the project's statuses in progress")}
     </div>
   );
 }

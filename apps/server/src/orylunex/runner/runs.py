@@ -12,16 +12,16 @@ from pathlib import Path
 from typing import Any
 
 from orylunex.core.files import private_folder
-from orylunex.runner import quota
-from orylunex.runner.choose import Running, Start
+from orylunex.runner import facts, quota
+from orylunex.runner.choose import Member, Running, Start, View
 from orylunex.runner.git import GitError, Repo
 from orylunex.runner.inbox import Inbox
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner
-from orylunex.runner.places import Place, Places, StuckError, place_name
+from orylunex.runner.places import Place, Places, place_name
 from orylunex.runner.processes import descendants, kill_left, signal_group, started_at
-from orylunex.runner.server import Client
-from orylunex.runner.session import Run, command, environment, extra_text, mcp, settings, write_files
+from orylunex.runner.server import Client, NotFoundError, PausedError, RefusedError, UnavailableError
+from orylunex.runner.session import NO_MCP, Run, command, environment, extra_text, mcp, settings, write_files
 from orylunex.runner.state import Lock, State, Talk
 from orylunex.runner.steps import Steps
 
@@ -29,10 +29,14 @@ RESUMES = 3
 KEEP_LOGS_DAYS = 30
 SERVICE_WAITS = (60, 300, 900, 1800)
 COMMIT = """\
-You left work on task {task} that is not committed, or committed nothing, and the task was handed over. Look at \
+You handed task {task} over and left work that is not committed: for whoever has it now, it does not exist. Look at \
 `git status`: commit what belongs to the task on this branch, and undo the rest. Change nothing in Orylunex, then \
 stop."""
-AGAIN = "Your last session on this stopped before handing over: finish what is left, then hand over.\n\n"
+AGAIN = {
+    "work": "Your last session on this stopped, and the task is still yours: finish what is left, then assign it to"
+    " whoever should have it next.\n\n",
+    "lead": "Your last session ended, and what is in `my_work` still waits for you.\n\n",
+}
 RESUMED = "You go on with this work, from where your session was. Read what is new on the task first.\n\n"
 INSTALLED = "The packages you added are installed: go on.\n\n"
 
@@ -45,13 +49,15 @@ class Live:
     run: Run
     place: Place
     lock: Lock
+    session: int | None  # its number in Orylunex, None for one that only commits
     files: Path
     talk: str
     began: float  # on the clock that stops while the machine sleeps
     inbox: Inbox
     steps: Steps
     commits_only: bool = False
-    to_stop: bool = False  # it was told to commit and stop
+    renewed: float = 0  # when its token was last renewed
+    to_stop: bool = False  # it was told to stop
     told: float = 0  # when it was last said to the server
     told_steps: int = 0  # and how many changes of its steps it had then
     asked_for: int = 0  # the turn its notes were last asked for
@@ -70,72 +76,76 @@ class Runs:
         state: State,
         owner: Owner,
         folder: Path,
-        clients: dict[str, Client],
+        client: Client,
         *,
         claude: str,
         save: Callable[[], None],
         steady: Callable[[], float] = time.monotonic,
     ):
-        self.repo, self.team, self.state, self.owner, self.clients = repo, team, state, owner, clients
+        self.repo, self.team, self.state, self.owner, self.client = repo, team, state, owner, client
         self.places = Places(repo, team, state, owner)
-        self.places.meanwhile = self.end_overdue
+        self.places.meanwhile, self.places.save = self.end_overdue, save
         self.stopping: dict[str, float] = {}  # by talk: when a run was asked to end
         self.live: list[Live] = []
         self._claude, self._save, self._steady = claude, save, steady
         self._locks, self._files, self._logs = folder / "locks", folder / "runs", folder / "logs"
         for path in (self._locks, self._files, self._logs):
             private_folder(path)
-        self._identity = _identity(repo)
 
     def running(self) -> list[Running]:
-        return [Running(r.start.agent, r.start.step, r.start.task) for r in self.live]
+        return [Running(r.start.agent, r.start.task) for r in self.live]
 
     def env(self, tree: Path) -> dict[str, str]:
-        return environment(self.team, tree, os.environ) | self._identity
+        return environment(self.team, tree, os.environ) | self.places.identity
 
     # ---------------- starting ----------------
 
     def launch(
-        self, start: Start, note: Callable[[], None], actors: dict[str, int], *, commits_only: bool = False
+        self, start: Start, note: Callable[[], None], who: Member, view: View, *, commits_only: bool = False
     ) -> Live:
         """Starts a run. `note` puts its start in the state, saved before anything runs. Raises what `Places` does,
         BusyError, and what the server's client raises."""
-        agent = self.team.agent(start.agent)
-        name = f"task-{start.task}" if commits_only else place_name(start)
+        name = place_name(start)
         lock = Lock(self._locks / f"{name}.lock")
         if not lock.take():
             raise BusyError(f"{name}: something still works there ({lock.path})")
         self.places.lock, self.owner.about = lock, start.task
-        files, noted = self._files / uuid.uuid4().hex, False
+        files, noted, session = self._files / uuid.uuid4().hex, False, None
         try:
             lock.note("")
             env = self.env(self.team.worktrees / name)
             place = self.places.commit_place(start.task or 0) if commits_only else self.places.of(start, env)
-            text = self._text(start, place, actors, commits_only=commits_only)
-            talk, resume = self._talk(start, place)
+            token, tools, text = "", NO_MCP, COMMIT.format(task=start.task)
+            if not commits_only:  # last of what can fail: from here on, the code of the task is not known
+                opened = self.client.open_session(self.team.project, start.kind, who.actor, start.task)
+                session, token, tools = opened.number, opened.token, mcp(self.team, opened.agent, opened.token)
+                text = self._text(start, place, opened.text, view)
+            talk, resume = self._talk(start)
             inbox = Inbox(files / "inbox")
             write_files(
-                files,
-                settings(self.team, self.repo, place.tree, place.branch, start.step, inbox.folder),
-                mcp(self.team, agent, start.task),
+                files, settings(self.team, self.repo, place.tree, place.branch, start.kind, inbox.folder), tools
             )
+            last = self.state.task(start.task).last.get(start.agent) if start.task is not None else None
+            installed = last is not None and last.install
             note()
             noted = not commits_only
-            if start.step == "merge":
-                self.state.merging = place.branch or ""
             self._save()
             if resume and not commits_only:
-                text = (INSTALLED if place.goes_on else RESUMED) + text
-            args = command(self._claude, text, agent, talk, resume=resume, files=files, team=self.team, step=start.step)
+                text = (INSTALLED if installed else RESUMED) + text
+            args = command(
+                self._claude, text, who.model, talk, resume=resume, files=files, team=self.team, kind=start.kind
+            )
             self._drop_old_logs()
-            log = self._logs / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{start.step}-{talk[:8]}.log"
-            steps = Steps(self.team, place.tree.path)
+            log = self._logs / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{talk[:8]}.log"
+            steps = Steps(self.team, place.tree.path, token)
             run = Run(args, place.tree.path, env, log, lock.fd or 0, steps)
-            live = Live(start, run, place, lock, files, talk, self._steady(), inbox, steps, commits_only)
+            now = self._steady()
+            live = Live(start, run, place, lock, session, files, talk, now, inbox, steps, commits_only, now)
             self.live.append(live)  # at once: whatever comes now, it is ended with the others
         except BaseException:
             if noted:
                 self._never_began(start)
+            self.close(session)
             shutil.rmtree(files, ignore_errors=True)
             lock.free()
             raise
@@ -144,8 +154,14 @@ class Runs:
         with suppress(OSError):  # only the start after a kill reads it
             lock.note(f"{run.process.pid} {started_at(run.process.pid)}")
         about = f"task {start.task}" if start.task is not None else self.team.project
-        self.owner.say(f"{agent.name}: {'commit' if commits_only else start.step} {about}")
+        self.owner.say(f"{who.name}: {'commits' if commits_only else 'starts'}, {about}")
         return live
+
+    def close(self, session: int | None) -> None:
+        """The token of a session opens nothing any more. Best-effort: it ends by itself within a quarter of an hour."""
+        if session is not None:
+            with suppress(NotFoundError, PausedError, RefusedError, UnavailableError):
+                self.client.end_session(session)
 
     def _drop_old_logs(self) -> None:
         """A log can be 10 MB, and each run leaves one."""
@@ -158,15 +174,13 @@ class Runs:
 
     def _never_began(self, start: Start) -> None:
         """Its start was noted and it did not run: it counts for nothing, and is not taken for one at work."""
-        if start.step == "merge":
-            self.state.merging = ""
         if start.task is None:
-            self.state.pm.end = "cut"
+            self.state.lead.end = "cut"
             return
         task = self.state.task(start.task)
         task.last[start.agent].end = "cut"
         task.runs = max(0, task.runs - 1)
-        talk = task.talks.get(f"{start.agent}:{start.step}")
+        talk = task.talks.get(start.agent)
         if talk is not None and not talk.resumed:
             talk.begun = False
 
@@ -181,43 +195,28 @@ class Runs:
             if not live.run.over and self._steady() - live.began > self.team.limits.minutes * 60:
                 self.stop(live, "ok")
 
-    def _text(self, start: Start, place: Place, actors: dict[str, int], *, commits_only: bool) -> str:
-        if commits_only:
-            return COMMIT.format(task=start.task)
-        text = self.clients[start.agent].session_text(start.step, task=start.task, project=self.team.project)
-        people = [
-            f"{a.name} (actor {actors[a.id]}): {_does(self.team, a.id)}" for a in self.team.agents if a.id in actors
-        ]
-        facts = place.facts | {
-            "The team": "; ".join(people),
-            "The status that hands a task to whoever merges": self.team.merge_status,
-        }
-        missing = [
-            w for w, d in (("reviews", "review"), ("tests", "test")) if all(a.does != d for a in self.team.agents)
-        ]
-        if missing:
-            facts["Skip a status when it comes"] = f"nobody {' or '.join(missing)} in this team"
-        return (
-            (AGAIN if start.again else "")
-            + text
-            + extra_text(self.team, start.step, facts, self.team.agent(start.agent).allowed_tools)
-        )
+    def _text(self, start: Start, place: Place, told: str, view: View) -> str:
+        if start.task is None:
+            known = facts.of_lead(self.repo, self.team, self.state, place, view)
+        else:
+            known = facts.of_work(self.repo, self.team, self.state, place, start.task, start.milestone)
+        return AGAIN[start.kind] * start.again + told + extra_text(self.team, start.kind, known)
 
-    def _talk(self, start: Start, place: Place) -> tuple[str, bool]:
-        """The Claude Code session of the run, and whether it goes on with one it had. The PM's and a merge's are
-        always new, but a merge that waited for its packages."""
+    def _talk(self, start: Start) -> tuple[str, bool]:
+        """The Claude Code session of the run, and whether it goes on with one the teammate had on this task. The
+        lead's is always new."""
         if start.task is None:
             return str(uuid.uuid4()), False
-        talks, key = self.state.task(start.task).talks, f"{start.agent}:{start.step}"
-        known = talks.get(key)
+        talks = self.state.task(start.task).talks
+        known = talks.get(start.agent)
         if known is not None and not known.begun:
             known.begun = True
             return known.id, False
-        if known is not None and known.resumed < RESUMES and (start.step != "merge" or place.goes_on):
+        if known is not None and known.resumed < RESUMES:
             known.resumed += 1
             return known.id, True
-        talks[key] = Talk(str(uuid.uuid4()))
-        return talks[key].id, False
+        talks[start.agent] = Talk(str(uuid.uuid4()))
+        return talks[start.agent].id, False
 
     # ---------------- ending ----------------
 
@@ -230,9 +229,7 @@ class Runs:
         start, state = live.start, self.state
         quota.note(state.quota, outcome.windows)
         if live.run.log_lost:
-            self.owner.say(
-                f"{self.team.agent(start.agent).name}: the log of this run is not whole: {live.run.log_lost}"
-            )
+            self.owner.say(f"{self.state.name(start.agent)}: the log of this run is not whole: {live.run.log_lost}")
         end = outcome.end
         if end == "limit":
             quota.limited(state.quota, outcome.limit, now)
@@ -247,15 +244,15 @@ class Runs:
         elif end == "ok":
             state.service = {}
         elif end == "error" and outcome.said:
-            self.owner.say(f"{self.team.agent(start.agent).name}: {outcome.said}")
-        entry = {"step": start.step, "agent": start.agent, "talk": live.talk, "tokens": outcome.tokens, "end": end}
+            self.owner.say(f"{self.state.name(start.agent)}: {outcome.said}")
+        entry = {"agent": start.agent, "talk": live.talk, "tokens": outcome.tokens, "end": end}
         entry |= {"minutes": round((self._steady() - live.began) / 60, 1), "at": int(now)}
         if start.task is None:
-            state.pm.log = [*state.pm.log[-199:], entry]
+            state.lead.log = [*state.lead.log[-199:], entry]
         else:
             try:
                 self._end_of_task(live, entry, unknown=outcome.unknown_talk)
-                if end == "ok" and start.step in ("develop", "merge") and self._wants_packages(live):
+                if end == "ok" and not live.commits_only and self._wants_packages(live):
                     end = "install"
             except (GitError, OSError) as exc:  # met again, and told, when something next starts there
                 self.owner.say(f"task {start.task}: {exc}")
@@ -270,24 +267,14 @@ class Runs:
         return self.places.packages_changed(live.place.tree, live.place.tree.path.name)
 
     def _end_of_task(self, live: Live, entry: dict[str, Any], *, unknown: bool) -> None:
-        start, place = live.start, live.place
+        start = live.start
         task = self.state.task(start.task or 0)
         task.log.append(entry)
         if unknown:
-            task.talks.pop(f"{start.agent}:{start.step}", None)
+            task.talks.pop(start.agent, None)
         last = task.last.get(start.agent)
         if last is not None and (taken := live.inbox.taken()):
             last.turn = max(last.turn, taken)
-        if start.step == "merge":
-            tip = self.repo.commit_of(place.branch or "")
-            if tip is not None:
-                self.state.tips[place.branch or ""] = tip
-            self.state.merging = ""
-        elif start.step != "develop" and (
-            place.branch is None or self.repo.commit_of(place.branch) == place.commit
-        ):  # else somebody committed there meanwhile: the owner is asked before the next run
-            self.repo.reset(place.tree, place.branch, place.commit)
-            task.clean = ""
 
     # ---------------- what a killed runner left ----------------
 
@@ -322,20 +309,3 @@ class Runs:
                     return
                 time.sleep(0.1)
         kill_left(left)
-
-
-def _does(team: Team, agent_id: str) -> str:
-    agent = team.agent(agent_id)
-    words = {"develop": "develops", "review": "reviews", "test": "tests", "plan": "the PM"}[agent.does]
-    return f"{words} and merges" if team.merges(agent) else words
-
-
-def _identity(repo: Repo) -> dict[str, str]:
-    """Who the sessions commit as: the owner, whose own settings of git are out of the sessions' reach."""
-    found = {"GIT_CONFIG_GLOBAL": "/dev/null"}
-    for name in ("name", "email"):
-        value = repo.setting(f"user.{name}")
-        if not value:
-            raise StuckError(f"git does not know who you are: set user.{name} with git config")
-        found |= {f"GIT_AUTHOR_{name.upper()}": value, f"GIT_COMMITTER_{name.upper()}": value}
-    return found

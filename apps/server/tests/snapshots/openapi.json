@@ -183,49 +183,6 @@
         "title": "AgentAccessUpdate",
         "type": "object"
       },
-      "AgentChoice": {
-        "additionalProperties": false,
-        "description": "One checked agent of an orbit file, and what it does there; `version` is the one the dialog read.",
-        "properties": {
-          "does": {
-            "enum": [
-              "develop",
-              "review",
-              "test",
-              "plan"
-            ],
-            "title": "Does",
-            "type": "string"
-          },
-          "id": {
-            "pattern": "^act_[0-9a-z]{8}$",
-            "title": "Id",
-            "type": "string"
-          },
-          "model": {
-            "enum": [
-              "opus",
-              "sonnet"
-            ],
-            "title": "Model",
-            "type": "string"
-          },
-          "version": {
-            "maximum": 9.223372036854776e+18,
-            "minimum": 1.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "does",
-          "model"
-        ],
-        "title": "AgentChoice",
-        "type": "object"
-      },
       "AgentCreate": {
         "additionalProperties": false,
         "properties": {
@@ -269,7 +226,7 @@
       },
       "AgentOut": {
         "additionalProperties": false,
-        "description": "An agent: its id (what it connects with), its memberships, and whether it is disabled. Never its token.",
+        "description": "An agent: its id (what it connects with), its memberships, and whether it is disabled. Never its token.\n`made_by_project`: the project whose PM made it, which has no token; null for one an admin added.",
         "properties": {
           "actor_id": {
             "title": "Actor Id",
@@ -286,6 +243,17 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "made_by_project": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Made By Project"
           },
           "name": {
             "title": "Name",
@@ -309,6 +277,7 @@
           "name",
           "projects",
           "disabled",
+          "made_by_project",
           "created_at",
           "version"
         ],
@@ -363,11 +332,8 @@
           },
           "step": {
             "enum": [
-              "develop",
-              "review",
-              "test",
-              "merge",
-              "plan"
+              "lead",
+              "work"
             ],
             "title": "Step",
             "type": "string"
@@ -1244,6 +1210,63 @@
         "title": "LatestOut",
         "type": "object"
       },
+      "LeadChoice": {
+        "additionalProperties": false,
+        "description": "The project manager an orbit file is for, and its model; `version` is the one the dialog read.",
+        "properties": {
+          "id": {
+            "pattern": "^act_[0-9a-z]{8}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "enum": [
+              "opus",
+              "sonnet"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "model"
+        ],
+        "title": "LeadChoice",
+        "type": "object"
+      },
+      "LeadOut": {
+        "additionalProperties": false,
+        "description": "The project's PM.",
+        "properties": {
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "disabled"
+        ],
+        "title": "LeadOut",
+        "type": "object"
+      },
       "LinkCheck": {
         "additionalProperties": false,
         "properties": {
@@ -1608,7 +1631,7 @@
       },
       "OrbitFile": {
         "additionalProperties": false,
-        "description": "The orbit file `orylunex orbit` reads on the owner's machine. It holds new tokens. `other_projects`: the codes of\nthe other projects its agents work in, whose files stop.",
+        "description": "The orbit file `orylunex orbit` reads on the owner's machine. It holds the new token of the lead.\n`other_projects`: the codes of the other projects the lead works in, whose files stop.",
         "properties": {
           "filename": {
             "title": "Filename",
@@ -1637,15 +1660,6 @@
       "OrbitFileRequest": {
         "additionalProperties": false,
         "properties": {
-          "agents": {
-            "items": {
-              "$ref": "#/components/schemas/AgentChoice"
-            },
-            "maxItems": 20,
-            "minItems": 1,
-            "title": "Agents",
-            "type": "array"
-          },
           "base_branch": {
             "maxLength": 100,
             "title": "Base Branch",
@@ -1657,16 +1671,12 @@
             "title": "Check Command",
             "type": "string"
           },
+          "lead": {
+            "$ref": "#/components/schemas/LeadChoice"
+          },
           "mcp_url": {
             "maxLength": 300,
             "title": "Mcp Url",
-            "type": "string"
-          },
-          "merge_status": {
-            "default": "Ready to merge",
-            "maxLength": 30,
-            "minLength": 1,
-            "title": "Merge Status",
             "type": "string"
           },
           "repository": {
@@ -1685,7 +1695,7 @@
           "repository",
           "base_branch",
           "mcp_url",
-          "agents"
+          "lead"
         ],
         "title": "OrbitFileRequest",
         "type": "object"
@@ -5301,6 +5311,46 @@
         "title": "TaskVersions",
         "type": "object"
       },
+      "TeamLimitsIn": {
+        "additionalProperties": false,
+        "description": "409 `version_conflict`, with the team as it is now, if `version` is not the project's current one. Teammates\nover a new limit stay: it holds when the PM next changes its team.",
+        "properties": {
+          "max_teammates": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Teammates",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "enum": [
+                "opus",
+                "sonnet",
+                "haiku",
+                "fable"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Models",
+            "type": "array"
+          },
+          "version": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "max_teammates",
+          "models"
+        ],
+        "title": "TeamLimitsIn",
+        "type": "object"
+      },
       "TeamMemberOut": {
         "additionalProperties": false,
         "description": "An actor and its work. `working_on`: up to 3 of its tasks in progress, the latest changed first; `done_today`:\nits tasks done since the start of the org's day; `last_activity`: its newest event of a task, null if none.",
@@ -5352,6 +5402,123 @@
           "last_activity"
         ],
         "title": "TeamMemberOut",
+        "type": "object"
+      },
+      "TeamOut": {
+        "additionalProperties": false,
+        "description": "`max_teammates` at once, on these `models`: what the PM may choose from. `made` of `max_made`: how many were\never made in the project. `version`: the project's.",
+        "properties": {
+          "lead": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeadOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "made": {
+            "title": "Made",
+            "type": "integer"
+          },
+          "max_made": {
+            "title": "Max Made",
+            "type": "integer"
+          },
+          "max_teammates": {
+            "title": "Max Teammates",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "enum": [
+                "opus",
+                "sonnet",
+                "haiku",
+                "fable"
+              ],
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "teammates": {
+            "items": {
+              "$ref": "#/components/schemas/TeammateOut"
+            },
+            "title": "Teammates",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lead",
+          "teammates",
+          "max_teammates",
+          "models",
+          "made",
+          "max_made",
+          "version"
+        ],
+        "title": "TeamOut",
+        "type": "object"
+      },
+      "TeammateOut": {
+        "additionalProperties": false,
+        "description": "`about`: what it is for, in its PM's words. `unfinished`: how many unfinished tasks it has.",
+        "properties": {
+          "about": {
+            "title": "About",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "specialty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specialty"
+          },
+          "unfinished": {
+            "title": "Unfinished",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "specialty",
+          "about",
+          "model",
+          "unfinished"
+        ],
+        "title": "TeammateOut",
         "type": "object"
       },
       "TextOut": {
@@ -5833,7 +6000,7 @@
       },
       "WaitingCountOut": {
         "additionalProperties": false,
-        "description": "How many questions wait for the people about the tasks of one project, or of Home (`project` null).",
+        "description": "How much waits for the people in one project, or in Home (`project` null).",
         "properties": {
           "project": {
             "anyOf": [
@@ -6970,7 +7137,7 @@
     },
     "/api/projects/{project_id}/orbit-file": {
       "post": {
-        "description": "Write the orbit file of the project's checked agents, each with a new token; Orylunex runs nothing. 409\n`version_conflict` when one agent changed since, and no token is issued.",
+        "description": "Write the orbit file of a project, with a new token for its lead; Orylunex runs nothing. 409\n`version_conflict` when the lead changed since, and no token is issued.",
         "operationId": "orbit_file_api_projects__project_id__orbit_file_post",
         "parameters": [
           {
@@ -7292,6 +7459,146 @@
         "summary": "Status Usage"
       }
     },
+    "/api/projects/{project_id}/team": {
+      "get": {
+        "description": "The agents of a project: its PM and the PM's teammates, with what an admin allows.",
+        "operationId": "project_team_api_projects__project_id__team_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Project Team"
+      }
+    },
+    "/api/projects/{project_id}/team/limits": {
+      "put": {
+        "description": "Set how many teammates the PM may have at once, and on which models.",
+        "operationId": "set_limits_api_projects__project_id__team_limits_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamLimitsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Limits"
+      }
+    },
+    "/api/projects/{project_id}/team/{actor_id}": {
+      "delete": {
+        "description": "Take a teammate out of the project: its unfinished tasks go to the PM.",
+        "operationId": "dismiss_api_projects__project_id__team__actor_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actor_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Actor Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss"
+      }
+    },
     "/api/proposals": {
       "get": {
         "description": "The proposals that wait, whoever for, the oldest first: of one project, or that name one task, if given.",
@@ -7331,6 +7638,18 @@
                 }
               ],
               "title": "Task"
+            }
+          },
+          {
+            "description": "Only those that wait for a person",
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only those that wait for a person",
+              "title": "Person",
+              "type": "boolean"
             }
           }
         ],
@@ -7597,7 +7916,7 @@
     },
     "/api/questions/counts": {
       "get": {
-        "description": "How many questions wait for the people, as `GET /api/questions` lists them, in each project and in Home;\nthose without any are left out.",
+        "description": "How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, and the\ndecisions of `GET /api/proposals?person=true`. Those without any are left out.",
         "operationId": "waiting_counts_api_questions_counts_get",
         "responses": {
           "200": {

@@ -25,6 +25,8 @@ const rung = ({ queryKey: [name, part] }: Query) =>
   name === keys.agentSessions[0] ||
   name === keys.sessionSteps("")[0] ||
   name === keys.presence()[0] ||
+  // Not what each would change, which the server works out by trying it.
+  (name === keys.proposalLists[0] && part === keys.proposalLists[1]) ||
   // Not the lists of questions, which follow the counts.
   (name === keys.questionCounts[0] && part === keys.questionCounts[1]);
 

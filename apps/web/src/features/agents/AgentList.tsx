@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { plural } from "../../shared/lib/format";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { blockingError } from "../../shared/api/refresh";
 import { EmptyState, QueryError, SkeletonList } from "../../shared/ui/Feedback";
@@ -26,7 +27,10 @@ export function AgentList({
   const [made, setMade] = useState<AgentWithToken | null>(null);
   if (agents.isLoading) return <SkeletonList count={2} />;
   if (blockingError(agents.error, agents.data)) return <QueryError error={agents.error} what="The agents" />;
-  const list = agents.data ?? [];
+  const all = agents.data ?? [];
+  // What a PM made is changed and dismissed in its project's settings: it has no token of its own.
+  const list = all.filter((a) => a.made_by_project === null);
+  const teammates = all.length - list.length;
   return (
     <>
       {adding && (
@@ -54,6 +58,11 @@ export function AgentList({
             <AgentRow key={agent.id} agent={agent} projects={projects} onToken={setMade} />
           ))}
         </ul>
+      )}
+      {teammates > 0 && (
+        <p className="hint mt-3">
+          {plural(teammates, "teammate")} made by a project manager: see Team in the settings of the project.
+        </p>
       )}
       <TokenDialog made={made} onClose={() => setMade(null)} />
     </>

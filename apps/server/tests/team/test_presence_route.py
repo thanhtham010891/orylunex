@@ -132,12 +132,10 @@ def test_the_sessions_people_should_know_of(client, tmp_path, clock):
     try:
         with db.transaction() as conn:
             for n, (task, state) in enumerate(zip(tasks, ("running", "running", "stuck", "ended"), strict=True)):
-                SessionRepository.note(conn, SessionNote(f"s{n}", agent, web, task, "develop", state), clock.now)
+                SessionRepository.note(conn, SessionNote(f"s{n}", agent, web, task, "work", state), clock.now)
         clock.now += timedelta(minutes=12)
         with db.transaction() as conn:
-            SessionRepository.note(
-                conn, SessionNote("s0", agent, web, tasks[0], "develop", "running", STEPS), clock.now
-            )
+            SessionRepository.note(conn, SessionNote("s0", agent, web, tasks[0], "work", "running", STEPS), clock.now)
     finally:
         db.close()
     found = {s["task_id"]: (s["state"], s["heard"], s["minutes"]) for s in client.get("/api/team/sessions").json()}

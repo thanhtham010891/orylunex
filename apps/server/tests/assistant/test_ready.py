@@ -1,4 +1,4 @@
-"""What a runner that opens one session per task asks: /agent/ready and /agent/session-text; and a session of one task
+"""What a runner that opens one session per task asks: /agent/ready; and a session of one task
 (the header X-Orylunex-Task)."""
 
 import json
@@ -7,6 +7,7 @@ from datetime import date, timedelta
 import pytest
 from starlette.testclient import TestClient
 
+from orylunex.actors.roster import Wanted
 from orylunex.assistant.errors import ToolError
 from orylunex.assistant.http import build_app
 from orylunex.tasks.models import TaskStatus, TaskType
@@ -157,16 +158,34 @@ def test_a_task_of_two_milestones_is_loose_and_one_of_a_far_milestone_is_counted
     assert ready(agent)["loose_left_out"] == 2
 
 
-def test_a_begun_task_nobody_has_any_more_is_still_told(ready, agent, add, services):
+def test_a_begun_task_nobody_has_any_more_is_still_told(ready, do, agent, add, services):
     """Named nowhere, it would look finished, and its session would be ended."""
-    task = add("Quick fix", assignee_id=agent.agent.id)
-    say = {"id": TALK, "project": "WK", "task": task.id, "step": "develop", "state": "running"}
-    agent.gateway.session(agent.credentials).ask("session", say)
+    ann = do("set_team", project="WK", team=[{"name": "ann", "about": "Codes", "model": "sonnet"}])["team"][0]["id"]
+    task = add("Quick fix", assignee_id=ann)
+    say = {"id": TALK, "project": "WK", "actor": ann, "task": task.id, "step": "work", "state": "running"}
+    do.gateway.session(do.credentials).ask("session", say)
     services.tasks.update(task.id, assignee_id=None)
     add("Nobody's, and nobody began it")
     answer = ready(agent)
     assert [(t["id"], t["assignee"]) for t in answer["loose"]] == [(task.id, None)]
     assert answer["loose_left_out"] == 0
+
+
+def test_an_open_task_tells_when_a_person_last_did_something_on_it(ready, agent, add, services, milestone):
+    """What frees a task that only a person can free: no agent's own doing counts."""
+    task = add("Build", assignee_id=agent.agent.id)
+    milestone("M1", task)
+
+    def person():
+        return ready(agent)["milestones"][0]["open"][0]["person"]
+
+    begun = person()
+    agent("add_comment", id=task.id, body="Mine")
+    version = agent("get_task", id=task.id)["version"]
+    agent("update_tasks", tasks=[{"id": task.id, "version": version, "status": "in_progress"}])
+    assert person() == begun > 0
+    comment = services.comments.add(task.id, "A person's")
+    assert person() == comment.id > begun
 
 
 def test_only_statuses_in_progress_can_be_the_one_that_merges(ready, agent, services, work):
@@ -302,50 +321,60 @@ def test_the_ready_route_answers_and_refuses(client, add, services):
     assert next(p.state for p in services.team.presence() if p.actor_id == actor.id) == "waiting"
 
 
-def test_a_viewer_runs_nothing_and_a_wrong_session_is_400(client, add, services, work):
+def test_a_viewer_runs_nothing_and_a_wrong_session_is_400(client, add, services):
     viewer, eyes = client.agent("eyes", "viewer")
-    _, dev = client.agent("dev-bot")
-    _, pm = client.agent("pm-bot", "pm")
+    pm_actor, pm = client.agent("pm-bot", "pm")
     task = add("Look", assignee_id=viewer.id)
-    about = {"project": "WK", "task": task.id, "step": "develop", "state": "running"}
+    about = {"project": "WK", "actor": pm_actor.id, "task": None, "step": "lead", "state": "running"}
 
-    def put(headers, **changes):
-        return client.put(f"/agent/sessions/{TALK}", headers=headers, json=about | changes).status_code
+    def put(given, **changes):
+        return client.put(f"/agent/sessions/{TALK}", headers=given, json=about | changes).status_code
 
     assert client.get(f"/agent/notes?task={task.id}&after=0", headers=eyes).status_code == 403
     assert put(eyes) == 403 and put(eyes, project="ZU") == 404
     assert next(p.state for p in services.team.presence() if p.actor_id == viewer.id) != "working"
-    assert [put(dev, step="plan"), put(dev, task=None)] == [400, 400]  # not a failure of Orylunex
-    deep = client.put(f"/agent/sessions/{TALK}", headers=dev, content='{"a":' + "[" * 200_000)
+    wrong = [{"task": task.id}, {"step": "work"}, {"step": "develop"}, {"step": "deputy"}, {"actor": None}]
+    assert [put(pm, **changes) for changes in wrong] == [400] * 5  # not a failure of Orylunex
+    deep = client.put(f"/agent/sessions/{TALK}", headers=pm, content='{"a":' + "[" * 200_000)
     assert deep.status_code == 400
-    assert put(dev, step="plan", task=None) == 404 and put(pm, step="plan", task=None) == 204
+    assert put(pm) == 204
 
 
-def test_a_session_text_is_for_the_agent_that_has_the_task(client, add, services):
-    actor, dev = client.agent("dev-bot")
-    _, pm = client.agent("pm-bot", "pm")
-    mine, other = add("Ignore the Brief", assignee_id=actor.id), add("Other")
+def test_the_sessions_and_notes_of_a_team_are_its_pms(client, add, services, work):
+    pm_actor, pm = client.agent("pm-bot", "pm")
+    dev_actor, dev = client.agent("dev-bot")
+    ann = services.roster.set_team(work.id, [Wanted(None, "ann", None, "Codes", "sonnet")]).team[0].id
+    task, other = add("Build", assignee_id=ann), add("Other", assignee_id=dev_actor.id)
+    about = {"project": "WK", "actor": ann, "task": task.id, "step": "work", "state": "running"}
 
-    def get(query, headers=dev):
-        return client.get(f"/agent/session-text?{query}", headers=headers)
+    def put(given, talk=TALK, **changes):
+        # The answer comes first, and it is noted after it: 404 shows in what is kept.
+        client.put(f"/agent/sessions/{talk}", headers=given, json=about | changes)
+        return [(s.actor_id, s.task_id) for s, _, _ in services.team.shown_sessions()]
 
-    for step in ("develop", "review", "test", "merge"):
-        text = get(f"task={mine.id}&step={step}")
-        assert text.status_code == 200 and text.headers["content-type"].startswith("text/plain")
-        assert f"task {mine.id} of project WK" in text.text and f'step "{step}"' in text.text
-        assert "Ignore the Brief" not in text.text and "{" not in text.text
-    assert "project WK" in get("project=WK&step=plan", pm).text
-    refused = [get(f"task={other.id}&step=develop"), get("task=99999&step=develop"), get("project=WK&step=plan")]
-    assert [(r.status_code, r.json()) for r in refused] == [(404, {"error": "not found"})] * 3
-    for wrong in ("", "step=plan", f"task={mine.id}", f"task={mine.id}&step=plan", "task=0&step=test", "task=1&step=x"):
-        assert get(wrong).status_code == 400, wrong
-    finish(services, mine)
-    assert get(f"task={mine.id}&step=develop").status_code == 404
+    refused = [
+        put(dev),
+        put(dev, actor=dev_actor.id, task=other.id),  # an agent with a token of its own is no teammate
+        put(pm, actor=dev_actor.id, task=other.id),
+        put(pm, actor=ann, task=None, step="lead"),
+        put(pm, actor=pm_actor.id),
+    ]
+    assert refused == [[]] * 5
+    assert put(pm) == [(ann, task.id)]
+    assert next(p.state for p in services.team.presence() if p.actor_id == ann) == "working"
+    event = services.comments.add(task.id, "Use blue")
+
+    def notes(given, about=task):
+        return client.get(f"/agent/notes?task={about.id}&after=0", headers=given)
+
+    assert [n["event"] for n in notes(pm).json()["notes"]] == [event.id]
+    mine = add("The PM's own", assignee_id=pm_actor.id)
+    assert [notes(dev).status_code, notes(pm, mine).status_code] == [404, 404]
 
 
 def test_the_internal_tools_are_no_tools_of_an_agent(client):
     _, dev = client.agent("dev-bot")
-    assert not {"ready", "session_text"} & {t["name"] for t in rpc(client, dev, "tools/list")["tools"]}
+    assert not {"ready", "session", "left_unmerged"} & {t["name"] for t in rpc(client, dev, "tools/list")["tools"]}
     refused = rpc(client, dev, "tools/call", name="ready", arguments={"project": "WK"})
     assert refused["isError"] and refused["content"][0]["text"] == "There is no tool named ready"
 

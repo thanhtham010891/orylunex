@@ -33,12 +33,15 @@ export const LIMITS = {
   searchText: 100,
   comment: 10_000,
   answer: 10_000,
+  /** Why a proposal is sent back (proposals/models.py). */
+  sendBackReason: 2_000,
+  /** The teammates a PM may have at once (actors/models.py). */
+  teammates: 20,
   /** Start orbit (launch/models.py): the machine's fields and how many agents. */
   repository: 500,
   baseBranch: 100,
   checkCommand: 190,
   mcpUrl: 300,
-  teamAgents: 20,
 } as const;
 
 /**

@@ -5,13 +5,28 @@ import random
 from dataclasses import asdict
 
 import pytest
-from runner_world import DEV, LEAD, PM, TESTER, World
+from runner_world import DEV, DOING, PM, REVIEW, REVIEWER, TODO, World
 
-from orylunex.runner.choose import Running, Start, begin, candidates, choose, observe, settle, stick
+from orylunex.runner.choose import (
+    LEAD,
+    WORK,
+    Running,
+    Start,
+    begin,
+    begun_open,
+    candidates,
+    choose,
+    for_people,
+    observe,
+    settle,
+    stick,
+    worn_out,
+)
 from orylunex.runner.quota import Allowance
-from orylunex.runner.state import Last, State, Store, TaskState, decode
+from orylunex.runner.state import Last, OldStateError, State, Store, TaskState, decode
 
 FREE = Allowance()
+THE_LEAD = Start(PM, LEAD)
 
 
 @pytest.fixture
@@ -19,72 +34,95 @@ def world(make_team):
     return World(make_team(), {40: [1, 2], 41: [3]})
 
 
-def starts(world, state, running=(), may=FREE, now=0.0):
-    observe(state, world.team, world.answers())
-    return choose(state, world.team, world.answers(), list(running), may, now)
+def starts(world, state, running=(), may=FREE, now=0.0, **more):
+    observe(state, world.view())
+    return choose(state, world.team, world.view(), list(running), may, now, **more)
 
 
 def names(found):
-    return [(s.step, s.task) for s in found]
+    who = {PM: "lead", DEV: "dev", REVIEWER: "reviewer"}
+    return [(who[s.agent], s.task) for s in found]
 
 
-def test_the_pm_and_new_work_of_the_first_milestone_only(world):
-    assert names(starts(world, State())) == [("plan", None), ("develop", 1), ("develop", 2)]
+def run(world, state, task, end, *, hand_over=True, now=0.0, tip=""):
+    start = next(s for s in starts(world, state, now=now) if s.task == task)
+    begin(state, start, world.view(), now)
+    if hand_over:
+        world.pass_on(task)
+    return settle(state, world.team, start, end, world.view(), now, tip)
+
+
+def lead_ran(state, world, now=0.0, end="ok"):
+    begin(state, THE_LEAD, world.view(), now)
+    return settle(state, world.team, THE_LEAD, end, world.view(), now)
+
+
+def lead_starts(world, state, now=1.0):
+    return None in [s.task for s in starts(world, state, now=now)]
+
+
+def tasks_of(found):
+    return [s.task for s in found if s.task is not None]
+
+
+def test_the_lead_and_new_work_of_the_first_milestone_only(world):
+    assert names(starts(world, State())) == [("lead", None), ("dev", 1), ("dev", 2)]
 
 
 def test_finishing_comes_before_starting(world):
-    world.move(1, "Ready to merge", LEAD)
-    world.add(4, 40, "Testing", TESTER)
-    world.add(5, 40, "Review", LEAD)
-    world.add(6, 40, "In progress", DEV)
-    state = State(tasks={6: TaskState(log=[{}])})
-    found = candidates(state, world.team, world.answers(), 0)
-    assert names(s for _, s in found) == [("merge", 1), ("develop", 6), ("test", 4), ("review", 5), ("develop", 2)]
+    world.add(4, 40, REVIEW, REVIEWER)
+    world.add(5, 40, DOING, DEV)
+    state = State(tasks={4: TaskState(log=[{}]), 5: TaskState(log=[{}])})
+    found = candidates(state, world.view(), 0)
+    assert names(s for _, s in found) == [("reviewer", 4), ("dev", 5), ("dev", 1), ("dev", 2)]
 
 
 def test_the_next_milestone_starts_when_the_first_is_finished(world):
     state = State()
     world.finish(1)
-    assert ("develop", 3) not in names(starts(world, state))
+    assert 3 not in tasks_of(starts(world, state))
     world.finish(2)
-    assert ("develop", 3) in names(starts(world, state))
+    assert 3 in tasks_of(starts(world, state))
 
 
 def test_the_third_milestone_waits_until_the_first_is_approved(make_team):
     world, state = World(make_team(), {40: [1], 41: [2], 42: [3]}), State(order=[40, 41])
     world.finish(1), world.finish(2)
-    assert 3 not in [s.task for s in starts(world, state)]
+    assert 3 not in tasks_of(starts(world, state))
     world.milestones.remove(40)
     assert next(s for s in starts(world, state) if s.task == 3).milestone == 42
 
 
 def test_a_moved_due_date_changes_no_milestone_that_has_a_branch(world):
     state = State(order=[40, 41])
-    world.add(9, 42, "To do", DEV)
+    world.add(9, 42, TODO, DEV)
     world.milestones = [42, 41, 40]
-    assert names(s for s in starts(world, state) if s.task) == [("develop", 1), ("develop", 2), ("develop", 3)]
+    assert tasks_of(starts(world, state)) == [1, 2, 3]
 
 
 def test_a_milestone_sent_back_goes_first_and_stops_no_other(world):
-    state = State(order=[40, 41], handed=[40])
+    state = State(order=[40, 41])
     world.finish(1), world.finish(2)
-    world.add(8, 40, "To do", DEV)
-    assert names(s for s in starts(world, state) if s.task) == [("develop", 8), ("develop", 3)]
+    world.add(8, 40, TODO, DEV)
+    assert tasks_of(starts(world, state)) == [8, 3]
 
 
-def test_a_task_without_a_milestone_goes_to_the_one_not_handed_over(world):
-    world.add(9, None, "To do", DEV)
-    state = State()
-    assert next(s for s in starts(world, state) if s.task == 9).milestone == 40
-    world.finish(1), world.finish(2)
-    assert next(s for s in starts(world, state) if s.task == 9).milestone == 41
+def test_a_task_without_a_milestone_goes_into_none(world):
+    world.add(9, None, TODO, DEV)
+    assert tasks_of(starts(world, State(), [Running(PM, None)])) == [1, 2, 9]
+    assert next(s for s in starts(world, State()) if s.task == 9).milestone is None
 
 
-def test_one_merge_at_a_time(world):
-    for task in (1, 2):
-        world.move(task, "Ready to merge", LEAD)
-    assert names(starts(world, State())) == [("plan", None), ("merge", 1)]
-    assert names(starts(world, State(), [Running(LEAD, "merge", 1)])) == [("plan", None)]
+def test_a_teammate_works_on_several_tasks_but_never_twice_on_one(world):
+    assert tasks_of(starts(world, State(), [Running(DEV, 1)])) == [2]
+    assert tasks_of(starts(world, State(), held={1})) == [2]
+    assert tasks_of(starts(world, State(), aside={(DEV, 1)})) == [2]
+
+
+@pytest.mark.parametrize("model", [None, "gpt"])
+def test_a_teammate_whose_model_is_unknown_here_gets_no_session(world, model):
+    world.mates[DEV][1] = model
+    assert tasks_of(starts(world, State())) == []
 
 
 def test_a_paused_project_starts_nothing_and_nothing_comes_back(world):
@@ -96,47 +134,22 @@ def test_a_paused_project_starts_nothing_and_nothing_comes_back(world):
     assert starts(world, state) == []
     world.paused = False
     world.hidden.clear()
-    assert ("develop", 1) not in names(starts(world, state))
-
-
-def run(world, state, task, end, *, hand_over=True, now=0.0):
-    start = next(s for s in starts(world, state, now=now) if s.task == task)
-    begin(state, start, world.answers(), now)
-    if hand_over:
-        world.pass_on(task)
-    return settle(state, world.team, start, end, world.answers()[start.agent], now)
-
-
-def test_a_run_without_a_hand_over_is_tried_once_more_then_stuck(world):
-    state = State()
-    assert run(world, state, 1, "ok", hand_over=False) == "stopped before handing over, once more"
-    assert next(s for s in starts(world, state) if s.task == 1).again
-    assert run(world, state, 1, "ok", hand_over=False).startswith("stuck")
-    assert 1 not in [s.task for s in starts(world, state)]
-    world.comment(1)
-    assert 1 in [s.task for s in starts(world, state)]
+    assert 1 not in tasks_of(starts(world, state))
 
 
 def test_errors_wait_then_stick(world):
     state = State()
     run(world, state, 1, "error", hand_over=False)
-    assert 1 not in [s.task for s in starts(world, state, now=59)]
+    assert 1 not in tasks_of(starts(world, state, now=59))
     run(world, state, 1, "error", hand_over=False, now=60)
-    assert 1 not in [s.task for s in starts(world, state, now=300)]
+    assert 1 not in tasks_of(starts(world, state, now=300))
     assert run(world, state, 1, "error", hand_over=False, now=361).startswith("stuck")
 
 
 def test_a_cut_counts_against_nothing(world):
     state = State()
-    for _ in range(30):
-        assert run(world, state, 1, "cut", hand_over=False) == "goes on later"
-    assert state.tasks[1].runs == 0
-
-
-def test_a_session_told_to_stop_that_does_counts_against_nothing(world):
-    state = State()
-    for _ in range(5):
-        assert run(world, state, 1, "asked", hand_over=False) == "goes on later"
+    for end in ("cut", "asked") * 15:
+        assert run(world, state, 1, end, hand_over=False) == "goes on later"
     assert (state.tasks[1].runs, state.tasks[1].last[DEV].tries) == (0, 0)
     assert run(world, state, 1, "asked") == "handed over"
 
@@ -144,10 +157,80 @@ def test_a_session_told_to_stop_that_does_counts_against_nothing(world):
 def test_a_run_whose_runner_was_killed_counts_against_nothing(world):
     state = State()
     run(world, state, 1, "ok")
-    begin(state, next(s for s in starts(world, state) if s.task == 1), world.answers(), 0)
+    begin(state, next(s for s in starts(world, state) if s.task == 1), world.view(), 0)
     assert state.tasks[1].runs == 2
-    text = json.dumps({"version": 1, **asdict(state)})
+    text = json.dumps({"version": 2, **asdict(state)})
     assert decode(text).tasks[1].runs == 1 and decode(text, at_work=True).tasks[1].runs == 2
+
+
+def test_work_sent_back_starts_again(world):
+    state = State()
+    assert run(world, state, 1, "ok") == "handed over"
+    assert names(s for s in starts(world, state) if s.task == 1) == [("reviewer", 1)]
+    begin(state, Start(REVIEWER, WORK, 1, world.tasks[1]["turn"], 40), world.view(), 0)
+    world.move(1, DOING, DEV)
+    assert names(s for s in starts(world, state) if s.task == 1) == [("dev", 1)]
+
+
+def test_the_limits_of_sessions_and_of_begun_tasks(make_team):
+    world = World(make_team(limits="sessions = 2\nunfinished_tasks = 1"), {40: [1, 2, 3]})
+    assert names(starts(world, State())) == [("lead", None), ("dev", 1)]
+    state = State(tasks={7: TaskState(log=[{}])})
+    world.add(7, 40, REVIEW, REVIEWER)
+    assert names(starts(world, state)) == [("lead", None), ("reviewer", 7)]
+    world.tasks[7]["waits"] = "question"
+    assert names(starts(world, state)) == [("lead", None), ("dev", 1)]
+
+
+def test_what_holds_back_no_new_work(world):
+    """What waits for a person: stuck, for its end, in nobody's or a person's hands."""
+    world.move(1, DOING, DEV)
+    state = State(tasks={1: TaskState(log=[{}])})
+    assert begun_open(state, world.view()) == 1
+    world.closing[1] = [1, "c"]
+    assert begun_open(state, world.view()) == 0
+    world.closing.clear()
+    world.tasks[1]["agent"] = "a person"
+    assert begun_open(state, world.view()) == 0
+    world.tasks[1]["agent"] = DEV
+    stick(state, world.view(), 1, 1, "you refused", "")
+    assert begun_open(state, world.view()) == 0
+
+
+def test_one_session_in_all_is_the_lead_first(world):
+    may = Allowance(single=True)
+    assert names(starts(world, State(), may=may)) == [("lead", None)]
+    assert starts(world, State(), [Running(PM, None)], may) == []
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_run_that_waits_for_its_packages_goes_on(world, answers):
+    state = State()
+    start = next(s for s in starts(world, state) if s.task == 1)
+    begin(state, start, world.view(), 0)
+    settle(state, world.team, start, "install", world.view() if answers else None, 0)
+    assert state.tasks[1].last[DEV].install and state.tasks[1].runs == 0
+
+
+def test_a_milestone_that_is_not_shown_yet_waits(make_team):
+    """Orylunex shows the first ten: the work of the next is no work without a milestone."""
+    world, state = World(make_team(), {m: [100 + m] for m in range(1, 12)}), State()
+    view = world.view()
+    view["milestones"] = view["milestones"][:10]
+    assert 111 not in tasks_of(choose(state, world.team, view, [], FREE, 0)) and state.order == []
+
+
+# ---------------- stuck ----------------
+
+
+def test_a_run_without_a_hand_over_is_tried_once_more_then_stuck(world):
+    state = State()
+    assert run(world, state, 1, "ok", hand_over=False) == "stopped before handing over, once more"
+    assert next(s for s in starts(world, state) if s.task == 1).again
+    assert run(world, state, 1, "ok", hand_over=False).startswith("stuck")
+    assert 1 not in tasks_of(starts(world, state))
+    world.comment(1)
+    assert 1 in tasks_of(starts(world, state))
 
 
 def test_twenty_runs_are_the_most(world):
@@ -156,61 +239,92 @@ def test_twenty_runs_are_the_most(world):
     assert run(world, state, 1, "ok", hand_over=False).startswith("stuck: 20 runs")
 
 
+def test_a_task_handed_round_for_ever_sticks(world):
+    state = State()
+    run(world, state, 1, "ok")
+    state.tasks[1].runs = 20
+    assert worn_out(state, world.team, world.view(), [1], lambda _: "t") == []  # not while a session is at work
+    assert [s.task for s in worn_out(state, world.team, world.view(), [], lambda _: "t")] == [1]
+    assert 1 not in tasks_of(starts(world, state))
+
+
 def test_a_task_stuck_after_it_took_a_note_stays_stuck(world):
     state = State()
     run(world, state, 1, "ok", hand_over=False)
     start = next(s for s in starts(world, state) if s.task == 1)
-    begin(state, start, world.answers(), 0)
+    begin(state, start, world.view(), 0)
     world.comment(1)
     state.tasks[1].last[DEV].turn = world.tasks[1]["turn"]  # the session was given it
-    assert settle(state, world.team, start, "ok", world.answers()[DEV], 0).startswith("stuck")
-    assert 1 not in [s.task for s in starts(world, state)] and state.tasks[1].stuck
+    assert settle(state, world.team, start, "ok", world.view(), 0).startswith("stuck")
+    assert 1 not in tasks_of(starts(world, state)) and state.tasks[1].stuck
 
 
-def test_a_purge_starts_no_pm(world):
+def test_a_stuck_task_wakes_the_lead_once_who_may_change_it(world):
     state = State()
-    begin(state, starts(world, state)[0], world.answers(), 0)
-    settle(state, world.team, Start(PM, "plan"), "ok", world.answers()[PM], 0)
-    world.pm |= {"turn": 0, "activity": 0}  # the newest events went with their task
-    assert None not in [s.task for s in starts(world, state, now=9000)]
+    lead_ran(state, world)
+    assert not lead_starts(world, state)
+    stick(state, world.view(), 1, world.tasks[1]["turn"], "its session keeps failing", "tip")
+    assert for_people(state) == [] and lead_starts(world, state)
+    begin(state, THE_LEAD, world.view(), 0)
+    assert for_people(state) == []  # the lead is still at work
+    world.move(1, DOING, REVIEWER)  # it gives the task to another one
+    settle(state, world.team, THE_LEAD, "ok", world.view(), 0)
+    assert names(s for s in starts(world, state) if s.task == 1) == [("reviewer", 1)]
+    # Stuck again where it was: the lead has nothing more to give, only a person frees it.
+    stick(state, world.view(), 1, world.tasks[1]["turn"], "its session keeps failing", "tip")
+    assert for_people(state) == [1] and for_people(state) == []
+    assert not lead_starts(world, state)
+    world.move(1, DOING, DEV)
+    assert 1 not in tasks_of(starts(world, state))
+    world.comment(1)
+    assert 1 in tasks_of(starts(world, state)) and state.tasks[1].stuck_at is None
 
 
-def test_work_sent_back_starts_again(world):
+def test_a_stuck_task_whose_branch_went_on_is_the_leads_again(world):
     state = State()
-    assert run(world, state, 1, "ok") == "handed over"
-    assert names(s for s in starts(world, state) if s.task == 1) == [("review", 1)]
-    begin(state, Start(LEAD, "review", 1, world.tasks[1]["turn"], 40), world.answers(), 0)
-    world.move(1, "In progress", DEV)
-    assert names(s for s in starts(world, state) if s.task == 1) == [("develop", 1)]
+    stick(state, world.view(), 1, 1, "x", "one")
+    world.move(1, DOING, REVIEWER)
+    observe(state, world.view())
+    stick(state, world.view(), 1, 1, "x", "two")
+    assert not state.tasks[1].stuck["only_person"]
 
 
-def test_the_limits_of_sessions_and_of_begun_tasks(make_team):
-    team = make_team(limits="sessions = 2\nunfinished_tasks = 1")
-    world = World(team, {40: [1, 2, 3]})
-    assert names(starts(world, State())) == [("plan", None), ("develop", 1)]
-    state = State(tasks={7: TaskState(log=[{}])})
-    world.add(7, 40, "Review", LEAD)
-    assert names(starts(world, state)) == [("plan", None), ("review", 7)]
-    world.tasks[7]["waits"] = "question"
-    world.hidden.add(7)
-    assert names(starts(world, state)) == [("plan", None), ("develop", 1)]
+def test_a_stuck_task_the_lead_left_so_is_for_people(world):
+    state = State()
+    stick(state, world.view(), 1, world.tasks[1]["turn"], "x", "")
+    lead_ran(state, world)
+    assert for_people(state) == [1]
 
 
-def test_one_session_in_all_is_the_pm_first(world):
-    may = Allowance(single=True)
-    assert names(starts(world, State(), may=may)) == [("plan", None)]
-    assert starts(world, State(), [Running(PM, "plan", None)], may) == []
+def test_every_task_stuck_wakes_the_lead_and_then_nobody(world):
+    state = State()
+    lead_ran(state, world)
+    for task in (1, 2):
+        stick(state, world.view(), task, world.tasks[task]["turn"], "setup failed", "")
+    assert names(starts(world, state)) == [("lead", None)]
+    lead_ran(state, world)
+    assert starts(world, state, now=5.0) == [] and for_people(state) == [1, 2]
 
 
-def test_the_pm_starts_for_something_new_only(world):
+def test_stuck_tasks_hold_no_new_one(make_team):
+    world, state = World(make_team(), {40: list(range(1, 9))}), State(order=[40])
+    for task in range(1, 6):
+        state.tasks[task] = TaskState(milestone=40, runs=2, last={DEV: Last(100 + task, "done")})
+        stick(state, world.view(), task, 100 + task, "you refused", "")
+    assert 6 in tasks_of(starts(world, state))
+
+
+# ---------------- the lead ----------------
+
+
+def test_the_lead_starts_for_something_new_only(world):
     state = State()
 
     def go(now, end="ok"):
-        found = [s for s in starts(world, state, now=now) if s.task is None]
-        if found:
-            begin(state, found[0], world.answers(), now)
-            settle(state, world.team, found[0], end, world.answers()[PM], now)
-        return bool(found)
+        due = lead_starts(world, state, now)
+        if due:
+            lead_ran(state, world, now, end)
+        return due
 
     assert go(0)
     assert not go(10)
@@ -227,50 +341,69 @@ def test_the_pm_starts_for_something_new_only(world):
     assert go(13010) and not go(13020)
 
 
-@pytest.mark.parametrize("answers", [True, False])
-def test_a_merge_that_waits_for_its_packages_keeps_its_work(world, answers):
+def test_an_approved_plan_wakes_the_lead(world):
+    """A decision is on no task: nothing else of the answer says so."""
     state = State()
-    world.add(7, 40, "Ready to merge", LEAD)
-    start = next(s for s in starts(world, state) if s.step == "merge")
-    begin(state, start, world.answers(), 0)
-    world.statuses[4] = "Merge"  # renamed meanwhile
-    settle(state, world.team, start, "install", world.answers()[LEAD] if answers else None, 0)
-    assert state.tasks[7].last[LEAD].install
+    lead_ran(state, world)
+    assert not lead_starts(world, state)
+    world.decided = 7
+    assert lead_starts(world, state)
+    lead_ran(state, world)
+    assert not lead_starts(world, state)
 
 
-def test_a_milestone_that_is_not_shown_yet_waits(make_team):
-    """Orylunex shows the first ten: the work of the next is no work without a milestone."""
-    world, state = World(make_team(), {m: [100 + m] for m in range(1, 12)}), State()
-    answers = world.answers()
-    for answer in answers.values():
-        answer["milestones"] = answer["milestones"][:10]
-    found = choose(state, world.team, answers, [], FREE, 0)
-    assert 111 not in [s.task for s in found] and state.order == []
+def test_a_lead_that_answers_nothing_is_started_once_more_then_told(world):
+    state = State()
+    world.pm["held"] = 2
+    assert lead_ran(state, world) == "ended"
+    assert next(s for s in starts(world, state) if s.task is None).again
+    assert lead_ran(state, world) == "stuck: 2 things still wait for it"
+    assert not lead_starts(world, state, 1e5)
+    world.pm["turn"] += 1
+    assert lead_starts(world, state)
 
 
-def test_stuck_tasks_and_those_of_people_hold_no_new_one(make_team):
-    world, state = World(make_team(), {40: list(range(1, 9))}), State(order=[40])
-    for task in range(1, 6):
-        state.tasks[task] = TaskState(milestone=40, runs=2, last={DEV: Last(100 + task, "develop", "done")})
-        stick(state, task, world.answers()[DEV], 100 + task, "you refused")
-    assert ("develop", 6) in names(starts(world, state))
+def test_a_lead_that_fails_is_tried_for_ever_and_later_each_time(world):
+    state, now, waits = State(), 0.0, []
+    for _ in range(5):
+        lead_ran(state, world, now, "error")
+        waits.append(state.lead.after - now)
+        assert not lead_starts(world, state, state.lead.after - 1)
+        now = state.lead.after
+        assert lead_starts(world, state, now)
+    assert waits == [60, 300, 1800, 1800, 1800]
 
 
-def test_after_a_restore_the_pm_hears_of_new_events(make_team):
+def test_a_branch_that_takes_nothing_in_wakes_the_lead_once(world):
+    state = State()
+    lead_ran(state, world)
+    state.apart["41:c"] = {"milestone": 41, "commit": "c", "of": "main", "files": ["a"], "told": False}
+    assert lead_starts(world, state)
+    lead_ran(state, world)
+    assert not lead_starts(world, state)
+
+
+def test_a_purge_starts_no_lead_and_a_restore_no_silence(make_team):
     world, state = World(make_team(), {}), State()
     world.pm |= {"turn": 900, "activity": 900}
-    begin(state, Start(PM, "plan"), world.answers(), 0)
-    settle(state, world.team, Start(PM, "plan"), "ok", world.answers()[PM], 0)
-    assert names(starts(world, state)) == []
+    world.decided = 9
+    lead_ran(state, world)
     world.pm |= {"turn": 450, "activity": 450}  # an older database: its numbers begin again lower
-    starts(world, state)
-    world.pm |= {"turn": 460, "activity": 460}
-    assert names(starts(world, state, now=1e6)) == [("plan", None)]
+    world.decided = 3
+    assert not lead_starts(world, state, 9000)
+    world.pm |= {"turn": 460}
+    assert lead_starts(world, state)
+    lead_ran(state, world)
+    world.decided = 4
+    assert lead_starts(world, state)
+
+
+# ---------------- the file of the state ----------------
 
 
 def test_the_state_survives_a_write_and_a_bad_file(tmp_path, world):
     store, state = Store(tmp_path / "s"), State()
-    begin(state, starts(world, state)[1], world.answers(), 0)
+    begin(state, starts(world, state)[1], world.view(), 0)
     store.save(state)
     again, bad = store.load()
     assert not bad and again.tasks[1].last[DEV].end == "cut"
@@ -281,6 +414,18 @@ def test_the_state_survives_a_write_and_a_bad_file(tmp_path, world):
         decode(json.dumps({"version": 99}))
 
 
+def test_the_state_of_an_older_runner_is_refused_and_stays(tmp_path):
+    store = Store(tmp_path / "s")
+    text = json.dumps({"version": 1, "tasks": {}, "pm": {}})
+    store.file.write_text(text)
+    with pytest.raises(OldStateError, match="Finish or drop that work first"):
+        store.load()
+    assert store.file.read_text() == text
+
+
+# ---------------- a whole project ----------------
+
+
 @pytest.mark.parametrize("seed", range(25))
 def test_a_project_is_worked_through_whatever_fails(make_team, seed):
     """No stall, no two sessions on one task, no task run without end, with sessions that fail in every way."""
@@ -289,12 +434,11 @@ def test_a_project_is_worked_through_whatever_fails(make_team, seed):
     running: list[Start] = []
     for _ in range(3000):
         now += 30
-        for start in starts(world, state, [Running(s.agent, s.step, s.task) for s in running], now=now):
-            assert start.task is None or start.task not in [s.task for s in running]
-            begin(state, start, world.answers(), now)
+        for start in starts(world, state, [Running(s.agent, s.task) for s in running], now=now):
+            assert start.task not in [s.task for s in running]
+            begin(state, start, world.view(), now)
             running.append(start)
         assert len([s for s in running if s.task is not None]) <= 3
-        assert len([s for s in running if s.step == "merge"]) <= 1
         if chance.random() < 0.05:  # the runner is killed
             for start in running:
                 settle(state, world.team, start, "cut", None, now)
@@ -302,14 +446,18 @@ def test_a_project_is_worked_through_whatever_fails(make_team, seed):
         if running:
             start = running.pop(chance.randrange(len(running)))
             end = chance.choices(["ok", "error", "cut"], [8, 1, 1])[0]
-            if start.task is None:
+            if start.task is None and end == "ok":
                 world.pm_works()
-            elif end == "ok" and chance.random() < 0.9:
+                for task_id, task in state.tasks.items():  # it gives some of the stuck tasks to another one
+                    row = world.tasks.get(task_id)
+                    if task.stuck and row and row["agent"] != PM and chance.random() < 0.5:
+                        world.move(task_id, REVIEW if row["status_name"] == TODO else DOING, REVIEWER)
+            elif start.task is not None and end == "ok" and chance.random() < 0.9:
                 world.pass_on(start.task, back=chance.random() < 0.2)
-            settle(state, world.team, start, end, world.answers()[start.agent], now)
-        for task_id, task in state.tasks.items():
-            if task.stuck and task_id in world.tasks:
-                world.comment(task_id)  # the owner answers
+            settle(state, world.team, start, end, world.view(), now, chance.choice(["same", "other"]))
+        for task_id in for_people(state):
+            if task_id in world.tasks:
+                world.comment(task_id)  # a person answers what they are told of, and nothing else
         if not world.tasks:
             break
     assert not world.tasks, "it stalled"

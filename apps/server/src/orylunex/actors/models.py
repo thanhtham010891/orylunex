@@ -85,6 +85,42 @@ class Actor:
         return {"id": self.id, "name": self.name, "kind": self.kind.value}
 
 
+@dataclass(frozen=True)
+class Teammate:
+    id: int
+    name: str
+    specialty: str | None
+    about: str
+    model: str | None
+    made_by_project: int | None
+
+
+@dataclass(frozen=True)
+class TeamLimits:
+    """What an admin allows a project's PM: teammates at once, their models; and how many were ever made there.
+    `project_version`: the version
+    of the project, which a change of them moves on."""
+
+    code: str
+    teammates: int
+    models: tuple[str, ...]
+    made: int
+    project_version: int
+
+
+@dataclass(frozen=True)
+class Team:
+    """Who works for a project, as people see it. `lead`: its PM, disabled or not. `unfinished`: how many unfinished
+    tasks each has there, by actor id. `version`: the
+    project's."""
+
+    limits: TeamLimits
+    lead: Actor | None
+    teammates: list[Teammate]
+    unfinished: dict[int, int]
+    version: int
+
+
 def actor_ref(actor: Actor | None) -> dict[str, Any] | None:
     """How an actor is referred to in history events and task lists."""
     return {"id": actor.id, "name": actor.name, "kind": actor.kind.value} if actor else None

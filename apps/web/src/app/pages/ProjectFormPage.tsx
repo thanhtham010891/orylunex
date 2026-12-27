@@ -1,6 +1,8 @@
 import { useParams } from "react-router";
 import { useIsAdmin } from "../../features/account";
+import { TeamSection } from "../../features/agents";
 import { ProjectActions, ProjectForm, useProject } from "../../features/projects";
+import { ProjectProposals } from "../../features/proposals";
 import { ColorDot } from "../../features/tasks";
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { blockingError } from "../../shared/api/refresh";
@@ -18,8 +20,8 @@ export function NewProjectPage() {
   );
 }
 
-/** The settings of a project: its name, code, color and statuses, starting and pausing its agents and, for an admin,
- * deleting it. */
+/** The settings of a project: its name, code, color and statuses, the team of its agents, pausing them and, for an
+ * admin, deleting it. */
 export function EditProjectPage() {
   const id = Number(useParams().projectId);
   const admin = useIsAdmin();
@@ -38,12 +40,14 @@ export function EditProjectPage() {
       <PageHeader title="Settings" crumbs={[{ label: project, to: `/projects/${id}` }, { label: "Settings" }]} />
       <ProjectForm key={id} project={data} />
       {/* By project: a dialog left open must not go on to the next one. */}
-      <ProjectActions
-        key={`actions-${id}`}
+      <TeamSection
+        key={`team-${id}`}
         project={data}
+        admin={admin}
         start={<StartOrbitButton project={id} />}
-        canDelete={admin}
+        proposals={<ProjectProposals project={id} />}
       />
+      <ProjectActions key={`actions-${id}`} project={data} canDelete={admin} />
     </>
   );
 }
