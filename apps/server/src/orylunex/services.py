@@ -110,7 +110,16 @@ def build_services(
     # Tasks and schedules read the org's time zone and trash retention through these, not by importing settings.
     settings = SettingsService(SettingsRepository(db), events, clock=clock, clean_statuses=clean_default_statuses)
     org_time = OrgTime(clock, settings.timezone)
-    dependencies = DependencyService(dependencies_repo, tasks_repo, events, clock=clock)
+    proposals_repo = ProposalRepository(db)
+    work = WorkService(WorkRepository(db), proposals_repo, actors_repo, clock=clock)
+    dependencies = DependencyService(
+        dependencies_repo,
+        tasks_repo,
+        events,
+        clock=clock,
+        change_guards=[work.check_not_merging],
+        link_hooks=[work.on_linked],
+    )
     schedules_repo = ScheduleRepository(db)
     plans, baselines = PlanRepository(db), BaselineRepository(db)
 
@@ -138,8 +147,6 @@ def build_services(
         week_start=week_start,
     )
     settings.week_start_hooks.append(schedules.on_week_start_changed)
-    proposals_repo = ProposalRepository(db)
-    work = WorkService(WorkRepository(db), proposals_repo, actors_repo, clock=clock)
     tasks = TaskService(
         tasks_repo,
         projects_repo,
@@ -151,8 +158,16 @@ def build_services(
         completion_hooks=[schedules.on_run_closed, work.on_closed],
         assignment_hooks=[work.on_assigned],
         change_guards=[work.check_not_merging],
+        trash_hooks=[work.on_trashed],
+        back_hooks=[work.on_back],
         trash_emptiers=[schedules.empty_trash],
     )
+
+    def leaves(project_id: int, actor_id: int) -> None:
+        """What an agent taken out of a project had left goes to its PM, or to nobody: no session works on it."""
+        tasks.hand_over(project_id, actor_id, actors.project_states([project_id])[project_id][0])
+
+    actors.leave_hooks.append(leaves)
     return Services(
         actors=actors,
         callers=CallerService(SessionTokenRepository(db), actors, clock=clock),

@@ -37,6 +37,7 @@ from orylunex.core.db import Database
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError, VersionConflictError
 from orylunex.core.http import StrictBody
 from orylunex.proposals.models import Basis
+from orylunex.proposals.service import MergingError
 
 log = logging.getLogger("orylunex.assistant")
 
@@ -231,8 +232,8 @@ class Toolbox:
                 log.info("tool %s: its bookkeeping was not written: %s", name, type(exc).__name__)
 
     def replay(self, name: str, arguments: dict[str, Any]) -> Replay:
-        """Runs the call of a proposal, inside the caller's transaction. A refusal by a rule is a ToolError; any other
-        error is the caller's to pass on."""
+        """Runs the call of a proposal, inside the caller's transaction. A refusal by a rule is a ToolError, but for a
+        merge at work (MergingError); any other error is the caller's to pass on."""
         self._refresh()
         tool = self.tools.get(name)
         if tool is None:
@@ -251,6 +252,9 @@ class Toolbox:
                 effects = self._access.writes.effects.found
                 basis = Gate.basis(view, effects)
         except (ToolError, *DOMAIN_ERRORS) as exc:
+            merging = exc.__cause__ or exc  # `about` names the item in an error of its own
+            if isinstance(merging, MergingError):
+                raise merging from None  # over in a minute: the proposal waits on
             text = explain(exc)
             if egress.error(name, text, named) is not text:
                 raise RuntimeError(f"The refusal of {name} names something it may not") from None

@@ -18,7 +18,7 @@ describe("the lead of a project is its project manager", () => {
   it("is not one of another project, nor a disabled one", () => {
     const elsewhere = agent(
       [
-        [1, "developer"],
+        [1, "teammate"],
         [2, "pm"],
       ],
       { id: "act_eeeeeeee" },

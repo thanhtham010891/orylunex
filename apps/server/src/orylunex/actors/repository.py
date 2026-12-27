@@ -3,7 +3,7 @@ import sqlite3
 from collections.abc import Iterable
 from datetime import datetime
 
-from orylunex.actors.models import Access, Actor, ActorKind, Role
+from orylunex.actors.models import Access, Actor, ActorKind
 from orylunex.core.acting import FIRST_ADMIN
 from orylunex.core.repository import Repository, dt, dt_required, id_chunks, inserted_id
 from orylunex.core.status import UNFINISHED_SQL
@@ -152,7 +152,6 @@ class ActorRepository(Repository):
         public_id: str,
         token_hash: str,
         created_at: datetime,
-        specialties: dict[int, str] | None = None,
     ) -> Actor:
         with self._db.transaction() as conn:
             cur = conn.execute(
@@ -160,7 +159,7 @@ class ActorRepository(Repository):
                 (name, created_at.isoformat(), public_id, token_hash),
             )
             actor_id = inserted_id(cur)
-            _put_projects(conn, actor_id, projects, specialties or {})
+            _put_projects(conn, actor_id, projects)
         return Actor(
             id=actor_id,
             name=name,
@@ -168,14 +167,11 @@ class ActorRepository(Repository):
             created_at=created_at,
             public_id=public_id,
             projects=dict(projects),
-            specialties=dict(specialties or {}),
         )
 
-    def set_access(
-        self, actor_id: int, version: int, projects: dict[int, str], specialties: dict[int, str] | None = None
-    ) -> bool:
-        """The agent's memberships (project id -> role, and its specialty in some), replacing the ones before; False,
-        changing nothing, if the agent is no longer at `version`."""
+    def set_access(self, actor_id: int, version: int, projects: dict[int, str]) -> bool:
+        """The agent's memberships (project id -> role), replacing the ones before; False, changing nothing, if the
+        agent is no longer at `version`."""
         with self._db.transaction() as conn:
             cur = conn.execute(
                 "UPDATE actors SET version = version + 1 WHERE id = ? AND version = ?", (actor_id, version)
@@ -186,13 +182,10 @@ class ActorRepository(Repository):
             conn.execute(
                 f"DELETE FROM actor_projects WHERE actor_id = ? AND project_id NOT IN ({marks})", (actor_id, *projects)
             )
-            _put_projects(conn, actor_id, projects, specialties or {})
-            # The seen marks of the projects it left, or only views now; a role changed
-            # otherwise keeps its mark.
-            kept = sorted(p for p, role in projects.items() if role != Role.VIEWER.value)
+            _put_projects(conn, actor_id, projects)
+            # The seen marks of the projects it left; a role changed keeps its mark.
             conn.execute(
-                f"DELETE FROM agent_seen WHERE actor_id = ? AND project_id NOT IN ({', '.join('?' * len(kept))})",
-                (actor_id, *kept),
+                f"DELETE FROM agent_seen WHERE actor_id = ? AND project_id NOT IN ({marks})", (actor_id, *projects)
             )
         return True
 
@@ -242,12 +235,11 @@ def _end_sessions(conn: sqlite3.Connection, actor_id: int) -> None:
     conn.execute("DELETE FROM session_tokens WHERE actor_id = ? OR opened_by = ?", (actor_id, actor_id))
 
 
-def _put_projects(
-    conn: sqlite3.Connection, actor_id: int, projects: dict[int, str], specialties: dict[int, str]
-) -> None:
-    """The memberships, new or changed: what a teammate is for and its model stay."""
+def _put_projects(conn: sqlite3.Connection, actor_id: int, projects: dict[int, str]) -> None:
+    """The memberships, new or changed. What a teammate is stays while it is one, and ends with that role."""
     conn.executemany(
-        "INSERT INTO actor_projects (actor_id, project_id, role, specialty) VALUES (?, ?, ?, ?)"
-        " ON CONFLICT (actor_id, project_id) DO UPDATE SET role = excluded.role, specialty = excluded.specialty",
-        [(actor_id, project_id, role, specialties.get(project_id)) for project_id, role in projects.items()],
+        "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (?, ?, ?)"
+        " ON CONFLICT (actor_id, project_id) DO UPDATE"
+        " SET role = excluded.role, specialty = NULL, about = '', model = NULL WHERE role <> excluded.role",
+        [(actor_id, project_id, role) for project_id, role in projects.items()],
     )

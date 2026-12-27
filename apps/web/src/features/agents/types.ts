@@ -22,15 +22,9 @@ export type TeamLimits = Schemas["TeamLimitsIn"];
 export type Model = TeamLimits["models"][number];
 export type LeadModel = Schemas["LeadChoice"]["model"];
 
-/** What each role may do, in the order of the choices. */
-export const ROLES: { value: Role; label: string; does: string }[] = [
-  { value: "pm", label: "Project manager", does: "Every tool: plans, moves dates, trashes tasks" },
-  { value: "developer", label: "Developer", does: "Works on its tasks: changes, comments, asks" },
-  { value: "tester", label: "Tester", does: "Works on its tasks: changes, comments, asks" },
-  { value: "viewer", label: "Viewer", does: "Reads only" },
-];
+const ROLES: Record<Role, string> = { pm: "Project manager", deputy: "Deputy", teammate: "Teammate" };
 
-export const roleLabel = (role: Role) => ROLES.find((r) => r.value === role)?.label ?? role;
+export const roleLabel = (role: Role) => ROLES[role];
 
 /** A project an agent can be a member of: what the page passes in. */
 export interface ProjectChoice {

@@ -3,6 +3,52 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
+## Unreleased
+
+**Read this before you upgrade a team of agents.** The upgrade of the database cannot be undone. `orylunex serve` keeps a
+copy of the file from before it, as always. To go back, follow "Go back to an older version" in the
+[README](README.md#later), all of its steps: what was done since is then lost.
+
+Before the upgrade, if you use `orylunex orbit`:
+
+1. Let the team finish the tasks it has begun, as far as you can, then stop it (Ctrl-C). Look that `git --version` says
+   2.38 or later.
+2. Look for work that is in no milestone yet: a task that was not merged has its commits only on its own branch
+   `orylunex/task-…`, and files that are not committed only in its worktree. Look at `git branch --no-merged main` (with
+   your base branch in place of `main`) and at `git status` in each folder of `git worktree list`. Commit what you need, and keep each such
+   branch under another name.
+3. Merge the branches `orylunex/m-…` you want to keep. Then remove the worktrees of the team (`git worktree remove`) and
+   delete the branches `orylunex/…`.
+
+After it:
+
+1. Look at **Team** in the settings of each project: how many teammates its PM may have, and on which models. It is 4,
+   or as many as the project had at work, on `sonnet` and `haiku`; agents that ran on `opus` are on `sonnet` now.
+2. A project without a PM has nobody who works: make an agent its PM.
+3. Write a new orbit file from Start orbit. `orylunex orbit` says what else of the old run is in the way.
+4. If you start `orylunex mcp` with `--max-changes`, choose the number again: it now counts for the whole project.
+
+What changed:
+
+- **A project manager forms its own team.** An admin adds only the PM of a project; the PM makes its teammates, each with
+  what it is for and a model, within the limits you set in the project's settings.
+- **The roles `developer`, `tester` and `viewer` are gone.** Developers and testers become teammates of their project, on
+  the model `sonnet`; viewers are members no longer, and only a PM can take their place. PMs, names and history stay.
+- **The token of an agent opens only the projects where it is the PM.** Teammates work through `orylunex orbit` only: an
+  agent you ran by hand as a developer or a tester can no longer connect to a project.
+- **Some decisions of a PM wait for you**, in Waiting for you and on the task: a milestone made, changed, closed or
+  trashed. Closing a task with code waits for the merge of that code. You approve, or send back with a reason.
+- `orylunex orbit` runs one PM and the teammates it makes. **Write the orbit file again** from Start orbit: a file of
+  before is refused, and says so. It works for a project from one repository at a time, and refuses partial clones,
+  reftable and git filters that run a file of the repository a session could change.
+- The daily limit of changes is counted per project, for all its agents together: 1,000 a day, where each agent had 200.
+- `orylunex actor add` and `set`: `--in 3` makes the agent the PM of project 3. `--in 3:developer:frontend` is refused.
+- The unfinished tasks of an agent you take out of a project go to its PM, or to nobody when it has none.
+- JSON API: `role` is `pm` or `teammate`, and `specialty` is no longer taken when an admin sets an agent's projects.
+  `POST /api/projects/{id}/orbit-file` takes the `lead` only, and `GET /api/questions/counts` counts the proposals that
+  wait for a person too.
+- MCP: the ready-made requests of a developer and a tester, and the header `X-Orylunex-Task`, are gone.
+
 ## 0.1.1 (beta)
 
 - **Settings in a file:** `config.toml`, in the folder of the database, takes the place of the environment variables you

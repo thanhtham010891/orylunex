@@ -240,16 +240,14 @@ class MemberView:
 
     def assignable(self, project_id: int, actor_id: int | None) -> None:
         """An agent assigns a task of a project to an active person or to an agent of that project only; anyone else is
-        not found, as an actor that does not exist. An agent that is disabled or only reads there is refused: the
-        task would wait for nobody."""
+        not found, as an actor that does not exist. A disabled agent is refused: the task would
+        wait for nobody."""
         if actor_id is None:
             return
         actor = self._f.actors.get(actor_id)
         if actor is None or (not _active_person(actor) and project_id not in actor.projects):
             raise not_found("Actor", actor_id)
-        if actor.kind == ActorKind.AGENT and (
-            actor.disabled_at is not None or actor.projects[project_id] == Role.VIEWER.value
-        ):
+        if actor.kind == ActorKind.AGENT and actor.disabled_at is not None:
             raise ToolError(CANNOT_TAKE_WORK.format(id=actor_id))
 
     # ---------------- the agent's own work ----------------
@@ -341,6 +339,11 @@ class MemberView:
     def last_decided(self, project_id: int) -> int:
         """The number of the last decision on a proposal of this agent in a project."""
         return self._f.proposals.last_decided(project_id, self.membership.agent.id)
+
+    def waits_person(self, project_id: int) -> int:
+        """How many proposals of a project wait for a person."""
+        self._inside(ProjectsIn(frozenset({project_id})))
+        return self._f.proposals.waiting_for_people().get(project_id, 0)
 
     def waits_to_end(self, project_id: int) -> set[int]:
         """The tasks of a project whose end, or going to the trash, waits to be agreed."""

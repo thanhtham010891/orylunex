@@ -3,6 +3,7 @@ an executor (assistant/executor.py, which the composition root gives: this packa
 
 import json
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any, Protocol
 
@@ -38,9 +39,13 @@ class AgentsPausedError(ConflictError):
 
 
 class MergingError(ConflictError):
-    """The code of a task is being merged: for a minute at most, nothing else changes the task or its closing."""
+    """The code of a task is being merged: for a minute at most, nothing else changes the task or its closing. What
+    was agreed meanwhile waits on."""
 
     code = "merging"
+
+
+NO_HOME = "Task {id} no longer blocks exactly one unfinished milestone: its code has nowhere to go"
 
 
 class CannotRunError(Exception):
@@ -52,7 +57,8 @@ class Executor(Protocol):
     """Runs the calls of proposals. Both are called inside a transaction."""
 
     def run(self, proposal: Proposal) -> None:
-        """Makes the changes as the proposer. CannotRunError, or AgentsPausedError."""
+        """Makes the changes as the proposer. CannotRunError, or what leaves it waiting: AgentsPausedError,
+        MergingError."""
 
     def show(self, proposal: Proposal) -> Shown:
         """What it would change now. Saves nothing."""
@@ -138,12 +144,16 @@ class ProposalService:
             raise NotFoundError(f"Proposal {proposal_id} not found")
         return found
 
-    @unit_of_work
     def show(self, proposal_id: int) -> tuple[Proposal, Shown, list[Proposal]]:
-        """A proposal, what it would change now while it waits, and the earlier ones of its chain. In a transaction, as
-        the call is tried: it is undone."""
+        """A proposal, what it would change now while it waits, and the earlier ones of its chain. The executor tries
+        the call in a transaction of its own and undoes it whole. In one here, that would be saved, though empty: every
+        open page would be rung (core/live.py), and ask for this again."""
         found = self.get(proposal_id)
         shown = self._executor.show(found) if found.waits and self._executor is not None else Shown()
+        if found.state == State.WAITS_MERGE and found.basis is not None and shown.problem is None:
+            homeless = [i for i, homes in self._proposals.homes(found.basis.closes).items() if homes != 1]
+            if homeless:
+                shown = replace(shown, problem=NO_HOME.format(id=homeless[0]))
         return found, shown, self._proposals.of_chain(found.chain_id, found.id)
 
     def waiting(self, project_id: int | None = None, task_id: int | None = None) -> list[Proposal]:
@@ -225,6 +235,7 @@ class ProposalService:
             return None
         if self._executor is None:
             raise RuntimeError("These services run no proposals")
+        self._proposals.merging(proposal_id, None)  # begun before, by a runner that stopped: not in its own way
         merge = next((m for m in self.mergeable(found.project_id) if m.proposal == proposal_id), None)
         problem = self._executor.show(found).problem
         if merge is None or problem is not None:
@@ -258,12 +269,13 @@ class ProposalService:
 
 
 def _same_act(tool: str, basis: Basis, other: Proposal) -> bool:
-    """Whether both change one thing, or are the same tool and change nothing that exists: a plan sent again."""
+    """Whether both change one thing; or change nothing that exists and are both a plan, or make a
+    milestone of the same title: the same sent again."""
     if other.basis is None:
         return False
     if basis.acts or other.basis.acts:
         return basis.clashes(other.basis)
-    return tool == other.tool
+    return tool == other.tool and (tool == "create_plan" or bool(basis.new_titles & other.basis.new_titles))
 
 
 def _person() -> int | None:

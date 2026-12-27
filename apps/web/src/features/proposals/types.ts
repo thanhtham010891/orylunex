@@ -8,3 +8,8 @@ export type Proposal = Schemas["ProposalOut"];
 export type ProposalDetail = Schemas["ProposalDetailOut"];
 export type Change = Schemas["ChangeOut"];
 export type PlanOutcome = Schemas["PlanOutcomeOut"];
+/** What a proposal's reader is told of its project: whether its agents are paused, and which statuses finish a task. */
+export interface ProjectOfProposals {
+  agents_paused_at: string | null;
+  statuses: { name: string; category: string }[];
+}

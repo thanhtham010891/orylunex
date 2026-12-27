@@ -17,7 +17,7 @@ from orylunex.assistant.toolbox import Replay, Toolbox
 from orylunex.core.db import Database
 from orylunex.proposals.models import Proposal, Shown
 from orylunex.proposals.repository import WorkRepository
-from orylunex.proposals.service import AgentsPausedError, CannotRunError
+from orylunex.proposals.service import AgentsPausedError, CannotRunError, MergingError
 
 GONE = "{name} is no longer the PM of this project"
 
@@ -58,7 +58,7 @@ class ToolExecutor:
                 raise _Undo
         except _Undo:
             return shown
-        except CannotRunError as exc:
+        except (CannotRunError, MergingError) as exc:
             return Shown(problem=str(exc))
 
     def _agreed_texts(self, proposal: Proposal) -> dict[int, str]:

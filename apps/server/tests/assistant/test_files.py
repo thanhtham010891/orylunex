@@ -71,24 +71,15 @@ def test_an_agent_reaches_the_files_of_its_projects_only(services, add, connect)
     in_a = add("In A")
     in_b = services.tasks.add("In B", project_id=services.projects.add("B").id)
     note = services.attachments.add(in_b.stored_id, "note.txt", b"secret plan")
-    tester = connect("tester")
-    assert tester("attach_text", id=in_a.id, filename="ok.txt", content="ok")["attachment"]["filename"] == "ok.txt"
+    pm = connect()
+    assert pm("attach_text", id=in_a.id, filename="ok.txt", content="ok")["attachment"]["filename"] == "ok.txt"
     with pytest.raises(ToolError, match=f"^Task {in_b.id} not found$"):
-        tester("read_attachment", task=in_b.id, attachment=note.id)
+        pm("read_attachment", task=in_b.id, attachment=note.id)
     with pytest.raises(ToolError, match=f"Task {in_b.id} not found"):
-        tester("attach_text", id=in_b.id, filename="x.txt", content="x")
+        pm("attach_text", id=in_b.id, filename="x.txt", content="x")
     # The attachment of an outside task, named with a member task, is not found either.
     with pytest.raises(ToolError, match=f"^Attachment {note.id} not found$"):
-        tester("read_attachment", task=in_a.id, attachment=note.id)
-
-
-def test_a_viewer_reads_but_does_not_attach(services, add, ask):
-    task = add("T")
-    note = services.attachments.add(task.stored_id, "note.txt", b"hello")
-    reader = ask
-    assert reader("read_attachment", task=task.id, attachment=note.id)["text"] == "hello"
-    with pytest.raises(ToolError, match="There is no tool named attach_text"):
-        reader("attach_text", id=task.id, filename="x.txt", content="x")
+        pm("read_attachment", task=in_a.id, attachment=note.id)
 
 
 def files_on_disk(services):
@@ -139,7 +130,7 @@ def test_a_refused_file_leaves_nothing_on_disk(services, add, agent):
 def test_the_limit_of_all_files_refuses_an_agent(services, add, connect):
     task = add("T")
     with pytest.raises(ToolError, match="Orylunex has no room for this file: ask a person"):
-        connect("developer", max_files_bytes=3)("attach_text", id=task.id, filename="a.txt", content="four")
+        connect(max_files_bytes=3)("attach_text", id=task.id, filename="a.txt", content="four")
     assert files_on_disk(services) == []
 
 
@@ -152,7 +143,7 @@ def test_offsets_count_the_characters_of_the_text_without_its_byte_order_mark(se
     assert agent("read_attachment", task=task.id, attachment=note.id, offset=6)["text"] == " ơi"
 
 
-def test_a_file_read_in_parts_is_read_from_disk_once(services, add, agent, monkeypatch):
+def test_a_file_read_in_parts_is_read_from_disk_once(services, add, do, monkeypatch):
     from orylunex.attachments.storage import FileStore
 
     monkeypatch.setattr("orylunex.assistant.files.MAX_READ", 2)
@@ -161,5 +152,5 @@ def test_a_file_read_in_parts_is_read_from_disk_once(services, add, agent, monke
     reads = []
     real = FileStore.read
     monkeypatch.setattr(FileStore, "read", lambda self, key: reads.append(key) or real(self, key))
-    parts = [agent("read_attachment", task=task.id, attachment=note.id, offset=o)["text"] for o in (0, 2, 4)]
+    parts = [do("read_attachment", task=task.id, attachment=note.id, offset=o)["text"] for o in (0, 2, 4)]
     assert (parts, len(reads)) == (["ab", "cd", "ef"], 1)

@@ -202,7 +202,7 @@ class ReadyRepository(Repository):
 
     def handover(self, me: int, project_id: int) -> list[int]:
         """The unfinished milestones whose tasks, at least one, are all finished, and on which no question of the PM
-        waits: it asks the people there or, once they approved, finishes the milestone."""
+        waits: it proposes to finish the milestone, which a person agrees to."""
         blockers = (
             "SELECT 1 FROM task_dependencies d JOIN tasks t ON t.id = d.blocked_by_id WHERE d.task_id = ms.id"
             " AND t.deleted_at IS NULL AND t.type <> 'milestone'"

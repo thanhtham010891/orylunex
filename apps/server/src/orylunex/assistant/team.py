@@ -6,7 +6,6 @@ from typing import Annotated, Any
 
 from pydantic import Field, StrictBool, StrictInt, StrictStr, model_validator
 
-from orylunex.actors.models import Role
 from orylunex.assistant.access.binding import Access
 from orylunex.assistant.access.refs import ProjectCode, QuestionRef, TaskRef
 from orylunex.assistant.errors import EITHER_ANSWER
@@ -173,14 +172,10 @@ class Team:
 
     def _mark(self, projects: ProjectsIn, top: int, now: datetime) -> None:
         """Leaves the seen marks of the covered projects to be written after the answer (Access.later): those not
-        paused, where the agent is not a viewer, with `top` and `now`, the newest event id and the time
+        paused, with `top` and `now`, the newest event id and the time
         read before the data."""
         membership, seen = self._a.membership, self._a.seen
-        covered = {
-            p: r
-            for p, r in membership.roles.items()
-            if p in projects.ids and p not in membership.paused and r != Role.VIEWER.value
-        }
+        covered = {p: r for p, r in membership.roles.items() if p in projects.ids and p not in membership.paused}
         if not covered:
             return
         briefs = {p.id: p.description for p in self._a.view.projects() if p.id in covered}
@@ -314,9 +309,8 @@ class Team:
         return [
             Tool(
                 "claim_task",
-                "Take a task to work on: it is assigned to you and, if it is open, set in progress. Take an unassigned"
-                " one only when nothing is assigned to you, and one of your specialty. Refused if it is assigned to"
-                " someone else, or if it changed since you read it (read it again).",
+                "Take a task to work on: it is assigned to you and, if it is open, set in progress. Refused if it is"
+                " assigned to someone else, or if it changed since you read it (read it again).",
                 ClaimTaskInput,
                 self.claim_task,
                 writes=True,
@@ -325,8 +319,8 @@ class Team:
             Tool(
                 "release_task",
                 "Give back a task assigned to you that you cannot finish: it is assigned to nobody, goes back to the"
-                " project's first Open status if it was in progress, and `reason` is added as a comment, for the PM"
-                " and whoever takes it next. One change. Refused if it is not assigned to you, is finished, or changed"
+                " project's first Open status if it was in progress, and `reason` is added as a comment, for"
+                " whoever has it next. One change. Refused if it is not assigned to you, is finished, or changed"
                 " since you read it.",
                 ReleaseTaskInput,
                 self.release_task,
@@ -335,7 +329,8 @@ class Team:
             ),
             Tool(
                 "ask_human",
-                "Ask a question about a task, when the Brief, the tasks and their history do not answer. It goes to the"
+                "Ask a question about a task, when the Brief, the tasks and their history do not answer. As a PM"
+                " without a plan yet, make a task for what you need to know, and ask about it. The question goes to the"
                 " PM of the task's project (`to`: \"pm\"); the PM's own questions, and those of a project without an"
                 ' active PM, go to the people (`to`: "owner"). A question to the PM goes to the people if it is not'
                 " answered within 4 hours. Never ask again what waits or was answered (`my_work`). Do not wait for the"

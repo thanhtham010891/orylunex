@@ -58,10 +58,9 @@ def test_a_lead_that_is_refused(lead):
         parse(SMALLEST.split("[lead]")[0] + f"[lead]\n{lead}\n", Path("orbit.toml"))
 
 
-@pytest.mark.parametrize("old", ['merge_status = "Ready to merge"', "agents = []"])
-def test_a_file_of_the_old_form_says_what_to_do(old):
+def test_a_file_of_the_old_form_says_what_to_do():
     with pytest.raises(InvalidError, match="Write it again from Start orbit"):
-        parse(f"{old}\n{SMALLEST}", Path("orbit.toml"))
+        parse(f"agents = []\n{SMALLEST}", Path("orbit.toml"))
 
 
 SMALLEST = """

@@ -18,11 +18,15 @@ ACCEPT = {"accept": "application/json, text/event-stream", "content-type": "appl
 
 @pytest.fixture
 def served(services, work, gateway_of):
-    """The app of the HTTP transport over the test database, for agents of project WK."""
+    """The app of the HTTP transport over the test database, for agents that are each the PM of a project: the first,
+    of WK."""
     gateway = gateway_of()
 
-    def agent(name, role="developer"):
-        made = services.actors.add_agent(name, {work.id: role})
+    def agent(name, leads=True):
+        led = {} if not leads else {work.id: "pm"}
+        if leads and services.actors.project_states([work.id])[work.id][0] is not None:
+            led = {services.projects.add(f"Of {name}").id: "pm"}
+        made = services.actors.add_agent(name, led)
         return {"x-orylunex-agent": made.actor.public_id, "authorization": f"Bearer {made.token}"}
 
     with TestClient(build_app(gateway, frozenset({"localhost", "testserver"})), base_url="http://localhost") as client:
@@ -53,18 +57,18 @@ def test_an_agent_calls_its_tools(served, add):
     )
     assert "Work on your own" in initialized["instructions"]
     tools = [t["name"] for t in result(rpc(client, dev, "tools/list"))["tools"]]
-    assert "create_tasks" in tools and "create_plan" not in tools
+    assert "create_tasks" in tools
     found = result(rpc(client, dev, "tools/call", {"name": "find_tasks", "arguments": {}}))
     assert json.loads(found["content"][0]["text"])["tasks"][0]["title"] == "Hello"
 
 
 def test_each_agent_gets_its_own_instructions_and_tools(served):
     client, agent = served
-    viewer, pm = agent("eyes", "viewer"), agent("boss", "pm")
+    idle, pm = agent("idle", leads=False), agent("boss")
     init = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}
-    assert "You can only read" in result(rpc(client, viewer, "initialize", init))["instructions"]
-    assert "You can only read" not in result(rpc(client, pm, "initialize", init))["instructions"]
-    assert "create_plan" not in [t["name"] for t in result(rpc(client, viewer, "tools/list"))["tools"]]
+    assert "You are in no project" in result(rpc(client, idle, "initialize", init))["instructions"]
+    assert "You are in no project" not in result(rpc(client, pm, "initialize", init))["instructions"]
+    assert "create_plan" not in [t["name"] for t in result(rpc(client, idle, "tools/list"))["tools"]]
     assert "create_plan" in [t["name"] for t in result(rpc(client, pm, "tools/list"))["tools"]]
 
 
@@ -134,8 +138,8 @@ def test_a_refusal_never_waits_for_a_running_tool_call(tmp_path, monkeypatch):
 
     db = Database(tmp_path / "org.db")
     services = build_services(db, tmp_path / "files")
-    project = services.projects.add("Work", code="WK")
-    made = [services.actors.add_agent(name, {project.id: "developer"}) for name in ("one", "two")]
+    projects = [services.projects.add(name) for name in ("One", "Two")]
+    made = [services.actors.add_agent(p.name.lower(), {p.id: "pm"}) for p in projects]
     one, two = ({"x-orylunex-agent": m.actor.public_id, "authorization": f"Bearer {m.token}"} for m in made)
     call = {"name": "find_tasks", "arguments": {}}
     started, finish, order = threading.Event(), threading.Event(), []
@@ -410,9 +414,9 @@ def test_server_discover_gives_each_agent_its_own_instructions(served):
     """Newer clients send `server/discover` instead of `initialize`: the SDK would answer with the instructions of
     the last `initialize`, maybe another agent's."""
     client, agent = served
-    viewer, pm = agent("eyes", "viewer"), agent("boss", "pm")
+    idle, pm = agent("idle", leads=False), agent("boss")
     init = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}
-    result(rpc(client, viewer, "initialize", init))
+    result(rpc(client, idle, "initialize", init))
     modern = {"mcp-protocol-version": LATEST_MODERN_VERSION, "mcp-method": "server/discover"}
     envelope = {
         "_meta": {
@@ -421,5 +425,5 @@ def test_server_discover_gives_each_agent_its_own_instructions(served):
             "io.modelcontextprotocol/clientInfo": {"name": "t", "version": "1"},
         }
     }
-    assert "You can only read" not in result(rpc(client, pm | modern, "server/discover", envelope))["instructions"]
-    assert "You can only read" in result(rpc(client, viewer | modern, "server/discover", envelope))["instructions"]
+    assert "You are in no project" not in result(rpc(client, pm | modern, "server/discover", envelope))["instructions"]
+    assert "You are in no project" in result(rpc(client, idle | modern, "server/discover", envelope))["instructions"]

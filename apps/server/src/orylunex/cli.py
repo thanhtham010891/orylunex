@@ -17,16 +17,16 @@ from orylunex.accounts.service import AccountService
 from orylunex.actors.cli import add_actor_commands, run_actor_command
 from orylunex.actors.connection import CREDENTIAL_VARIABLE
 from orylunex.actors.repository import ActorRepository
-from orylunex.actors.service import ActorService, NotAllowedError
+from orylunex.actors.service import NotAllowedError
 from orylunex.agents import agent_features
 from orylunex.config_cli import add_config_command, choose_settings
 from orylunex.core.db import Database, DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError
 from orylunex.core.files import lock_of, readable_by_others, take, why_no_database
-from orylunex.projects.repository import ProjectRepository
 from orylunex.runner.cli import add_orbit_command, run_orbit_command
 from orylunex.sample import NotEmptyError, add_sample_data
 from orylunex.service_cli import add_service_command, run_service_command
+from orylunex.services import build_services
 
 # The most changes the agents of a project may be allowed per day (`--max-changes`).
 MAX_CHANGES_LIMIT = 5000
@@ -324,9 +324,7 @@ def on_served_database(args: argparse.Namespace, run: Callable[[Database], None]
 
 def actor(args: argparse.Namespace) -> int:
     def run(db: Database) -> None:
-        projects = ProjectRepository(db)
-        actors = ActorService(ActorRepository(db), project_exists=lambda i: projects.get(i) is not None)
-        run_actor_command(args, actors, config.mcp_url())
+        run_actor_command(args, build_services(db, config.files_dir(args.db)).actors, config.mcp_url())
 
     return on_served_database(args, run)
 

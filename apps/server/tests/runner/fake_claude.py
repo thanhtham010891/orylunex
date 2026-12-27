@@ -61,6 +61,11 @@ if act == "detached":  # a command in a process group of its own, as Claude Code
     child = subprocess.Popen(["sleep", "60"], start_new_session=True)
     (HERE / "child").write_text(str(child.pid))
     time.sleep(60)
+if act == "daemon":  # what a test leaves behind, with all it inherited
+    child = subprocess.Popen(
+        ["sleep", "60"], start_new_session=True, close_fds=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    (HERE / "child").write_text(str(child.pid))
 if act in ("hang", "key"):
     time.sleep(60)
 if act == "limit":

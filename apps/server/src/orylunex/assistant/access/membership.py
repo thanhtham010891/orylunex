@@ -10,14 +10,15 @@ from orylunex.assistant.errors import PAUSED, ROLE_REFUSED, PausedError, ToolErr
 
 ProjectSet = frozenset[int]
 
-# The tools that reshape a plan or the team: kept for a project manager. A developer or a tester works on the tasks it
-# is given.
-PLANNING_TOOLS = frozenset({"create_plan", "shift_followers", "trash_tasks", "set_team"})
-# The tools of the PM of a project: answering its team, its views of the project, its reports to the people.
 # What a teammate may write, on the task it works on; the rest is said in a comment (writes_view.py).
 TEAMMATE_WRITES = frozenset({"update_tasks", "add_comment", "attach_text", "ask_human"})
-PM_TOOLS = frozenset({"get_proposal", "answer_question", "team_status", "project_health", "post_report"})
-PM_ONLY = PLANNING_TOOLS | PM_TOOLS
+# What only the PM of a project reads: its views of the project, and what became of its proposals.
+PM_READS = frozenset({"get_proposal", "team_status", "project_health"})
+
+
+def for_a_teammate(tool: str, writes: bool) -> bool:
+    return tool in TEAMMATE_WRITES if writes else tool not in PM_READS
+
 
 ProjectStates = Mapping[int, tuple[int | None, bool]]
 """{project id: (its active PM's actor id or None, whether its agents are paused)}, as ActorService.project_states
@@ -78,14 +79,8 @@ class Membership:
     def code_of(self, project_id: int) -> str:
         return next(c for c, p in self.codes.items() if p == project_id)
 
-    def writes_anywhere(self) -> bool:
-        return any(r != Role.VIEWER.value for r in self.roles.values())
-
-    def only_a_teammate(self) -> bool:
-        """Whether it writes as a teammate only."""
-        return {r for r in self.roles.values() if r != Role.VIEWER.value} == {Role.TEAMMATE.value}
-
-    def plans_anywhere(self) -> bool:
+    def leads(self) -> bool:
+        """Whether it is the PM of a project it reaches."""
         return Role.PM.value in self.roles.values()
 
     def pm_of(self, project_id: int | None) -> int | None:
@@ -102,11 +97,8 @@ class Membership:
             raise PausedError(PAUSED.format(code=self.code_of(project_id)))
 
     def check_role(self, tool: str, writes: bool, project_id: int) -> None:
-        """Refuses `tool` in a member project where the agent's role does not allow it: a viewer reads only, a
-        teammate writes on its work only, and only
-        a project manager reshapes a plan or uses the PM's own tools."""
+        """Refuses `tool` in a member project where the agent's role does not allow it: only its PM plans, forms the
+        team and uses the PM's own tools; a teammate writes on its work only."""
         role = self.roles[project_id]
-        if (writes and role == Role.VIEWER.value) or (tool in PM_ONLY and role != Role.PM.value):
-            raise ToolError(ROLE_REFUSED.format(role=role, code=self.code_of(project_id), tool=tool))
-        if writes and role == Role.TEAMMATE.value and tool not in TEAMMATE_WRITES:
+        if role != Role.PM.value and not for_a_teammate(tool, writes):
             raise ToolError(ROLE_REFUSED.format(role=role, code=self.code_of(project_id), tool=tool))

@@ -22,7 +22,6 @@ _OF_EVENTS = (
 )
 _ACTIVE = " AND t.project_id = m.project_id AND t.deleted_at IS NULL"
 _UNFINISHED = f" AND t.status IN {UNFINISHED_SQL}"
-_SAYS_WHO = "({0}.type = 'created' OR ({0}.type = 'updated' AND json_extract({0}.changes, '$.assignee') IS NOT NULL))"
 _QUESTION = "SELECT 1 FROM questions q WHERE q.id = json_extract(e.changes, '$.question_id')"
 
 
@@ -57,14 +56,6 @@ def _reasons(me: int, before: str) -> list[tuple[str, str, tuple[object, ...]]]:
             f"{_ACTIVE} AND e.type = 'commented'"
             " AND EXISTS (SELECT 1 FROM actor_mentions am WHERE am.event_id = e.id AND am.actor_id = ?)",
             (me,),
-        ),
-        (
-            "unassigned",
-            f" AND m.role = 'developer'{_ACTIVE}{_UNFINISHED} AND t.assignee_id IS NULL AND t.type <> 'milestone'"
-            # The event that left it unassigned: the last that said who has it. So the agent's own release never counts.
-            f" AND {_SAYS_WHO.format('e')} AND NOT EXISTS (SELECT 1 FROM events l WHERE l.task_id = t.id"
-            f" AND l.id > e.id AND {_SAYS_WHO.format('l')})",
-            (),
         ),
         ("question", f" AND m.role = 'pm'{_ACTIVE} AND e.type = 'asked' AND EXISTS ({_QUESTION}{waits})", waits_params),
         (

@@ -7,10 +7,10 @@ from orylunex.actors.models import ActorKind, Role
 from orylunex.actors.repository import ActorRepository
 from orylunex.core.clock import Clock, utcnow
 from orylunex.core.repository import unit_of_work
-from orylunex.proposals.models import Proposal, State, Work
+from orylunex.proposals.models import Basis, Proposal, State, Touch, Work
 from orylunex.proposals.repository import ProposalRepository, WorkRepository
-from orylunex.proposals.service import MergingError
-from orylunex.tasks.models import Task
+from orylunex.proposals.service import NO_HOME, MergingError
+from orylunex.tasks.models import Task, TaskType
 
 
 class WorkService:
@@ -67,7 +67,24 @@ class WorkService:
             raise MergingError(f"The code of task {task.id} is being merged: try again in a minute")
 
     def on_closed(self, task: Task, _at: datetime) -> None:
+        """Whoever finishes a task has decided: what waits to do it would undo a later word, if it is reopened."""
         self.text_agreed(task.stored_id)
+        status = Touch("status", (task.stored_id,))
+        self._void(task, f"Task {task.id} was finished", lambda basis: status in basis.touches)
+        self._void_homeless(task)
+
+    def on_trashed(self, task: Task) -> None:
+        """Nothing that names a task in the trash can be done, nor may it be done later unasked."""
+        self._void(task, f"Task {task.id} was moved to the trash", lambda basis: task.stored_id in basis.task_ids)
+        self._void_homeless(task)
+
+    def on_linked(self, task: Task, _blocker: Task) -> None:
+        """A task whose end waits for its merge has to block one unfinished milestone, when the link is changed."""
+        self._void_homeless(task, gone=False)
+
+    def on_back(self, task: Task) -> None:
+        """A milestone reopened, restored or put in the project: the code of a task may have two to go to now."""
+        self._void_homeless(task, gone=False)
 
     def on_assigned(self, task: Task) -> None:
         """A task given back to a teammate is no longer to be closed."""
@@ -80,9 +97,31 @@ class WorkService:
             self._void_closings(task, f"Task {task.id} was given to {actor.name}", lambda _: True)
 
     def _void_closings(self, task: Task, reason: str, which: Callable[[Proposal], bool]) -> None:
-        if task.project_id is None:
-            return
-        for proposal in self._proposals.waiting(task.project_id):
-            closes = proposal.basis is not None and task.stored_id in proposal.basis.closes
-            if closes and which(proposal):
-                self._proposals.end(proposal.id, State.VOID, reason, None, self._clock())
+        for proposal in self._waiting(task.project_id):
+            if proposal.basis is not None and task.stored_id in proposal.basis.closes and which(proposal):
+                self._end(proposal, reason)
+
+    def _void(self, task: Task, reason: str, which: Callable[[Basis], bool]) -> None:
+        for proposal in self._waiting(task.project_id):
+            if proposal.basis is not None and which(proposal.basis):
+                self._end(proposal, reason)
+
+    def _void_homeless(self, milestone: Task, *, gone: bool = True) -> None:
+        """After a change of a milestone: the closings whose code now has nowhere to go, which would wait for ever.
+        `gone`: it is being finished or trashed, which is not stored yet."""
+        if milestone.type == TaskType.MILESTONE:
+            self._end_homeless(milestone.project_id, milestone.stored_id if gone else 0)
+
+    def _end_homeless(self, project_id: int | None, without: int = 0) -> None:
+        for proposal in self._waiting(project_id):
+            if proposal.state != State.WAITS_MERGE or proposal.basis is None:
+                continue
+            for task_id, homes in self._proposals.homes(proposal.basis.closes, without).items():
+                if homes != 1:
+                    self._end(proposal, NO_HOME.format(id=task_id))
+
+    def _waiting(self, project_id: int | None) -> list[Proposal]:
+        return [] if project_id is None else self._proposals.waiting(project_id)
+
+    def _end(self, proposal: Proposal, reason: str) -> None:
+        self._proposals.end(proposal.id, State.VOID, reason, None, self._clock())

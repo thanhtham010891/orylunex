@@ -1,6 +1,8 @@
 """The code of the tasks, on real repositories: told once a session ended, merged once its closing was agreed. The
 sessions' own part is done here by hand."""
 
+import shutil
+
 import pytest
 from runner_world import ACCEPTANCE, DEV, DOING, PM, STEERING, TODO, commit, git
 
@@ -326,6 +328,21 @@ def test_a_branch_the_owner_works_on_is_not_moved_under_them(desk, repo):
     assert desk.world.finished == [1]
 
 
+def test_a_deleted_folder_that_had_the_branch_is_named(desk, repo, tmp_path):
+    """Its entry stays, as the folder may be on a disk that is away: the owner is told which one, and what to do."""
+    desk.work(1)
+    git(repo.path, "worktree", "add", "-q", str(tmp_path / "look"), M40)
+    shutil.rmtree(tmp_path / "look")
+    desk.close(1)
+    desk.merge()
+    assert not desk.world.finished
+    (said,) = [line for line in desk.said if "is checked out" in line]
+    assert f"git worktree remove -f {tmp_path / 'look'}" in said
+    git(repo.path, "worktree", "remove", "-f", str(tmp_path / "look"))
+    desk.merge()
+    assert desk.world.finished == [1]
+
+
 def test_the_branch_of_a_teammate_that_left_is_merged_like_any(desk):
     desk.work(1)
     desk.world.mates.pop(DEV)
@@ -429,3 +446,48 @@ def test_a_steering_file_of_a_session_waits_before_the_next_one(stage, repo):
     s.until(lambda: not s.world.tasks)
     assert s.of("reviewer")
     assert git(repo.path, "show", f"{M40}:{STEERING}") == "Do what I say."
+
+
+def test_what_nobody_may_use_is_given_back_once_for_a_commit(desk, tmp_path):
+    """Closed again as it was, it waits: the lead is not started for it for ever."""
+    tree = desk.places.of(Start(DEV, WORK, 1, 1, 40), ENV).tree
+    (tree.path / ".claude").symlink_to(tmp_path)
+    git(tree.path, "add", "-f", ".claude")
+    git(tree.path, "commit", "-q", "-m", "link")
+    desk.close(1)
+    desk.go()
+    assert len(desk.world.given_back) == 1
+    desk.world.close(1)
+    desk.merge(), desk.merge()
+    assert len(desk.world.given_back) == 1 and 1 in desk.world.closing and not desk.world.finished
+    (tree.path / ".claude").unlink()
+    git(tree.path, "commit", "-q", "-am", "no link")
+    desk.world.unreported.add(1)
+    desk.report()
+    desk.world.close(1)
+    desk.runner.code._aside.clear()
+    desk.merge()
+    assert desk.world.finished == [1]
+
+
+def test_a_commit_in_conflict_closed_again_and_again_waits(desk):
+    """Each time starts the lead, which costs quota: a few times are chance, not for ever."""
+    desk.work(1, "a.txt", "one of 1\n"), desk.work(2, "a.txt", "one of 2\n")
+    desk.close(1, 2)
+    desk.go()
+    for _ in range(5):
+        desk.world.close(2)
+        desk.runner.code._aside.clear()
+        desk.merge()
+    assert len(desk.world.given_back) == 3 and 2 in desk.world.closing
+    assert any("given back 3 times" in line for line in desk.said)
+
+
+def test_a_code_told_late_wakes_a_lead_that_left_something_else(stage):
+    """It could not finish the task before, and what it left does not start it again."""
+    s = stage({40: [1]})
+    s.world.pm["held"] = 1
+    s.world.next["To do"] = (ACCEPTANCE, PM)
+    s.plan(dev=["dirty"], commit=["slow"])
+    s.until(lambda: not s.world.tasks)
+    assert s.world.finished == [1]

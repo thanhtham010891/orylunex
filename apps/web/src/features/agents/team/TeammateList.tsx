@@ -11,12 +11,13 @@ export function TeammateList({ team, project, admin }: { team: Team; project: nu
   const dismiss = useDismiss();
   const { run } = useActionToast();
   const { teammates, lead } = team;
+  const active = teammates.filter((t) => !t.disabled).length;
   return (
     <div className="grid gap-3 p-6">
       <h3 className="label">
         Teammates{" "}
         <span className="font-normal text-muted">
-          {teammates.length} of {team.max_teammates}
+          {active} of {team.max_teammates}
         </span>
       </h3>
       {teammates.length === 0 ? (
@@ -28,6 +29,7 @@ export function TeammateList({ team, project, admin }: { team: Team; project: nu
               <div className="min-w-0 flex-1 text-[13px]">
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium break-words">{t.name}</span>
+                  {t.disabled && <span className="chip text-fg-2">Disabled</span>}
                   {t.specialty && <span className="chip">{t.specialty}</span>}
                   {t.model && <span className="chip">{t.model}</span>}
                   {t.unfinished > 0 && (

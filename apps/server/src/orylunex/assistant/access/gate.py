@@ -31,7 +31,8 @@ NOBODY, OTHER_PM, BOTH = Needs(), Needs(other_pm=True), Needs(other_pm=True, per
 
 
 def needs(e: Effect) -> Needs:
-    if e.milestone and (e.act in ("make", "trash") or e.closes or e.reopens or MILESTONE_FIELDS & e.fields.keys()):
+    ends = e.closes or e.reopens or (e.finished and "status" in e.fields)  # the last: Done or Skipped is an outcome
+    if e.milestone and (e.act in ("make", "trash") or ends or MILESTONE_FIELDS & e.fields.keys()):
         return BOTH
     if e.act in ("make", "trash", "link", "unlink", "team") or e.closes or e.reopens or e.shifted:
         return OTHER_PM
@@ -89,7 +90,7 @@ class Gate:
             if work.code == "unreported":
                 raise ToolError(NOT_REPORTED.format(id=task_id))
             if work.code == "commit":
-                if len(effects) > 1 or effects[0].fields.keys() != {"status"}:
+                if len(effects) > 1 or not _only_ends(effects[0]):
                     raise ToolError(CODE_ALONE.format(id=task_id))
                 self._check_milestone(view, task_id)
                 commit = work.commit
@@ -100,3 +101,9 @@ class Gate:
         blocks, _, _ = self._f.dependencies.blocking_within(task_id, frozenset({task.project_id or 0}), MAX_BLOCKED)
         if sum(t.type == TaskType.MILESTONE and t.is_open for t in blocks) != 1:
             raise ToolError(CODE_NOWHERE.format(id=task_id))
+
+
+def _only_ends(e: Effect) -> bool:
+    """Whether a change is the end of a task and nothing else: that of a pending one also clears when it resumes."""
+    others = e.fields.keys() - {"status"}
+    return not others or (others == {"resume_on"} and e.fields["resume_on"][1] is None)

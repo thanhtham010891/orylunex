@@ -14,7 +14,7 @@ const PM: Agent = {
   id: "act_pppppppp",
   actor_id: 2,
   name: "pm-bot",
-  projects: [membership(1, "pm"), membership(2, "tester")],
+  projects: [membership(1, "pm"), membership(2, "pm")],
   disabled: false,
   made_by_project: null,
   created_at: "2026-12-01T00:00:00+00:00",
@@ -25,7 +25,7 @@ const DEV: Agent = {
   id: "act_dddddddd",
   actor_id: 3,
   name: "dev-bot",
-  projects: [membership(1, "developer")],
+  projects: [membership(1, "teammate")],
   version: 5,
 };
 const PROJECTS = [

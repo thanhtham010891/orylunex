@@ -12,6 +12,7 @@ from orylunex.assistant.errors import not_found
 from orylunex.assistant.features import Features
 from orylunex.assistant.session_texts import text_of
 from orylunex.proposals.models import Proposal
+from orylunex.tasks.models import TaskType
 
 SECONDS = int(LIVES.total_seconds())
 MAX_FILES_SAID = 20
@@ -43,6 +44,8 @@ class RunnerRecords:
         if task_id is not None:
             task = self._view.task(task_id)
             if task.project_id != project_id or task.assignee_id != actor_id or not task.is_open:
+                raise not_found("Task", task_id)
+            if task.type == TaskType.MILESTONE:  # what it says was agreed with a person
                 raise not_found("Task", task_id)
             self._f.work.opened(task_id)
         session, token = self._f.callers.open(self._me, actor_id, project_id, kind, task_id)

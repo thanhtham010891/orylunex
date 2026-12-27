@@ -15,12 +15,23 @@ const DEV: Agent = {
   created_at: "2026-12-01T00:00:00+00:00",
   version: 3,
 };
-const PROJECTS = [{ id: 1, name: "Web" }];
+const PROJECTS = [
+  { id: 1, name: "Web" },
+  { id: 2, name: "API" },
+];
 
 function open(routes: Parameters<typeof fakeApi>[0]) {
   const calls = fakeApi({ "GET /api/agents": () => [DEV], ...routes });
   renderApp(<AgentList projects={PROJECTS} adding={false} onAddingDone={() => undefined} />);
   return calls;
+}
+
+/** Its card with the form of its projects open. */
+async function edit(agent: Agent, routes: Parameters<typeof fakeApi>[0] = {}) {
+  const calls = open({ "GET /api/agents": () => [agent], ...routes });
+  const card = await screen.findByRole("listitem", { name: agent.name });
+  fireEvent.click(within(card).getByRole("button", { name: "Edit projects" }));
+  return { calls, card, form: within(card).getByRole("form", { name: `Projects of ${agent.name}` }) };
 }
 
 describe("AgentList: every change carries the version of the agent it was asked on", () => {
@@ -67,53 +78,51 @@ describe("AgentList: every change carries the version of the agent it was asked 
   });
 
   it("shows the projects someone saved meanwhile, and saves on top of them the second time", async () => {
-    const theirs: Agent = { ...DEV, projects: [{ project_id: 1, role: "pm", specialty: null }], version: 4 };
+    const theirs: Agent = { ...DEV, projects: [{ project_id: 2, role: "pm", specialty: null }], version: 4 };
     let tries = 0;
-    const calls = open({
+    const { calls, form } = await edit(DEV, {
       "PUT /api/agents/act_7f3k9q2x/access": ({ body }) =>
         ++tries === 1
           ? { status: 409, body: { detail: "changed", code: "version_conflict", current: theirs } }
           : { ...theirs, ...(body as object), version: 5 },
     });
-    const card = await screen.findByRole("listitem", { name: "dev-bot" });
-    fireEvent.click(within(card).getByRole("button", { name: "Edit projects" }));
-    const form = within(card).getByRole("form", { name: "Projects of dev-bot" });
     fireEvent.click(within(form).getByRole("button", { name: "Add a project" }));
     fireEvent.change(within(form).getByLabelText("Project"), { target: { value: "1" } });
-    fireEvent.change(within(form).getByLabelText("Role in the project"), { target: { value: "viewer" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save projects" }));
     expect((await within(form).findByRole("alert")).textContent).toBe(CONFLICT_TEXT);
-    expect(within(form).getByLabelText<HTMLSelectElement>("Role in the project").value).toBe("pm");
+    expect(within(form).getByLabelText<HTMLSelectElement>("Project").value).toBe("2");
     fireEvent.click(within(form).getByRole("button", { name: "Save projects" }));
     await waitFor(() => expect(tries).toBe(2));
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
-      { projects: [{ project_id: 1, role: "viewer", specialty: null }], version: 3 },
-      { projects: [{ project_id: 1, role: "pm", specialty: null }], version: 4 },
+      { projects: [{ project_id: 1, role: "pm" }], version: 3 },
+      { projects: [{ project_id: 2, role: "pm" }], version: 4 },
     ]);
   });
 
-  it("saves a specialty with the role, and shows it beside the role", async () => {
-    let saved = DEV;
-    const calls = open({
-      "GET /api/agents": () => [saved],
-      "PUT /api/agents/act_7f3k9q2x/access": ({ body }) => (saved = { ...DEV, ...(body as object), version: 4 }),
-    });
-    const card = await screen.findByRole("listitem", { name: "dev-bot" });
-    fireEvent.click(within(card).getByRole("button", { name: "Edit projects" }));
-    const form = within(card).getByRole("form", { name: "Projects of dev-bot" });
+  it("keeps it a teammate where a PM has it, unless it becomes the PM there", async () => {
+    const helps: Agent = {
+      ...DEV,
+      projects: [
+        { project_id: 1, role: "teammate", specialty: "api" },
+        { project_id: 2, role: "teammate", specialty: null },
+      ],
+    };
+    const { calls, form, card } = await edit(helps, { "PUT /api/agents/act_7f3k9q2x/access": () => helps });
+    expect(within(form).queryByLabelText("Project")).toBeNull();
     fireEvent.click(within(form).getByRole("button", { name: "Add a project" }));
-    fireEvent.change(within(form).getByLabelText("Project"), { target: { value: "1" } });
-    const specialty = within(form).getByLabelText<HTMLInputElement>("Specialty in the project");
-    expect(specialty.maxLength).toBe(20);
-    fireEvent.change(specialty, { target: { value: "  frontend " } });
+    fireEvent.change(within(form).getByLabelText("Project"), { target: { value: "2" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save projects" }));
-    expect(await within(card).findByText(/\(frontend\) in Web/)).toBeTruthy();
-    expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
-      { projects: [{ project_id: 1, role: "developer", specialty: "frontend" }], version: 3 },
-    ]);
+    expect(await within(card).findByText("Teammate (api) in Web")).toBeTruthy();
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({
+      projects: [
+        { project_id: 2, role: "pm" },
+        { project_id: 1, role: "teammate" },
+      ],
+      version: 3,
+    });
   });
 
-  it("shows who is a project's PM beside its row, and the refusal of a second PM", async () => {
+  it("names the PM of a project another agent leads, which cannot be chosen, and shows a refusal", async () => {
     const lead: Agent = {
       ...DEV,
       id: "act_pm000001",
@@ -121,41 +130,73 @@ describe("AgentList: every change carries the version of the agent it was asked 
       name: "lead-bot",
       projects: [{ project_id: 1, role: "pm", specialty: null }],
     };
-    const refusal = "Project WEB already has a PM: lead-bot. Make that agent something else first.";
-    fakeApi({
+    const { form } = await edit(DEV, {
       "GET /api/agents": () => [DEV, lead],
+      // Someone made one meanwhile.
       "PUT /api/agents/act_7f3k9q2x/access": () => ({
         status: 409,
-        body: { detail: "server text", code: "one_pm", project: "WEB", pm: "lead-bot" },
+        body: { detail: "server text", code: "one_pm", project: "API", pm: "api-bot" },
       }),
     });
-    renderApp(<AgentList projects={PROJECTS} adding={false} onAddingDone={() => undefined} />);
-    const card = await screen.findByRole("listitem", { name: "dev-bot" });
-    fireEvent.click(within(card).getByRole("button", { name: "Edit projects" }));
-    const form = within(card).getByRole("form", { name: "Projects of dev-bot" });
     fireEvent.click(within(form).getByRole("button", { name: "Add a project" }));
-    expect(within(form).queryByText(/PM:/)).toBeNull();
-    fireEvent.change(within(form).getByLabelText("Project"), { target: { value: "1" } });
-    expect(within(form).getByText("PM: lead-bot")).toBeTruthy();
-    fireEvent.change(within(form).getByLabelText("Role in the project"), { target: { value: "pm" } });
+    const taken = within(form).getByRole<HTMLOptionElement>("option", { name: "Web (PM: lead-bot)" });
+    expect(taken.disabled).toBe(true);
+    expect(within(form).getByRole<HTMLOptionElement>("option", { name: "API" }).disabled).toBe(false);
+    fireEvent.change(within(form).getByLabelText("Project"), { target: { value: "2" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save projects" }));
-    expect((await within(form).findByRole("alert")).textContent).toBe(refusal);
+    expect((await within(form).findByRole("alert")).textContent).toBe(
+      "Project API already has a PM: api-bot. Take that agent out of the project first.",
+    );
   });
 
   it("does not name the agent itself as the PM of its own project", async () => {
-    const pm: Agent = { ...DEV, projects: [{ project_id: 1, role: "pm", specialty: null }] };
-    fakeApi({ "GET /api/agents": () => [pm] });
-    renderApp(<AgentList projects={PROJECTS} adding={false} onAddingDone={() => undefined} />);
-    const card = await screen.findByRole("listitem", { name: "dev-bot" });
-    fireEvent.click(within(card).getByRole("button", { name: "Edit projects" }));
-    expect(within(card).queryByText(/PM:/)).toBeNull();
+    const { form } = await edit({ ...DEV, projects: [{ project_id: 1, role: "pm", specialty: null }] });
+    expect(within(form).getByRole("option", { name: "Web" })).toBeTruthy();
+  });
+});
+
+describe("AgentList: an agent that leads no project", () => {
+  it("is said to open none with its token; only a teammate is offered no new one", async () => {
+    const teammate: Agent = {
+      ...DEV,
+      id: "act_old00001",
+      name: "old-bot",
+      projects: [{ project_id: 1, role: "teammate", specialty: null }],
+    };
+    const lead: Agent = {
+      ...DEV,
+      id: "act_pm000001",
+      name: "lead-bot",
+      projects: [...teammate.projects, { project_id: 2, role: "pm", specialty: null }],
+    };
+    open({ "GET /api/agents": () => [DEV, teammate, lead] });
+    const row = async (name: string) => within(await screen.findByRole("listitem", { name }));
+    const opensNone = /^Its token opens no project/;
+    expect((await row("dev-bot")).getByText(opensNone)).toBeTruthy();
+    expect((await row("dev-bot")).getByRole("button", { name: "New token" })).toBeTruthy();
+    expect((await row("old-bot")).getByText(opensNone)).toBeTruthy();
+    expect((await row("old-bot")).queryByRole("button", { name: "New token" })).toBeNull();
+    expect((await row("lead-bot")).queryByText(opensNone)).toBeNull();
+    expect((await row("lead-bot")).getByRole("button", { name: "New token" })).toBeTruthy();
   });
 });
 
 describe("AgentList: the teammates a project manager made", () => {
   it("are not listed, as they have no token: it says where they are", async () => {
     open({
-      "GET /api/agents": () => [DEV, { ...DEV, id: "act_mate", actor_id: 5, name: "web-1", made_by_project: 1 }],
+      "GET /api/agents": () => [
+        DEV,
+        {
+          ...DEV,
+          id: "act_mate",
+          actor_id: 5,
+          name: "web-1",
+          made_by_project: 1,
+          projects: [{ project_id: 1, role: "teammate", specialty: null }],
+        },
+        // Dismissed: kept for the history only.
+        { ...DEV, id: "act_gone", actor_id: 6, name: "api-1", made_by_project: 1 },
+      ],
     });
     expect(await screen.findByRole("listitem", { name: "dev-bot" })).toBeTruthy();
     expect(screen.queryByRole("listitem", { name: "web-1" })).toBeNull();

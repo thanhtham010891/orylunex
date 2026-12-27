@@ -20,7 +20,7 @@ from orylunex.runner.choose import WORK
 from orylunex.runner.git import Repo, Worktree
 from orylunex.runner.guard import cache_variables
 from orylunex.runner.orbitfile import PRIVATE, Team
-from orylunex.runner.processes import descendants, kill_left, signal_group, whole_paths
+from orylunex.runner.processes import Processes, descendants, kill_left, signal_group, whole_paths
 from orylunex.runner.quota import read_event
 from orylunex.runner.steps import Steps
 
@@ -256,7 +256,8 @@ class Run:
         self._stopped = ""
         self._unread = ""  # why its output could no longer be read
         self.log_lost = ""  # why its log is not whole
-        self._known: dict[int, str] = {}  # what it had started when it was told to end
+        self._known: dict[int, str] = {}  # what it started and that still lives, as last seen
+        self._last: dict[int, str] = {}  # and what of it lived when it was done
         self.process = subprocess.Popen(
             args,
             cwd=cwd,
@@ -267,8 +268,13 @@ class Run:
             start_new_session=True,
             pass_fds=(lock_fd,),
         )
-        self._reader = threading.Thread(target=self._read, daemon=True)
-        self._reader.start()
+        try:
+            self._reader = threading.Thread(target=self._read, daemon=True)
+            self._reader.start()
+        except BaseException:  # nobody knows of it yet
+            signal_group(self.process.pid, signal.SIGKILL)
+            self.process.wait()
+            raise
 
     def _read(self) -> None:
         """Watches it to its end. A session nobody can watch is ended at once: it could use an API key, and it stands
@@ -280,6 +286,8 @@ class Run:
                     self._steps.read(line)
                 if read_line(line, self.outcome):
                     self.signal(signal.SIGTERM)
+                elif self.outcome.finished:
+                    self._last = descendants(self.process.pid)  # who left its group is not found after its end
         except Exception as exc:  # nobody else would see it in this thread
             self._unread = f"its output could no longer be read: {type(exc).__name__}: {exc}"
             self.signal(signal.SIGKILL)
@@ -304,9 +312,13 @@ class Run:
 
     def signal(self, number: int) -> None:
         """To all it started: its commands may have groups of their own, and end with it only if it ends them."""
-        if self.process.poll() is None:
-            self._known |= descendants(self.process.pid)
+        self.look()
         signal_group(self.process.pid, number)
+
+    def look(self, now: Processes | None = None) -> None:
+        """Notes what it started, to be ended with it, while it lives."""
+        if self.process.poll() is None:
+            self._known = descendants(self.process.pid, self._known, now)
 
     def stop(self, why: str) -> None:
         """Asks it to end, for the first reason given: "cut" counts against nothing, "ok" is its limit of time."""
@@ -322,15 +334,15 @@ class Run:
         return self.process.poll() is not None
 
     def end(self) -> Outcome:
-        """Once it is over, or to end it now: nothing of its group is left when this returns, nor of what it had
-        started when it was told to end."""
+        """Once it is over, or to end it now: nothing of its group is left when this returns, nor of what it was
+        seen to start."""
         try:
             with suppress(subprocess.TimeoutExpired):
                 self.process.wait(GRACE if self._stopped else 1)
         finally:  # a Ctrl-C while it waits, too
             self.signal(signal.SIGKILL)
             self.process.wait()
-            kill_left(self._known)
+            kill_left(self._known | self._last)
         self._reader.join(GRACE)
         found = self.outcome
         if found.end != "key" and self._stopped and not (found.finished and found.end == "ok"):

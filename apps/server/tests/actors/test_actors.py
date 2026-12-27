@@ -21,9 +21,9 @@ def test_the_person_is_made_with_the_database(services):
 
 def test_an_agent_is_added_with_an_id_and_a_token_kept_as_its_digest_only(db, services):
     project = services.projects.add("Web")
-    added = services.actors.add_agent("dev-bot", {project.id: "Developer"})
+    added = services.actors.add_agent("dev-bot", {project.id: "pm"})
     actor = added.actor
-    assert (actor.name, actor.kind, actor.projects) == ("dev-bot", ActorKind.AGENT, {project.id: "developer"})
+    assert (actor.name, actor.kind, actor.projects) == ("dev-bot", ActorKind.AGENT, {project.id: "pm"})
     assert not hasattr(actor, "role")
     assert actor.public_id is not None
     assert len(actor.public_id) == 12
@@ -56,10 +56,10 @@ def test_a_name_is_one_plain_word(services, name):
         services.actors.add_agent(name)
 
 
-@pytest.mark.parametrize("role", ["boss", "developers", "", "none"])
+@pytest.mark.parametrize("role", ["boss", "developer", "tester", "viewer", "", "none"])
 def test_a_role_is_one_of_the_list(services, role):
     project = services.projects.add("Web")
-    with pytest.raises(ValueError, match="role is one of: pm, developer, tester, viewer"):
+    with pytest.raises(ValueError, match="is not a valid Role"):
         services.actors.add_agent("bot", {project.id: role})
 
 
@@ -71,8 +71,8 @@ def test_an_agent_may_be_in_no_project_yet(services):
 
 def test_the_memberships_carry_the_code_of_each_project(services):
     web, api = services.projects.add("Web", code="WEB"), services.projects.add("API", code="API")
-    added = services.actors.add_agent("bot", {web.id: "pm", api.id: "tester"})
-    assert sorted(services.actors.memberships(added.actor.id)) == [(web.id, "pm", "WEB"), (api.id, "tester", "API")]
+    added = services.actors.add_agent("bot", {web.id: "pm", api.id: "pm"})
+    assert sorted(services.actors.memberships(added.actor.id)) == [(web.id, "pm", "WEB"), (api.id, "pm", "API")]
 
 
 def test_a_role_in_a_project_that_is_not_there_is_refused(services):
@@ -83,9 +83,9 @@ def test_a_role_in_a_project_that_is_not_there_is_refused(services):
 
 def test_deleting_a_project_takes_the_roles_in_it_away(services):
     web, api = services.projects.add("Web"), services.projects.add("API")
-    added = services.actors.add_agent("bot", {web.id: "pm", api.id: "tester"})
+    added = services.actors.add_agent("bot", {web.id: "pm", api.id: "pm"})
     services.projects.delete(web.id)
-    assert services.actors.get(added.actor.id).projects == {api.id: "tester"}
+    assert services.actors.get(added.actor.id).projects == {api.id: "pm"}
 
 
 def test_there_is_a_limit_of_actors(services):
@@ -138,42 +138,22 @@ def test_a_disabled_agent_cannot_connect_until_enabled_again(services):
 
 def test_the_memberships_are_set_by_the_person(services):
     web, api = services.projects.add("Web"), services.projects.add("API")
-    added = services.actors.add_agent("dev-bot", {web.id: "tester"})
+    added = services.actors.add_agent("dev-bot", {web.id: "pm"})
     public_id = added.actor.public_id
     assert public_id is not None
-    changed = services.actors.set_access(public_id, projects={api.id: "Viewer"})
-    assert changed.projects == {api.id: "viewer"}
-    assert services.actors.agent(public_id).projects == {api.id: "viewer"}
-    changed = services.actors.set_access(public_id, projects={web.id: "developer", api.id: "pm"})
-    assert changed.projects == {web.id: "developer", api.id: "pm"}
-    with pytest.raises(ValueError, match="role is one of"):
+    changed = services.actors.set_access(public_id, projects={api.id: "pm"})
+    assert changed.projects == {api.id: "pm"}
+    assert services.actors.agent(public_id).projects == {api.id: "pm"}
+    changed = services.actors.set_access(public_id, projects={web.id: "pm", api.id: "pm"})
+    assert changed.projects == {web.id: "pm", api.id: "pm"}
+    with pytest.raises(ValueError, match="is not a valid Role"):
         services.actors.set_access(public_id, projects={web.id: "boss"})
     with pytest.raises(NotFoundError, match="Project 9 not found"):
         services.actors.set_access(public_id, projects={9: "pm"})
-    assert services.actors.agent(public_id).projects == {web.id: "developer", api.id: "pm"}
+    assert services.actors.agent(public_id).projects == {web.id: "pm", api.id: "pm"}
     assert services.actors.set_access(public_id, projects={}).projects == {}
     with pytest.raises(NotFoundError, match="No agent has the id act_nope"):
         services.actors.set_access("act_nope", projects={})
-
-
-@pytest.mark.parametrize("specialty", ["x" * 21, "front\nend", "front\tend"])
-def test_a_specialty_is_one_line_of_up_to_20_characters(services, specialty):
-    web = services.projects.add("Web")
-    with pytest.raises(ValueError, match="A specialty is one line of up to 20 characters"):
-        services.actors.add_agent("dev-bot", {web.id: "developer"}, {web.id: specialty})
-    assert [a.name for a in services.actors.list()] == ["Me"]
-
-
-def test_a_specialty_is_kept_per_project_and_a_blank_one_is_none(services):
-    web, api = services.projects.add("Web"), services.projects.add("API")
-    added = services.actors.add_agent("dev-bot", {web.id: "developer", api.id: "tester"}, {web.id: " ui ", api.id: " "})
-    assert added.actor.specialties == {web.id: "ui"}
-    public_id = added.actor.public_id
-    assert public_id is not None
-    with pytest.raises(ValueError, match="not project"):
-        services.actors.set_access(public_id, projects={web.id: "developer"}, specialties={api.id: "e2e"})
-    changed = services.actors.set_access(public_id, projects={api.id: "tester"}, specialties={api.id: "e2e"})
-    assert (changed.projects, changed.specialties) == ({api.id: "tester"}, {api.id: "e2e"})
 
 
 def test_each_change_of_an_agent_moves_its_version_on_and_a_stale_one_is_refused(services):
@@ -182,13 +162,13 @@ def test_each_change_of_an_agent_moves_its_version_on_and_a_stale_one_is_refused
     public_id = services.actors.add_agent("dev-bot").actor.public_id
     assert public_id is not None
     assert services.actors.agent(public_id).version == 1
-    assert services.actors.set_access(public_id, projects={web: "tester"}, expected_version=1).version == 2
-    assert services.actors.set_access(public_id, projects={web: "tester"}, expected_version=2).version == 2
+    assert services.actors.set_access(public_id, projects={web: "pm"}, expected_version=1).version == 2
+    assert services.actors.set_access(public_id, projects={web: "pm"}, expected_version=2).version == 2
     assert services.actors.set_disabled(public_id, True, expected_version=2).version == 3
     services.actors.new_token(public_id, expected_version=3)
     assert services.actors.agent(public_id).version == 4
     for change in (
-        lambda: services.actors.set_access(public_id, projects={web: "pm"}, expected_version=3),
+        lambda: services.actors.set_access(public_id, projects={}, expected_version=3),
         lambda: services.actors.set_disabled(public_id, False, expected_version=3),
         lambda: services.actors.new_token(public_id, expected_version=3),
     ):
@@ -196,7 +176,7 @@ def test_each_change_of_an_agent_moves_its_version_on_and_a_stale_one_is_refused
             change()
         assert refused.value.current == services.actors.agent(public_id)
     agent = services.actors.agent(public_id)
-    assert (agent.projects, agent.disabled_at is not None, agent.version) == ({web: "tester"}, True, 4)
+    assert (agent.projects, agent.disabled_at is not None, agent.version) == ({web: "pm"}, True, 4)
 
 
 def test_a_change_written_between_the_read_and_the_write_is_not_undone(services, monkeypatch):
@@ -207,14 +187,14 @@ def test_a_change_written_between_the_read_and_the_write_is_not_undone(services,
     repository = services.actors._actors
     write = repository.set_access
 
-    def meanwhile(actor_id: int, version: int, projects: dict[int, str], specialties=None) -> bool:
-        assert write(actor_id, version, {web: "viewer"})  # another writer, first
-        return write(actor_id, version, projects, specialties)
+    def meanwhile(actor_id: int, version: int, projects: dict[int, str]) -> bool:
+        assert write(actor_id, version, {})  # another writer, first
+        return write(actor_id, version, projects)
 
     monkeypatch.setattr(repository, "set_access", meanwhile)
     with pytest.raises(VersionConflictError) as refused:
         services.actors.set_access(public_id, projects={web: "pm"})
-    assert (refused.value.current.projects, refused.value.current.version) == ({web: "viewer"}, 2)
+    assert (refused.value.current.projects, refused.value.current.version) == ({}, 2)
 
 
 def test_only_an_agent_that_did_nothing_is_removed(services):

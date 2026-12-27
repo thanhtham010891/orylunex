@@ -188,7 +188,7 @@ def _is_due(last: Last | None, turn: int, now: float) -> bool:
 def _lead_has_news(last: LeadState, view: View) -> bool:
     pm = view["pm"]
     new = pm["turn"] > last.turn or pm["brief"] != last.brief or view["team"]["decided"] > last.decided
-    return new or bool(set(pm["handover"]) - set(last.handover))
+    return new or bool(set(pm["handover"]) - set(last.handover)) or (last.reported and pm["held"] > 0)
 
 
 def left_by_lead(last: LeadState, view: View) -> int:
@@ -306,6 +306,7 @@ def begin(state: State, start: Start, view: View, now: float) -> None:
         last.held_again = _same_as_before(last, view)
         last.turn, last.activity, last.brief = pm["turn"], pm["activity"], pm["brief"]
         last.decided, last.handover, last.at, last.end = view["team"]["decided"], list(pm["handover"]), now, ""
+        last.reported = False
         for told in (*stuck_tasks(state).values(), *state.apart.values()):
             told["told"] = True
         return

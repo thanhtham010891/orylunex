@@ -54,7 +54,7 @@ def test_an_agent_is_added_with_its_token_shown_once_and_the_settings_to_connect
 
 
 def test_an_agent_in_many_projects_connects_without_naming_one(client, projects):
-    made = add(client, projects=[{"project_id": p, "role": "tester"} for p in reversed(projects)])
+    made = add(client, projects=[{"project_id": p, "role": "pm"} for p in reversed(projects)])
     assert made["settings"]["stdio"]["args"][-2:] == ["--as", made["agent"]["id"]]
     assert "--project" not in made["settings"]["stdio"]["args"]
 
@@ -94,16 +94,14 @@ def test_the_memberships_are_replaced_and_the_agent_disabled_enabled_or_given_a_
     assert (again.json()["agent"]["id"], again.json()["agent"]["version"]) == (agent_id, 5)
 
 
-def test_a_membership_has_a_specialty_or_none(client, projects):
-    made = add(client, projects=[{"project_id": projects[0], "role": "developer", "specialty": " frontend "}])
-    assert made["agent"]["projects"] == [{"project_id": projects[0], "role": "developer", "specialty": "frontend"}]
-    res = client.put(
-        f"/api/agents/{made['agent']['id']}/access",
-        json={"projects": [{"project_id": projects[0], "role": "developer", "specialty": None}], "version": 1},
-    )
-    assert res.json()["projects"] == [{"project_id": projects[0], "role": "developer", "specialty": None}]
-    too_long = [{"project_id": projects[1], "role": "tester", "specialty": "x" * 21}]
-    assert client.post("/api/agents", json={"name": "qa-bot", "projects": too_long}).status_code == 422
+def test_an_admin_gives_no_specialty_and_no_role_but_the_pm_s(client, projects):
+    """A PM forms its team: what its teammates do is said there."""
+    for membership in ({"role": "pm", "specialty": "api"}, {"role": "developer"}, {"role": "viewer"}):
+        body = {"name": "bot", "projects": [{"project_id": projects[0], **membership}]}
+        assert client.post("/api/agents", json=body).status_code == 422
+    body = {"name": "bot", "projects": [{"project_id": projects[0], "role": "teammate"}]}
+    assert "Only the PM" in client.post("/api/agents", json=body).json()["detail"]
+    assert client.get("/api/agents").json() == []
 
 
 @pytest.mark.parametrize(
@@ -117,8 +115,8 @@ def test_a_membership_has_a_specialty_or_none(client, projects):
 def test_a_change_made_on_a_stale_agent_is_refused_with_the_agent_as_it_is_now(client, projects, method, path, body):
     """Two people edit the same agent: the second, who saw the first version, is refused and changes nothing."""
     agent = add(client)["agent"]
-    tester = {"projects": [{"project_id": projects[0], "role": "tester"}], "version": 1}
-    first = client.put(f"/api/agents/{agent['id']}/access", json=tester)
+    lead = {"projects": [{"project_id": projects[0], "role": "pm"}], "version": 1}
+    first = client.put(f"/api/agents/{agent['id']}/access", json=lead)
     assert first.status_code == 200, first.text
     res = client.request(method, f"/api/agents/{agent['id']}/{path}", json={**body, "version": 1})
     assert (res.status_code, res.json()["code"]) == (409, "version_conflict"), res.text
@@ -170,7 +168,7 @@ def test_a_refusal_says_why(client, projects, body, status, detail):
 def test_a_project_given_twice_is_refused(client, projects):
     res = client.post(
         "/api/agents",
-        json={"name": "bot", "projects": [{"project_id": projects[0], "role": r} for r in ("pm", "tester")]},
+        json={"name": "bot", "projects": [{"project_id": projects[0], "role": r} for r in ("pm", "teammate")]},
     )
     assert (res.status_code, res.json()["detail"]) == (422, "A project is given twice")
 
@@ -212,10 +210,12 @@ def test_a_project_has_at_most_one_pm(client, projects):
     assert res.status_code == 409
     code = client.get(f"/api/projects/{projects[0]}").json()["code"]
     assert res.json()["code"] == "one_pm"
-    assert res.json()["detail"] == f"Project {code} already has a PM: lead-bot. Make that agent something else first."
+    assert (
+        res.json()["detail"] == f"Project {code} already has a PM: lead-bot. Take that agent out of the project first."
+    )
     # The web UI writes its own sentence from these.
     assert (res.json()["project"], res.json()["pm"]) == (code, "lead-bot")
-    other = add(client, "other-bot", [{"project_id": projects[0], "role": "developer"}])["agent"]
+    other = add(client, "other-bot")["agent"]
     res = client.put(
         f"/api/agents/{other['id']}/access",
         json={"version": other["version"], "projects": [{"project_id": projects[0], "role": "pm"}]},

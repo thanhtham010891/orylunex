@@ -109,16 +109,17 @@ def seed(folder: Path, n: int) -> dict[str, int]:
         rule = {"trigger": "after_completion", "frequency": "daily", "starts_on": "2026-12-01"}
         ids["schedule"] = c.post("/api/schedules", json={"title": "Daily", "rule": rule}).json()["id"]
         for i in range(AGENTS):
-            roles = [{"project_id": p, "role": "developer"} for p in projects]
-            made = c.post(
-                "/api/agents", headers={"X-Requested-With": "bench"}, json={"name": f"agent-{i}", "projects": roles}
-            )
+            made = c.post("/api/agents", headers={"X-Requested-With": "bench"}, json={"name": f"agent-{i}"})
             made.raise_for_status()
     ids["project"] = projects[0]
     conn = sqlite3.connect(folder / "b.db", isolation_level=None)
     conn.execute("BEGIN")
     person = conn.execute("SELECT MIN(id) FROM actors WHERE kind = 'human'").fetchone()[0]
     agents = conn.execute("SELECT id, name FROM actors WHERE kind = 'agent' ORDER BY id").fetchall()
+    conn.executemany(  # as a PM makes them; a person gives no such role
+        "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (?, ?, 'teammate')",
+        [(agent, project) for agent, _ in agents for project in projects],
+    )
     conn.executemany(
         # With the keys the app writes with a text (contents.repository).
         "INSERT INTO contents (id, kind, title, description, tags, created_at, search_text, title_key)"

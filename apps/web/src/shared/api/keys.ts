@@ -66,7 +66,6 @@ export const keys = {
   taskQuestions: (task: number) => ["questions", "task", task] as const,
   /** The decisions of the agents' PMs that wait; and one of them, with what it would change. */
   proposals: ["proposals"] as const,
-  proposalLists: ["proposals", "list"] as const,
   waitingProposals: (project: number, person: boolean) =>
     ["proposals", "list", project, person ? "person" : "all"] as const,
   taskProposals: (task: number) => ["proposals", "list", "task", task] as const,

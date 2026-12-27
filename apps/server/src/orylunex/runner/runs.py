@@ -19,13 +19,16 @@ from orylunex.runner.inbox import Inbox
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner
 from orylunex.runner.places import Place, Places, place_name
-from orylunex.runner.processes import descendants, kill_left, signal_group, started_at
+from orylunex.runner.processes import descendants, holders, kill_left, processes, signal_group, started_at
 from orylunex.runner.server import Client, NotFoundError, PausedError, RefusedError, UnavailableError
 from orylunex.runner.session import NO_MCP, Run, command, environment, extra_text, mcp, settings, write_files
 from orylunex.runner.state import Lock, State, Talk
 from orylunex.runner.steps import Steps
 
 RESUMES = 3
+LOOK_EVERY = 1
+RENEW_EVERY, RENEW_AGAIN = 300, 60
+"""Seconds: the token of a session lives for 15 minutes."""
 KEEP_LOGS_DAYS = 30
 SERVICE_WAITS = (60, 300, 900, 1800)
 COMMIT = """\
@@ -58,6 +61,7 @@ class Live:
     commits_only: bool = False
     renewed: float = 0  # when its token was last renewed
     to_stop: bool = False  # it was told to stop
+    lost: bool = False  # Orylunex ended its session
     told: float = 0  # when it was last said to the server
     told_steps: int = 0  # and how many changes of its steps it had then
     asked_for: int = 0  # the turn its notes were last asked for
@@ -80,11 +84,14 @@ class Runs:
         *,
         claude: str,
         save: Callable[[], None],
+        closed: Callable[[], bool] = lambda: False,
         steady: Callable[[], float] = time.monotonic,
     ):
         self.repo, self.team, self.state, self.owner, self.client = repo, team, state, owner, client
         self.places = Places(repo, team, state, owner)
-        self.places.meanwhile, self.places.save = self.end_overdue, save
+        self.places.meanwhile, self.places.save = self.watch, save
+        self._looked = 0.0  # when the processes were last looked at
+        self._closed = closed  # whether Orylunex does not answer now
         self.stopping: dict[str, float] = {}  # by talk: when a run was asked to end
         self.live: list[Live] = []
         self._claude, self._save, self._steady = claude, save, steady
@@ -108,7 +115,7 @@ class Runs:
         name = place_name(start)
         lock = Lock(self._locks / f"{name}.lock")
         if not lock.take():
-            raise BusyError(f"{name}: something still works there ({lock.path})")
+            raise BusyError(f"{name}: {_who(lock)} still works there ({lock.path})")
         self.places.lock, self.owner.about = lock, start.task
         files, noted, session = self._files / uuid.uuid4().hex, False, None
         try:
@@ -189,11 +196,31 @@ class Runs:
             self.stopping[live.talk] = self._steady()
             live.run.stop(why)
 
-    def end_overdue(self) -> None:
-        """Tells the runs over their time to end."""
+    def watch(self) -> None:
+        """What the runs need whatever else goes on: what they started is noted, their tokens are renewed, and those
+        over their time are told to end."""
+        look = bool(self.live) and self._steady() - self._looked >= LOOK_EVERY
+        if look:
+            self._looked, now = self._steady(), processes()
         for live in self.live:
+            if look:
+                live.run.look(now)
             if not live.run.over and self._steady() - live.began > self.team.limits.minutes * 60:
                 self.stop(live, "ok")
+            if live.session is not None and self._steady() - live.renewed > RENEW_EVERY and not self._closed():
+                self._renew(live, live.session)
+
+    def _renew(self, live: Live, session: int) -> None:
+        live.renewed = self._steady()
+        try:
+            self.client.renew(session)
+        except NotFoundError:
+            if not live.run.over:
+                self.owner.say(f"{self.state.name(live.start.agent)}: Orylunex ended its session")
+                live.lost = True
+                self.stop(live, "cut")
+        except (UnavailableError, PausedError, RefusedError):
+            live.renewed -= RENEW_EVERY - RENEW_AGAIN
 
     def _text(self, start: Start, place: Place, told: str, view: View) -> str:
         if start.task is None:
@@ -260,6 +287,12 @@ class Runs:
             end = "cut"
         shutil.rmtree(live.files, ignore_errors=True)
         live.lock.free()
+        if live.lock.take():
+            live.lock.free()
+        else:  # started too late to be seen: whoever has the lock has it from this session
+            for pid in holders(live.lock.path):
+                with suppress(ProcessLookupError, PermissionError):
+                    os.kill(pid, signal.SIGKILL)
         self._save()
         return end
 
@@ -291,13 +324,14 @@ class Runs:
             tip = self.repo.commit_of(self.state.merging)
             if tip is not None:
                 self.state.tips[self.state.merging] = tip
+            self.repo.unlock(self.state.merging)
             self.state.merging = ""
 
     def _end_leftover(self, lock: Lock) -> None:
         pid, _, began = lock.read().partition(" ")
         name = lock.path.stem
         if not pid.isdecimal() or not began or started_at(int(pid)) != began:
-            self.owner.say(f"{name}: a process still works there and is not known: end it yourself")
+            self.owner.say(f"{name}: {_who(lock)} still works there and is not known: end it yourself")
             return
         self.owner.say(f"{name}: ends the session a killed runner left")
         left = descendants(int(pid))
@@ -309,3 +343,9 @@ class Runs:
                     return
                 time.sleep(0.1)
         kill_left(left)
+
+
+def _who(lock: Lock) -> str:
+    """What holds a lock: the processes, when that can be told."""
+    found = [str(pid) for pid in holders(lock.path)]
+    return f"process {', '.join(found)}" if found else "something"

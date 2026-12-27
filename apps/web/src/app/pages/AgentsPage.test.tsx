@@ -110,7 +110,6 @@ describe("AgentsPage", () => {
       expect(within(form).getByRole("alert").textContent).toBe("Choose a project on each row, or take the row away"),
     );
     fireEvent.change(within(form).getByLabelText("Project"), { target: { value: "2" } });
-    fireEvent.change(within(form).getByLabelText("Role in the project"), { target: { value: "tester" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add agent" }));
     const dialog = await screen.findByRole("dialog", { name: "Token of qa-bot" });
     expect(within(dialog).getByLabelText<HTMLInputElement>("Token").value).toBe("oryl_secret");
@@ -118,7 +117,7 @@ describe("AgentsPage", () => {
     expect(within(dialog).queryByLabelText("Settings over HTTP")).toBeNull();
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({
       name: "qa-bot",
-      projects: [{ project_id: 2, role: "tester", specialty: null }],
+      projects: [{ project_id: 2, role: "pm" }],
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(await screen.findByRole("listitem", { name: "qa-bot" })).toBeTruthy();

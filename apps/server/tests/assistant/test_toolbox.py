@@ -280,27 +280,27 @@ def test_the_count_starts_again_on_the_next_org_day(services, box, clock):
     changing.call("change", {})
 
 
-def test_the_agents_of_a_project_share_one_count(services, add, connect):
+def test_the_agents_of_a_project_share_one_count(services, add, connect, join):
     """Neither a new token nor another agent starts a new one."""
     tasks = [add(f"T{i}") for i in range(4)]
-    first = connect("pm", max_changes=2)
+    first = connect(max_changes=2)
     first("update_tasks", tasks=[{"id": tasks[0].id, "version": 1, "title": "x"}])
     first("update_tasks", tasks=[{"id": tasks[1].id, "version": 1, "title": "x"}])
     with pytest.raises(ToolError, match="and 0 more today"):
         first("update_tasks", tasks=[{"id": tasks[2].id, "version": 1, "title": "x"}])
     token = services.actors.new_token(first.agent.public_id)
     again = connect(gateway=first.gateway, token=token)
-    other = connect("developer", name="other", gateway=first.gateway)
+    other = join(first, "other")
     for call, task in ((again, tasks[2]), (other, tasks[3])):
         with pytest.raises(ToolError, match="and 0 more today"):
-            call("update_tasks", tasks=[{"id": task.id, "version": 1, "title": "x"}])
+            call("update_tasks", tasks=[{"id": task.id, "version": 1, "status": "in_progress"}])
 
 
 def test_two_processes_in_a_row_share_one_count(add, connect, gateway_of):
     """The count is in the database. Over stdio a scheduled agent starts a process each cycle: the second
     process (another gateway) goes on from the first's count."""
     tasks = [add(f"T{i}") for i in range(3)]
-    first = connect("pm", max_changes=2)
+    first = connect(max_changes=2)
     first("update_tasks", tasks=[{"id": tasks[0].id, "version": 1, "title": "x"}])
     first.gateway.close()
     process = gateway_of(max_changes=2)
@@ -315,7 +315,7 @@ def test_each_project_has_its_own_count(services, work, add, connect):
     """A call that changes two counts in each what it changes there."""
     other = services.projects.add("Frontend", code="FE")
     back, front, more = add("Back"), services.tasks.add("Front", project_id=other.id), add("More")
-    agent = connect(projects={work.id: "pm", other.id: "pm"}, max_changes=2)
+    agent = connect(projects=[work.id, other.id], max_changes=2)
     agent("update_tasks", tasks=[{"id": back.id, "version": 1, "title": "x"}])
     agent("update_tasks", tasks=[{"id": task.id, "version": 1, "title": "x"} for task in (front, more)])
     with pytest.raises(ToolError, match="agents of WK may make 2 changes a day, and 0 more today"):
@@ -338,16 +338,16 @@ def test_each_project_has_its_own_count(services, work, add, connect):
 def test_every_write_counts(add, connect, tool, arguments):
     """Not only the tools that overwrite or remove: creating, commenting, asking and attaching count too."""
     task, other = add("T"), add("Other")
-    agent = connect("pm", max_changes=1)
+    agent = connect(max_changes=1)
     agent(tool, **arguments(task))
     with pytest.raises(ToolError, match=LIMIT_TEXT.format(max=1, left=0, n=1)):
         agent("add_comment", id=other.id, body="One more")
 
 
-def test_answering_a_question_counts(services, add, connect):
+def test_answering_a_question_counts(services, add, connect, join):
     task = add("T")
-    pm = connect("pm", name="pm-bot", max_changes=2)
-    dev = connect("developer", name="dev-bot", gateway=pm.gateway)
+    pm = connect(name="pm-bot", max_changes=2)
+    dev = join(pm, "dev-bot")
     dev("ask_human", id=task.id, question="Which?")
     question = services.questions.waiting_of_task(task.id)[0]
     pm("answer_question", question_id=question.id, answer="This one")
@@ -360,7 +360,7 @@ def test_a_request_authenticated_before_the_agent_was_stopped_does_nothing(servi
     """The session was made (HTTP: the middleware authenticated it) before the person disabled the agent or gave
     it a new token; the call runs after. It neither writes nor reads: the agent is checked again inside the call."""
     add("Seen")
-    call = connect("developer")
+    call = connect()
     session = call.gateway.session(call.credentials)
     if change == "disabled":
         services.actors.set_disabled(call.agent.public_id, True)

@@ -6,23 +6,19 @@ import { Field, FormAlert } from "../../shared/ui/FormFields";
 import { Icon } from "../../shared/ui/Icon";
 import { useAddAgent, useAgents, useSetAccess } from "./api";
 import { ACTOR_NAME, NAME_RULE } from "./name";
-import { type Agent, type AgentWithToken, type ProjectChoice, type Role, ROLES } from "./types";
+import { type Agent, type AgentWithToken, type ProjectChoice } from "./types";
 
-interface Row {
-  project_id: number | "";
-  role: Role;
-  /** What it does there (frontend, qa…): free text, "" for none. */
-  specialty: string;
-}
+/** The projects it is the PM of, a row each; "": not chosen yet. */
+type Row = number | "";
 
 const asRows = (memberships: Agent["projects"]): Row[] =>
-  memberships.map((m) => ({ project_id: m.project_id, role: m.role, specialty: m.specialty ?? "" }));
+  memberships.filter((m) => m.role === "pm").map((m) => m.project_id);
 
 /**
- * The form that adds an agent, or changes its projects: the projects it is a member of and its role in each; it
- * reaches those only. Adding one ends with its token (`onAdded`). Changed memberships
- * are saved against the version of the agent the form shows: if someone changed it meanwhile, the form takes the
- * agent as it is now and says so, and saving again sends the choices on top of that.
+ * The form that adds an agent, or changes its projects: those it is the PM of, which are what its token opens. Where it
+ * is a teammate it stays one: its PM says so. Adding one ends with its token (`onAdded`). Changed projects are saved
+ * against the version of the agent the form shows: if someone changed it meanwhile, the form takes the agent as it is
+ * now and says so, and saving again sends the choices on top of that.
  */
 export function AgentForm({
   agent,
@@ -42,27 +38,32 @@ export function AgentForm({
   const setAccess = useSetAccess();
   const [name, setName] = useState("");
   const [rows, setRows] = useState<Row[]>(asRows(agent?.projects ?? []));
-  /** The version of the agent the roles shown are based on. */
+  /** The projects of others, sent back as they are. */
+  const [helps, setHelps] = useState(agent?.projects.filter((m) => m.role !== "pm") ?? []);
+  /** The version of the agent the projects shown are based on. */
   const [version, setVersion] = useState(agent?.version ?? 1);
   const [error, setError] = useState("");
   const busy = add.isPending || setAccess.isPending;
   const { data: agents } = useAgents();
   /** The other agent that is the PM of a project, if one is: a project has one at most (the save refuses a second). */
-  const pmOf = (projectId: number | "") =>
-    agents?.find((a) => a.id !== agent?.id && a.projects.some((m) => m.project_id === projectId && m.role === "pm"));
-  const free = (row: Row) =>
-    projects.filter((p) => p.id === row.project_id || !rows.some((r) => r.project_id === p.id));
-  const roles = rows
-    .filter((r): r is Row & { project_id: number } => r.project_id !== "")
-    .map((r) => ({ project_id: r.project_id, role: r.role, specialty: r.specialty.trim() || null }));
+  const pmOf = (projectId: number) =>
+    agents?.find((a) => a.id !== agent?.id && a.projects.some((m) => m.project_id === projectId && m.role === "pm"))
+      ?.name;
+  const free = (row: Row) => projects.filter((p) => p.id === row || !rows.includes(p.id));
+  const chosen = rows.filter((r) => r !== "");
   const nameError = name && !ACTOR_NAME.test(name) ? NAME_RULE : "";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!agent && (!name || nameError)) return setError(nameError || "Give it a name");
-    if (roles.length < rows.length) return setError("Choose a project on each row, or take the row away");
+    if (chosen.length < rows.length) return setError("Choose a project on each row, or take the row away");
     setError("");
-    const access = { projects: roles };
+    const access = {
+      projects: [
+        ...chosen.map((project_id) => ({ project_id, role: "pm" as const })),
+        ...helps.filter((m) => !chosen.includes(m.project_id)).map(({ project_id, role }) => ({ project_id, role })),
+      ],
+    };
     try {
       if (agent) onSaved?.(await setAccess.mutateAsync({ id: agent.id, access: { ...access, version } }));
       else onAdded?.(await add.mutateAsync({ name, ...access }));
@@ -70,6 +71,7 @@ export function AgentForm({
       const latest = versionConflict<Agent>(err);
       if (latest) {
         setRows(asRows(latest.projects));
+        setHelps(latest.projects.filter((m) => m.role !== "pm"));
         setVersion(latest.version);
       }
       setError(describeError(err));
@@ -95,58 +97,32 @@ export function AgentForm({
             className="input"
             value={name}
             maxLength={LIMITS.actorName}
-            placeholder="dev-bot"
+            placeholder="lead-bot"
             autoComplete="off"
             onChange={(e) => setName(e.target.value.trim())}
           />
         </Field>
       )}
       <fieldset className="flex flex-col gap-2">
-        <legend className="label mb-1.5">Projects</legend>
-        <p className="hint -mt-1">
-          It reaches these projects only, with a role in each. With none, it reaches nothing.
-        </p>
+        <legend className="label mb-1.5">Project manager of</legend>
+        <p className="hint -mt-1">Its token opens these projects only. It forms the team of each.</p>
         {rows.map((row, i) => (
-          <div key={i} className="flex flex-wrap items-center gap-2 max-sm:border-b max-sm:border-line max-sm:pb-2">
+          <div key={i} className="flex items-center gap-2">
             <select
               aria-label="Project"
-              className="input min-w-0 flex-1 max-sm:basis-full"
-              value={row.project_id}
-              onChange={(e) =>
-                setRows(rows.map((r, j) => (j === i ? { ...r, project_id: Number(e.target.value) } : r)))
-              }
+              className="input min-w-0 flex-1"
+              value={row}
+              onChange={(e) => setRows(rows.map((r, j) => (j === i ? Number(e.target.value) : r)))}
             >
               <option value="" disabled>
                 Choose a project
               </option>
               {free(row).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
+                <option key={p.id} value={p.id} disabled={pmOf(p.id) !== undefined}>
+                  {pmOf(p.id) ? `${p.name} (PM: ${pmOf(p.id)})` : p.name}
                 </option>
               ))}
             </select>
-            <select
-              aria-label="Role in the project"
-              className="input min-w-0 sm:w-40 sm:shrink-0 max-sm:flex-1"
-              value={row.role}
-              onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, role: e.target.value as Role } : r)))}
-            >
-              {ROLES.map((r) => (
-                <option key={r.value} value={r.value} title={r.does}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label="Specialty in the project"
-              className="input min-w-0 sm:w-32 sm:shrink-0 max-sm:flex-1"
-              placeholder="Specialty"
-              title="What it does there, as the Brief names it: frontend, qa… (optional)"
-              maxLength={LIMITS.specialty}
-              value={row.specialty}
-              onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, specialty: e.target.value } : r)))}
-            />
-            {pmOf(row.project_id) && <p className="hint order-last basis-full">PM: {pmOf(row.project_id)?.name}</p>}
             <button
               type="button"
               className="btn btn-icon btn-quiet-danger shrink-0"
@@ -163,7 +139,7 @@ export function AgentForm({
             type="button"
             className="btn btn-sm"
             disabled={rows.length >= projects.length}
-            onClick={() => setRows([...rows, { project_id: "", role: "developer", specialty: "" }])}
+            onClick={() => setRows([...rows, ""])}
           >
             <Icon name="plus" className="size-3.5" />
             Add a project

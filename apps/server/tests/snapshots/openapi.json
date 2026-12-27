@@ -2400,6 +2400,7 @@
       },
       "ProjectRole": {
         "additionalProperties": false,
+        "description": "`role`: `pm`; or `teammate`, where it is one already.",
         "properties": {
           "project_id": {
             "maximum": 9.223372036854776e+18,
@@ -2409,19 +2410,6 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
-          },
-          "specialty": {
-            "anyOf": [
-              {
-                "maxLength": 20,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What it does there (frontend, qa…); empty: nothing said",
-            "title": "Specialty"
           }
         },
         "required": [
@@ -2433,6 +2421,7 @@
       },
       "ProjectRoleOut": {
         "additionalProperties": false,
+        "description": "`specialty`: of a teammate, what it does there; null when nothing was said.",
         "properties": {
           "project_id": {
             "title": "Project Id",
@@ -3081,14 +3070,11 @@
         "type": "object"
       },
       "Role": {
-        "description": "What an agent may do in one project it is a member of. An admin gives those of GIVEN_ROLES; the project's PM\nmakes its teammates (actors/roster.py). No project has a deputy yet.",
+        "description": "What an agent may do in one project it is a member of. An admin makes it the PM; the project's PM makes its\nteammates (actors/roster.py). No project has a deputy.",
         "enum": [
           "pm",
           "deputy",
-          "teammate",
-          "developer",
-          "tester",
-          "viewer"
+          "teammate"
         ],
         "title": "Role",
         "type": "string"
@@ -5469,11 +5455,15 @@
       },
       "TeammateOut": {
         "additionalProperties": false,
-        "description": "`about`: what it is for, in its PM's words. `unfinished`: how many unfinished tasks it has.",
+        "description": "`about`: what it is for, in its PM's words. `unfinished`: how many unfinished tasks it has. `disabled`: by an\nadmin; it does not work and counts for no limit.",
         "properties": {
           "about": {
             "title": "About",
             "type": "string"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -5516,6 +5506,7 @@
           "specialty",
           "about",
           "model",
+          "disabled",
           "unfinished"
         ],
         "title": "TeammateOut",
@@ -6339,7 +6330,7 @@
     },
     "/api/agents/{agent_id}/access": {
       "put": {
-        "description": "Set the projects an agent is a member of, with its role in each and its specialty in some, which replace the\nones before. They apply from its next request. 409 `one_pm` if another agent is already the PM of a project\ngiven the role `pm`.",
+        "description": "Set the projects an agent is a member of, with its role in each, which replace the ones\nbefore. They apply from its next request. 409 `one_pm` if another agent is already the PM of a project\ngiven the role `pm`.",
         "operationId": "set_access_api_agents__agent_id__access_put",
         "parameters": [
           {

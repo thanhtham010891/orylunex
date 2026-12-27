@@ -1,6 +1,7 @@
 """What a runner asks, against `orylunex mcp --transport http` in a process of its own, while this one writes in the
 same file as the web app does."""
 
+import itertools
 import queue
 import signal
 import socket
@@ -38,8 +39,10 @@ def world(tmp_path):
     )
     url = f"http://127.0.0.1:{port}"
 
-    def agent(name, role="developer", projects=None):
-        made = services.actors.add_agent(name, {project.id: role} if projects is None else projects)
+    def agent(name="pm", projects=None):
+        """The PM of WEB, or of `projects` (ids)."""
+        led = [project.id] if projects is None else projects
+        made = services.actors.add_agent(name, dict.fromkeys(led, "pm"))
         client = Client(url, Lead(made.actor.public_id, made.token))
         client.actor = made.actor
         return client
@@ -74,13 +77,13 @@ def test_nginx_is_told_to_pass_each_ring_on(world):
         assert stream.headers["X-Accel-Buffering"] == "no"
 
 
-def listen(client, after):
+def listen(client, after, project="WEB"):
     """The rings, in a queue; then how the stream ended."""
     heard = queue.Queue()
 
     def follow():
         try:
-            for cursor in client.rings("WEB", after):
+            for cursor in client.rings(project, after):
                 heard.put(cursor)
             heard.put("end")
         except (RefusedError, NotFoundError, UnavailableError) as exc:
@@ -96,7 +99,7 @@ def quiet(heard, seconds=1.6):
 
 
 def test_a_write_of_the_web_app_rings_and_what_changes_nothing_does_not(world):
-    pm = world.agent("pm", "pm")
+    pm = world.agent("pm")
     (ann,) = world.mates("ann")
     task = world.add("Build", assignee_id=ann.id)
     before = pm.ready("WEB")
@@ -109,27 +112,27 @@ def test_a_write_of_the_web_app_rings_and_what_changes_nothing_does_not(world):
     world.services.comments.add(task.id, "Use blue")
     assert heard.get(timeout=5) == pm.ready("WEB")["cursor"] != before["cursor"]
     assert time.monotonic() - began < 2.5
-    late = listen(world.agent("dev-2"), "0" * 12)  # changed between the two requests
-    assert late.get(timeout=5)
     world.services.projects.set_agents_paused(world.project.id, True)
     assert heard.get(timeout=5) == pm.ready("WEB")["cursor"]
+    assert listen(pm, "0" * 12).get(timeout=5)  # changed between the two requests
 
 
 def test_a_stream_ends_with_its_agent_and_gives_way_to_a_new_one(world):
-    dev, viewer = world.agent("dev"), world.agent("look", "viewer")
+    dev, idle = world.agent("dev"), world.agent("idle", projects=[])
     first = listen(dev, dev.ready("WEB")["cursor"])
     quiet(first, 1.2)
     second = listen(dev, dev.ready("WEB")["cursor"])
     assert first.get(timeout=5) == "end"
-    assert listen(viewer, "").get(timeout=5) == "NotFoundError"
+    assert listen(idle, "").get(timeout=5) == "NotFoundError"
     wrong = Client(world.url, Lead(dev.actor.public_id, "oryl_wrong"))
     assert listen(wrong, "").get(timeout=5) == "RefusedError"
     world.services.actors.set_disabled(dev.actor.public_id, True)
     assert second.get(timeout=5) == "end"
+    world.services.actors.set_access(dev.actor.public_id, projects={})
     other = world.agent("other")
     third = listen(other, other.ready("WEB")["cursor"])
     quiet(third, 1.2)
-    world.services.actors.set_access(other.actor.public_id, projects={world.project.id: "viewer"})
+    world.services.actors.set_access(other.actor.public_id, projects={})
     assert third.get(timeout=5) == "end"  # it has nothing to start there any more
 
 
@@ -147,7 +150,7 @@ def test_the_server_stops_with_streams_open(world):
 
 
 def test_notes_are_what_people_wrote_since(world):
-    pm, dev = world.agent("pm", "pm"), world.agent("dev")
+    pm, dev = world.agent("pm"), world.agent("dev", projects=[])
     (ann,) = world.mates("ann")
     task = world.add("Build", assignee_id=ann.id)
 
@@ -171,7 +174,7 @@ SHA = "a" * 40
 
 
 def test_a_session_from_its_start_to_its_code(world):
-    pm = world.agent("pm", "pm")
+    pm = world.agent("pm")
     (ann,) = world.mates("ann")
     goal = world.add("Beta", type="milestone", due=date(2027, 3, 1))
     task = world.add("Build", assignee_id=ann.id)
@@ -199,7 +202,7 @@ def test_a_session_from_its_start_to_its_code(world):
 
 
 def test_a_paused_project_opens_no_session(world):
-    pm = world.agent("pm", "pm")
+    pm = world.agent("pm")
     (ann,) = world.mates("ann")
     task = world.add("Build", assignee_id=ann.id)
     world.services.projects.set_agents_paused(world.project.id, True)
@@ -212,7 +215,7 @@ def shown(world):
 
 
 def test_what_sessions_do_is_kept_and_only_from_their_pm(world):
-    pm, dev = world.agent("pm", "pm"), world.agent("dev")
+    pm, dev = world.agent("pm"), world.agent("dev", projects=[])
     ann, bob = world.mates("ann", "bob")
     task = world.add("Build", assignee_id=ann.id)
 
@@ -241,7 +244,7 @@ def test_what_sessions_do_is_kept_and_only_from_their_pm(world):
 
 
 def test_the_steps_of_a_session_are_kept_until_it_ends(world):
-    pm = world.agent("pm", "pm")
+    pm = world.agent("pm")
     (ann,) = world.mates("ann")
     task = world.add("Build", assignee_id=ann.id)
     about = {"project": "WEB", "actor": ann.id, "task": task.id, "step": "work"}
@@ -265,14 +268,18 @@ def test_the_steps_of_a_session_are_kept_until_it_ends(world):
 
 
 def test_twenty_streams_slow_no_call(world):
-    agents = [world.agent(f"dev-{n}") for n in range(20)]
-    for agent in agents:
-        listen(agent, agent.ready("WEB")["cursor"])
+    """Each of the PM of a project of its own; the writes ring them in turn."""
+    projects = [world.services.projects.add(f"Shop {n}", code=f"SH{n}") for n in range(20)]
+    agents = [world.agent(f"pm-{n}", projects=[p.id]) for n, p in enumerate(projects)]
+    for agent, project in zip(agents, projects, strict=True):
+        listen(agent, agent.ready(project.code)["cursor"], project.code)
     stop = threading.Event()
 
     def write():
-        while not stop.is_set():
-            world.add("Another")
+        for project in itertools.cycle(projects):
+            if stop.is_set():
+                return
+            world.add("Another", project_id=project.id)
             time.sleep(0.05)
 
     writer = threading.Thread(target=write)
@@ -281,7 +288,7 @@ def test_twenty_streams_slow_no_call(world):
         took = []
         for _ in range(40):
             began = time.monotonic()
-            agents[0].ready("WEB")
+            agents[0].ready("SH0")
             took.append(time.monotonic() - began)
             time.sleep(0.03)
     finally:

@@ -122,4 +122,40 @@ TEAM_MIGRATIONS: list[str] = [
     CREATE INDEX idx_agent_sessions_task ON agent_sessions (task_id) WHERE task_id IS NOT NULL;
     CREATE INDEX idx_agent_sessions_project ON agent_sessions (project_id);
     """,
+    # 33: the roles an admin gave besides the PM's end. A developer or a tester is a teammate now, with its specialty; a
+    # viewer is no longer a member. A project that has more of them at work than a PM may have at once keeps them: its
+    # limit is raised. The table is rebuilt, as a CHECK cannot be altered. A session left open by an agent
+    # that became a viewer goes with its membership: nothing cascades while the tables are being changed.
+    """
+    CREATE TABLE actor_projects_new (
+        actor_id   INTEGER NOT NULL REFERENCES actors (id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+        role       TEXT    NOT NULL CHECK (role IN ('pm', 'deputy', 'teammate')),
+        specialty  TEXT    CHECK (specialty IS NULL OR length(specialty) BETWEEN 1 AND 20),
+        about      TEXT    NOT NULL DEFAULT '' CHECK (length(about) <= 500),
+        model      TEXT    CHECK (model IS NULL OR length(model) BETWEEN 1 AND 20),
+        PRIMARY KEY (actor_id, project_id)
+    ) WITHOUT ROWID;
+    INSERT INTO actor_projects_new (actor_id, project_id, role, specialty, about, model)
+        SELECT actor_id, project_id, CASE WHEN role IN ('developer', 'tester') THEN 'teammate' ELSE role END,
+               CASE WHEN role = 'pm' THEN NULL ELSE specialty END, about,
+               CASE WHEN role IN ('developer', 'tester') THEN 'sonnet' ELSE model END
+        FROM actor_projects WHERE role <> 'viewer';
+    DROP TABLE actor_projects; ALTER TABLE actor_projects_new RENAME TO actor_projects;
+    CREATE INDEX idx_actor_projects_project ON actor_projects (project_id);
+    CREATE UNIQUE INDEX idx_actor_projects_one_pm ON actor_projects (project_id) WHERE role = 'pm';
+    CREATE UNIQUE INDEX idx_actor_projects_one_deputy ON actor_projects (project_id) WHERE role = 'deputy';
+
+    UPDATE projects SET max_teammates = MIN(20, MAX(max_teammates, (
+        SELECT COUNT(*) FROM actor_projects m JOIN actors a ON a.id = m.actor_id
+        WHERE m.project_id = projects.id AND m.role = 'teammate' AND a.disabled_at IS NULL)));
+
+    DELETE FROM session_tokens WHERE
+        NOT EXISTS (SELECT 1 FROM actor_projects m WHERE m.actor_id = session_tokens.actor_id
+                    AND m.project_id = session_tokens.project_id)
+        OR NOT EXISTS (SELECT 1 FROM actor_projects m WHERE m.actor_id = session_tokens.opened_by
+                       AND m.project_id = session_tokens.project_id);
+    DELETE FROM agent_seen WHERE role = 'viewer';
+    UPDATE agent_seen SET role = 'teammate' WHERE role IN ('developer', 'tester');
+    """,
 ]

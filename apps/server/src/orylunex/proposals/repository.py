@@ -145,10 +145,12 @@ class ProposalRepository(Repository):
             )
         return cur.rowcount > 0
 
-    def merging(self, proposal_id: int, until: datetime) -> None:
-        """The code of a proposal is being merged, until an instant at most."""
+    def merging(self, proposal_id: int, until: datetime | None) -> None:
+        """The code of a proposal is being merged, until an instant at most (None: it is not)."""
         with self._db.transaction() as conn:
-            conn.execute("UPDATE proposals SET merging_until = ? WHERE id = ?", (utc_iso(until), proposal_id))
+            conn.execute(
+                "UPDATE proposals SET merging_until = ? WHERE id = ?", (utc_iso(until) if until else None, proposal_id)
+            )
 
     def being_merged(self, project_id: int, now: datetime) -> set[int]:
         """The tasks of a project whose code is being merged now."""
@@ -162,14 +164,14 @@ class ProposalRepository(Repository):
     def mergeable(self, project_id: int) -> list[Merge]:
         """The closings of a project that wait for their merge and could still be done, in the order they were agreed:
         the task is unfinished with every blocker finished, its code is the commit agreed on, and it blocks exactly one
-        unfinished milestone."""
+        unfinished milestone there."""
         rows = self._db.query(
             "SELECT p.id, t.id, p.commit_sha, MIN(m.id) FROM proposals p"
             " JOIN json_each(p.basis, '$.closes') c JOIN tasks t ON t.id = c.value"
             " JOIN task_work w ON w.task_id = t.id AND w.commit_sha = p.commit_sha"
             " JOIN task_dependencies d ON d.blocked_by_id = t.id"
             " JOIN tasks m ON m.id = d.task_id AND m.type = 'milestone' AND m.deleted_at IS NULL"
-            f" AND m.status IN {UNFINISHED_SQL}"
+            f" AND m.project_id = t.project_id AND m.status IN {UNFINISHED_SQL}"
             " WHERE p.project_id = ? AND p.decided_at IS NULL AND p.state = 'waits_merge'"
             f" AND t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL}"
             " AND NOT EXISTS (SELECT 1 FROM task_dependencies e JOIN tasks b ON b.id = e.blocked_by_id"
@@ -178,6 +180,20 @@ class ProposalRepository(Repository):
             (project_id,),
         )
         return [Merge(*r) for r in rows]
+
+    def homes(self, task_ids: Collection[int], without: int = 0) -> dict[int, int]:
+        """{task id: how many unfinished milestones of its project it blocks}, not counting the milestone `without`."""
+        found = dict.fromkeys(task_ids, 0)
+        for marks, chunk in id_chunks(task_ids):
+            rows = self._db.query(
+                "SELECT d.blocked_by_id, COUNT(*) FROM task_dependencies d JOIN tasks m ON m.id = d.task_id"
+                " JOIN tasks t ON t.id = d.blocked_by_id AND t.project_id = m.project_id"
+                f" WHERE d.blocked_by_id IN ({marks}) AND m.type = 'milestone' AND m.deleted_at IS NULL"
+                f" AND m.status IN {UNFINISHED_SQL} AND m.id <> ? GROUP BY d.blocked_by_id",
+                (*chunk, without),
+            )
+            found |= {r[0]: r[1] for r in rows}
+        return found
 
     def last_decided(self, project_id: int, proposer_id: int) -> int:
         """The number of the last decision on a proposal of an agent there, but for those it replaced itself."""

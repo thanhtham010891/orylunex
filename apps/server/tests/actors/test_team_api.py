@@ -46,6 +46,7 @@ def test_the_team_as_people_see_it(client, services, web, lead, form, add_task):
             "specialty": "backend",
             "about": "Writes the API",
             "model": "sonnet",
+            "disabled": False,
             "unfinished": 2,
         }
     ]

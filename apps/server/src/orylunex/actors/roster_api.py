@@ -23,13 +23,15 @@ class LeadOut(ResponseModel):
 
 
 class TeammateOut(ResponseModel):
-    """`about`: what it is for, in its PM's words. `unfinished`: how many unfinished tasks it has."""
+    """`about`: what it is for, in its PM's words. `unfinished`: how many unfinished tasks it has. `disabled`: by an
+    admin; it does not work and counts for no limit."""
 
     id: int
     name: str
     specialty: str | None
     about: str
     model: str | None
+    disabled: bool
     unfinished: int
 
 
@@ -65,6 +67,7 @@ def team_out(team: Team) -> dict[str, Any]:
                 "specialty": t.specialty,
                 "about": t.about,
                 "model": t.model,
+                "disabled": t.disabled,
                 "unfinished": team.unfinished.get(t.id, 0),
             }
             for t in team.teammates

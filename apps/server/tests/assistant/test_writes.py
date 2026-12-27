@@ -125,34 +125,22 @@ def test_a_plan_goes_into_a_project_of_the_agent_and_never_makes_one(services, s
     assert stored() == before
 
 
-def test_a_plan_is_made_by_a_project_manager_only(services, work, connect):
-    other = services.projects.add("Frontend", code="FE")
-    mixed = connect(projects={work.id: "pm", other.id: "developer"})
-    with pytest.raises(ToolError, match="You are a developer in project FE: create_plan is not allowed there"):
-        mixed("create_plan", project="FE", tasks=[{"ref": "a", "title": "A"}])
-    assert mixed("create_plan", project="WK", tasks=[{"ref": "a", "title": "A"}])["saved"] is True
-
-
 def test_a_plan_waits_only_for_tasks_of_its_project(services, work, connect):
     elsewhere = services.tasks.add("Elsewhere", project_id=services.projects.add("Secret").id)
     other = services.projects.add("Frontend", code="FE")
     member = services.tasks.add("Front", project_id=other.id)
-    # Whatever the agent's role in the other project: a pm there, or only a developer or a viewer. A project
-    # has one PM: each agent is the PM of its own project.
-    for n, role in enumerate(("pm", "developer", "viewer")):
-        mine = services.projects.add(f"Plans {n}", code=f"PL{n}")
-        agent = connect(projects={mine.id: "pm", other.id: role}, name=f"plan-bot-{n}")
-        with pytest.raises(ToolError, match=f"Task {elsewhere.id} not found"):
-            agent("create_plan", project=f"PL{n}", tasks=[{"ref": "a", "title": "A", "blocked_by": [elsewhere.id]}])
-        with pytest.raises(
-            ToolError, match=f"Task {member.id} is in project FE: link tasks of two projects with link_tasks"
-        ):
-            agent("create_plan", project=f"PL{n}", tasks=[{"ref": "a", "title": "A", "blocked_by": [member.id]}])
+    agent = connect(projects=[work.id, other.id])
+    with pytest.raises(ToolError, match=f"Task {elsewhere.id} not found"):
+        agent("create_plan", project="WK", tasks=[{"ref": "a", "title": "A", "blocked_by": [elsewhere.id]}])
+    with pytest.raises(
+        ToolError, match=f"Task {member.id} is in project FE: link tasks of two projects with link_tasks"
+    ):
+        agent("create_plan", project="WK", tasks=[{"ref": "a", "title": "A", "blocked_by": [member.id]}])
 
 
 def test_the_largest_plan(services, work, connect):
     """100 tasks, each blocked by the three before it: 394 changes, within a busy PM's daily limit."""
-    do = connect("pm", name="pm-bot", max_changes=5000)
+    do = connect(name="pm-bot", max_changes=5000)
     refs = [f"t{i}" for i in range(100)]
     tasks = [
         {"ref": ref, "title": ref.upper(), "due": "2026-12-14", "blocked_by": refs[max(0, i - 3) : i]}
@@ -402,12 +390,12 @@ def test_shift_followers_moves_nothing_when_a_follower_is_outside(services, add,
     assert stored() == before
 
 
-def test_shift_followers_needs_a_project_manager_where_followers_move(services, work, add, connect):
+def test_shift_followers_stops_at_a_follower_in_a_project_the_agent_does_not_lead(services, work, add, connect):
     other = services.projects.add("Frontend", code="FE")
     first = add("First", due=date(2026, 12, 18))
     after = services.tasks.add("After", project_id=other.id, start_date=date(2026, 12, 21), due=date(2026, 12, 22))
     services.dependencies.add(after.id, first.id)
     services.tasks.update(first.id, due=date(2026, 12, 21))
-    agent = connect(projects={work.id: "pm", other.id: "developer"})
-    with pytest.raises(ToolError, match="You are a developer in project FE: shift_followers is not allowed there"):
+    agent = connect()
+    with pytest.raises(ToolError, match="1 tasks that wait for it are in other projects"):
         agent("shift_followers", task=first.id, old_date="2026-12-18", new_date="2026-12-21", dry_run=True)

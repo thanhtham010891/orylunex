@@ -115,9 +115,9 @@ class TeamQueries:
 
     def presence(self, project: int | None = None) -> list[AgentPresence]:
         """Every agent (of `project`, when given) as its card shows it: its state, when it was last seen, and
-        whether `has_work` would find work for it now, counted over its active projects (not paused, its role not
-        viewer; only `project`, when given): never for a disabled agent, which cannot connect. The same number of
-        statements for any number of agents."""
+        whether `has_work` would find work for it now, counted over its active projects (not paused;
+        only `project`, when given): never for a disabled agent, which cannot connect. The same number of statements for
+        any number of agents."""
         now = self._clock()
         agents = [
             a for a in self._actors.list() if a.kind == ActorKind.AGENT and (project is None or project in a.projects)
@@ -133,7 +133,7 @@ class TeamQueries:
             for a in agents
             if a.disabled_at is None
             for p, role in a.projects.items()
-            if role != Role.VIEWER.value and p not in paused and (project is None or p == project)
+            if p not in paused and (project is None or p == project)
         ]
         counts = self._team.actionable_counts([(a, p) for a, p, _ in active])
         waiting = self._team.pm_waiting(cutoff(now), [(a, p) for a, p, role in active if role == Role.PM.value])

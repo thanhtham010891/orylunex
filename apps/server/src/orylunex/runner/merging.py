@@ -2,6 +2,8 @@
 its milestone once the task may be closed. So a task that is closed is merged, and nobody closes one whose code is not
 known. The merge checks nothing out and runs nothing of the project."""
 
+import time
+from collections import Counter
 from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
@@ -15,6 +17,9 @@ from orylunex.runner.state import State
 
 LEFT = "its session handed it over and left work that is not committed"
 ASIDE = 60
+MERGE_WITHIN = 30
+"""Seconds: Orylunex holds a task for its merge for a minute."""
+GIVE_BACKS = 3
 MOST_FILES, LONGEST_NAME = 1_000, 300
 """How many names of files Orylunex takes, and how long."""
 
@@ -28,6 +33,8 @@ class Code:
         self.unreported: set[int] = set()  # the tasks whose code Orylunex waits for
         self._asked: dict[int, int] = {}  # by proposal, the task whose merge the owner was asked about
         self._aside: dict[int, float] = {}  # the proposals that could not be merged, and until when
+        self._given_back = Counter[str]()  # the commits refused, or in conflict (with what), and how often
+        self._unfit: set[str] = set()  # the commits that were given back as nobody may use them
 
     # ---------------- what a session left ----------------
 
@@ -40,6 +47,8 @@ class Code:
             task = self._state.task(task_id)
             try:
                 self._client.code(task_id, self._places.code_of(task_id, self._home(view, task_id)))
+                if open_tasks(view).get(task_id, {}).get("assignee") == view["actor"]:
+                    self._state.lead.reported = True
             except UncommittedError:
                 worker = task.log[-1]["agent"] if task.log else ""
                 if task.stuck is not None or task.leftover == "left" or self._goes_on(view, task_id, worker):
@@ -52,7 +61,7 @@ class Code:
                     task.leftover = "left"
                     self._stick(view, task_id, never)
                     stuck.append(task_id)
-            except (StuckError, GitError, OSError) as exc:  # until its code is known, nobody can close it
+            except (StuckError, GitError, OSError, ValueError) as exc:  # until its code is known, nobody can close it
                 if task.stuck is None:
                     self._stick(view, task_id, str(exc))
                     stuck.append(task_id)
@@ -105,7 +114,7 @@ class Code:
             except NotFoundError:
                 changed = True
                 self._aside[proposal] = self._steady() + ASIDE
-            except (StuckError, GitError, OSError) as exc:
+            except (StuckError, GitError, OSError, ValueError) as exc:
                 self._aside[proposal] = self._steady() + ASIDE
                 self._owner.once(f"task {merge['task']} cannot be merged now: {exc}", f"merge:{proposal}")
         return changed
@@ -118,24 +127,32 @@ class Code:
         if (tip := self._places.tip_of(task)) != commit:
             self._client.code(task, tip or None)  # not what was agreed on: this ends the proposal
             return True
+        if max(self._given_back[commit], self._given_back[commit + home]) >= GIVE_BACKS:  # or it would go on for ever
+            raise StuckError(
+                f"it was given back {GIVE_BACKS} times as it is: assign it to a teammate, or comment on it"
+            )
         try:
             refused = self._places.may_merge(task, commit, milestone)
         except StuckError as exc:  # what the runner uses for nobody, such as a link that leads outside
+            if commit in self._unfit:  # closed again as it was: it waits, or the lead would do so for ever
+                raise
+            self._unfit.add(commit)
             return self._end(proposal, task, f"is not merged: {exc}", refused=[str(exc)])
         if refused:
+            self._given_back[commit] += 1
             return self._end(proposal, task, "is not merged, as you refused", refused=refused)
-        if self._repo.checked_out(branch):
-            self._owner.once(f"{branch} is checked out: switch to another branch, its merges wait", f"out:{branch}")
+        if self._places.is_out(branch):
             return False
-        self._owner.over(f"out:{branch}")
+        until = time.time() + MERGE_WITHIN
         if not self._client.begin_merge(proposal).get("begun"):
             self._owner.say(f"task {task} is not merged: its closing was dropped or changed meanwhile")
             return True
         kept = self._state.task(task)
         try:
-            self._places.merge_into(branch, home, commit, f"Merge {task_branch(task)} into {branch}")
+            self._places.merge_into(branch, home, commit, f"Merge {task_branch(task)} into {branch}", until=until)
         except ConflictError as exc:
             kept.conflict = exc.files
+            self._given_back[commit + home] += 1
             return self._end(proposal, task, f"conflicts with {branch} in {exc}", conflicts=exc.files)
         kept.conflict = []
         return self._end(proposal, task, f"is merged into {branch}", commit=commit)

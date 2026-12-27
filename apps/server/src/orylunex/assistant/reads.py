@@ -272,6 +272,7 @@ class Reads:
                         }
                     )
                     for a in view.team_of(project_id)
+                    if a.disabled_at is None
                 ],
             }
         ) | {"pm": pm_view(view, project_id)}  # null, not left out, when the project has no active PM

@@ -3,17 +3,21 @@
 import os
 import shutil
 import signal
+import subprocess
+import threading
 import time
+from dataclasses import replace
 
 import pytest
 from runner_world import DEV, DOING, PM, REVIEWER, STEERING, TODO, commit, git
 
-from orylunex.runner import cli, loop, owner, processes, runs, session
+from orylunex.runner import choose, cli, loop, owner, processes, runs, session
 from orylunex.runner import git as runner_git
 from orylunex.runner.git import Repo
 from orylunex.runner.processes import signal_group, started_at
-from orylunex.runner.server import UnavailableError
-from orylunex.runner.state import Lock, Store
+from orylunex.runner.quota import Allowance
+from orylunex.runner.server import NotFoundError, UnavailableError
+from orylunex.runner.state import Lock, Store, lock_of
 
 
 def at_work(s, *tasks):
@@ -286,6 +290,28 @@ def test_the_command_refuses_the_state_of_an_older_orylunex(command):
     with pytest.raises(cli.InvalidError, match="older Orylunex"):
         cli.work(command.team)
     assert (folder / "state.json").read_text() == '{"version": 1}'
+    with pytest.raises(cli.InvalidError, match=r"state\.json away, only that file"):  # the orbit file may be beside it
+        cli.work(command.team)
+    (folder / "state.json").unlink()
+    assert cli.work(command.team) == 0
+
+
+def test_a_start_that_got_no_answer_does_not_change_whose_state_it_is(command):
+    """A wrong address in the orbit file: once it is right again, nobody is told to move the state away."""
+    s = command
+    assert cli.work(s.team) == 0
+    real, wrong = s.client.ready, replace(s.team, server="http://127.0.0.1:1")
+
+    def away(_project):
+        raise UnavailableError("does not answer")
+
+    s.client.ready = away
+    with pytest.raises(cli.InvalidError, match="does not answer"):
+        cli.work(wrong)
+    s.client.ready = real
+    s.said.clear()
+    assert cli.work(s.team) == 0
+    assert Store(cli.folder_of(s.team)).load()[0].server == s.team.server
 
 
 def test_old_branches_are_named(command, capsys):
@@ -351,6 +377,31 @@ def opened(monkeypatch):
     for run in made:
         if run.process.poll() is None:
             signal_group(run.process.pid, signal.SIGKILL)
+
+
+def test_a_session_is_ended_though_ctrl_c_came_as_it_began(stage, monkeypatch):
+    s = stage({40: [1]})
+    s.plan(dev=["hang"])
+    s.state.lead.end, s.state.lead.after = "again", time.time() + 9999
+    began, real = [], subprocess.Popen.__init__
+
+    def init(self, args, *more, **how):
+        real(self, args, *more, **how)
+        if str(args[0]) == str(s.claude):
+            began.append(self)
+
+    class Broken(threading.Thread):
+        def start(self):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", init)
+    monkeypatch.setattr(session.threading, "Thread", Broken)
+    s.runner.run()
+    (process,) = began
+    try:
+        assert process.returncode is not None
+    finally:
+        signal_group(process.pid, signal.SIGKILL)
 
 
 @pytest.mark.parametrize("error", [KeyboardInterrupt, BlockingIOError(35, "Resource temporarily unavailable")])
@@ -486,3 +537,94 @@ def test_old_logs_go_and_the_others_stay(stage):
     os.utime(log, (long_ago, long_ago))  # the machine slept for a month
     s.runner.runs._drop_old_logs()
     assert log.exists()
+
+
+# ---------------- what outlives a session ----------------
+
+
+def test_what_left_the_group_of_a_session_ends_with_it(stage):
+    """It ended by itself: nobody told it to."""
+    s = stage({40: [1]})
+    s.plan(dev=["daemon"])
+    s.until(lambda: any(r.end for t in s.state.tasks.values() for r in t.last.values()))
+    pid = int((s.folder / "child").read_text())
+    try:
+        end = time.monotonic() + 5
+        while started_at(pid) and time.monotonic() < end:
+            time.sleep(0.05)
+        assert not started_at(pid)
+        s.until(lambda: not s.world.tasks)
+    finally:
+        processes.kill_left({pid: started_at(pid)})
+
+
+def test_a_folder_that_stays_busy_sticks_its_task_and_names_who_works_there(stage, monkeypatch, tmp_path):
+    monkeypatch.setattr(loop, "ASIDE", 0.05)
+    s = stage({40: [1]})
+    path = tmp_path / "state" / "locks" / "task-1.lock"
+    lock = Lock(path)
+    assert lock.take()
+    holder = subprocess.Popen(["sleep", "60"], pass_fds=(lock.fd,))
+    lock.free()
+    try:
+        s.until(lambda: s.state.task(1).stuck)
+        assert str(holder.pid) in s.state.tasks[1].stuck["reason"]
+        assert not s.of("dev")
+    finally:
+        holder.kill()
+        holder.wait()
+
+
+def test_a_session_orylunex_ends_each_time_is_a_failure(stage, monkeypatch):
+    """As when another runner works for the project: it would start again for ever."""
+    monkeypatch.setattr(runs, "RENEW_EVERY", 0.2)
+    monkeypatch.setattr(choose, "RETRY_AFTER", (0, 0))
+    s = stage({40: [1]})
+    s.plan(dev=["hang"] * 9)
+    s.state.lead.end, s.state.lead.after = "again", time.time() + 9999
+
+    def ended(_number):
+        raise NotFoundError("ended")
+
+    monkeypatch.setattr(s.client, "renew", ended)
+    s.until(lambda: s.state.task(1).stuck)
+    assert sum("dev: starts" in line for line in s.said) == 4 and "keeps failing" in s.state.tasks[1].stuck["reason"]
+
+
+def test_tokens_are_renewed_while_setup_runs_and_one_runs_at_a_time(stage, monkeypatch, npm, tmp_path):
+    (tmp_path / "npm-bin" / "npm").write_text("#!/bin/sh\nsleep 2.5\n")
+    monkeypatch.setattr(runs, "RENEW_EVERY", 0.2)
+    monkeypatch.setattr(loop, "LONG", 1)
+    s = stage({40: [1, 2]}, NPM)
+    s.plan(dev=["hang", "hang"])
+    s.state.lead.end, s.state.lead.after = "again", time.time() + 9999
+    until = time.time() + 9999
+    s.state.quota.update({name: {"used": 1, "until": until, "at": 0} for name in ("five_hour", "seven_day")})
+    monkeypatch.setattr(loop.quota, "allowance", lambda *_: Allowance())
+    s.runner.tick()
+    assert [r.start.task for r in s.runner.runs.live] == [1]
+    s.runner.tick()
+    assert len(s.runner.runs.live) == 2 and 1 in s.client.renewed
+
+
+def test_a_second_team_of_one_project_is_refused_in_another_repository(command, tmp_path, template):
+    other = Repo(shutil.copytree(template, tmp_path / "b" / "shop"))
+    where = lock_of(command.team)
+    where.parent.mkdir(parents=True)
+    lock = Lock(where)
+    assert lock.take()
+    with pytest.raises(cli.InvalidError, match="in another repository"):
+        cli.work(command.make_team(repository=other.path))
+    lock.free()
+    here = replace(command.team, server="http://localhost:8765")
+    assert lock_of(here) == where != lock_of(replace(here, server="http://localhost:8766"))
+
+
+def test_what_a_killed_runner_left_is_ended_though_orylunex_is_away(command, monkeypatch):
+    s = command
+    ended = []
+    monkeypatch.setattr(runs.Runs, "recover", lambda _self: ended.append(True))
+    s.client.down = True
+    with pytest.raises(cli.InvalidError, match="running"):
+        cli.work(s.team)
+    assert ended

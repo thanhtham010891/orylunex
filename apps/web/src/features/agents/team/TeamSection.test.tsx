@@ -7,7 +7,15 @@ import { TeamSection } from "./TeamSection";
 const TEAM: Team = {
   lead: { id: 9, name: "lead-bot", disabled: false },
   teammates: [
-    { id: 5, name: "web-1", specialty: "frontend", about: "Writes the pages", model: "sonnet", unfinished: 2 },
+    {
+      id: 5,
+      name: "web-1",
+      specialty: "frontend",
+      about: "Writes the pages",
+      model: "sonnet",
+      unfinished: 2,
+      disabled: false,
+    },
   ],
   max_teammates: 6,
   models: ["opus", "sonnet"],
@@ -56,7 +64,7 @@ describe("TeamSection", () => {
     expect(screen.queryByText("oryl_secret")).toBeNull();
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({
       name: "lead-bot",
-      projects: [{ project_id: 1, role: "pm", specialty: null }],
+      projects: [{ project_id: 1, role: "pm" }],
     });
   });
 
@@ -95,6 +103,18 @@ describe("TeamSection", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss" }));
     expect(await screen.findByText("web-1 left the team")).toBeTruthy();
     expect(await screen.findByText(/^None yet/)).toBeTruthy();
+  });
+
+  it("says who is disabled, and does not count it among those at work", async () => {
+    const [web] = TEAM.teammates;
+    const teammates = [
+      ...TEAM.teammates,
+      { ...web, id: 6, name: "api-1", disabled: true } as Team["teammates"][number],
+    ];
+    open(() => ({ ...TEAM, teammates }));
+    expect((await screen.findByRole("listitem", { name: "api-1" })).textContent).toContain("Disabled");
+    expect(screen.getByRole("listitem", { name: "web-1" }).textContent).not.toContain("Disabled");
+    expect(screen.getByRole("heading", { name: "Teammates 1 of 6" })).toBeTruthy();
   });
 
   it("changes the limits with the version of the project, and only to ones the server takes", async () => {

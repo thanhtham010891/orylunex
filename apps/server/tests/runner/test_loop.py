@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from runner_world import DEV, DOING, PM, REVIEWER, TODO, git
 
-from orylunex.runner import loop, probe
+from orylunex.runner import loop, probe, runs
 from orylunex.runner.processes import started_at
 from orylunex.runner.session import Outcome
 from orylunex.runner.status import status_lines
@@ -52,7 +52,7 @@ def test_what_a_session_is_held_by(stage, repo):
 
 
 def test_a_session_works_with_a_token_of_its_own(stage, monkeypatch):
-    monkeypatch.setattr(loop, "RENEW_EVERY", 0.1)
+    monkeypatch.setattr(runs, "RENEW_EVERY", 0.1)
     s = stage({40: [1]})
     s.plan(dev=["hang"])
     (live,) = s.at_work(1)

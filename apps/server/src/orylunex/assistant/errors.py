@@ -38,7 +38,6 @@ PAUSED = "A person paused the agents of {code}: read only until they are resumed
 ALREADY_ANSWERED = "Question {id} is already answered"
 NOW_OWNERS = "Question {id} now waits for a person: leave it."
 EITHER_ANSWER = "Give either answer or pass_to_owner: true"
-ONLY_PM_FINISHES = "Only the PM of {code} may finish or reopen task {id}: hand it to the PM."
 REPORTS_FULL = "{code} has had {max} reports today: post again tomorrow."
 PROJECT_QUESTIONS_FULL = "{max} questions of {code} wait for a person: wait for some to be answered."
 
@@ -49,10 +48,11 @@ CODE_ALONE = "Task {id} has code to merge: finish it in a call of its own, which
 CODE_NOWHERE = "The code of task {id} has nowhere to go: link it with `link_tasks` as a blocker of one open milestone."
 TEAMMATE_CLOSES = "A teammate finishes no task: assign task {id} to the PM, who does."
 TEAMMATE_FINISHED = "Task {id} is finished: only the PM changes it."
+TEAMMATE_MILESTONE = "Task {id} is a milestone: only the PM changes it. Say in a comment what should change."
 TEAMMATE_FIELDS = "Say in a comment on task {id} what should change ({fields}): the PM decides."
 
 SAY_FIRST = "Say on task {id} what you did and what is left (`add_comment`), then assign it."
-CANNOT_TAKE_WORK = "Actor {id} cannot be given work: it is disabled, or only reads in this project"
+CANNOT_TAKE_WORK = "Actor {id} cannot be given work: it is disabled"
 OTHER_TASK = "This session works on task {id} only."
 NOT_IN_SESSION = "This session works on task {id} only: {tool} is not one of its tools."
 

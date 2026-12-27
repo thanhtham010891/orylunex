@@ -1,4 +1,4 @@
-"""What a runner asks (assistant/agent_routes.py): what the agent, or the team of a PM, can work on now, and what people
+"""What a runner asks (assistant/agent_routes.py): what a PM and its team can work on now, and what people
 wrote to a session at work; and what it says of its sessions, for people. Internal tools: they pass the checks of every
 call, and no agent sees or calls them. Ids, counts, the names of statuses and agents only, but for the notes."""
 
@@ -8,7 +8,6 @@ from typing import Annotated, Any
 
 from pydantic import Field, model_validator
 
-from orylunex.actors.models import Role
 from orylunex.assistant.access.binding import Access
 from orylunex.assistant.access.refs import ActorRef, ProjectCode, TaskRef
 from orylunex.assistant.errors import not_found
@@ -80,7 +79,8 @@ class Ready:
     def ready(self, data: ReadyInput) -> dict[str, Any]:
         view, membership = self._a.view, self._a.membership
         project_id = self._a.resolved.project(data.project)
-        self._works_in(project_id, data.project)
+        if not membership.is_pm(project_id):
+            raise not_found("Project", data.project)
         loose, left_out = view.ready.loose(project_id)
         answer: dict[str, Any] = {
             "actor": membership.agent.id,
@@ -93,15 +93,16 @@ class Ready:
             "loose": [_open(t) for t in loose],
             "loose_left_out": left_out,
         }
-        if membership.role(project_id) == Role.PM.value:
-            answer["tasks"] = []
-            waits = view.waits_to_end(project_id)
-            answer["pm"] = self._pm(project_id, waits)
-            answer["team"] = self._team(project_id, waits)
-        else:
-            answer["tasks"] = self._tasks(membership.agent.id, project_id)
+        waits = self._waits_to_end(project_id)
+        answer["pm"] = self._pm(project_id, waits)
+        answer["team"] = self._team(project_id, waits)
         # Not in the digest: each change the agent itself makes would move it.
         return {"cursor": digest(answer), **answer, "changes_left": self._a.changes_left(project_id)}
+
+    def _waits_to_end(self, project_id: int) -> set[int]:
+        """Only tasks that are active there now: a proposal can wait for one that is gone since."""
+        asked = self._a.view.waits_to_end(project_id)
+        return {i for i, where in self._a.view.lookup.active_tasks(asked).items() if where == project_id}
 
     def _tasks(self, actor_id: int, project_id: int) -> list[dict[str, Any]]:
         return [
@@ -116,11 +117,13 @@ class Ready:
         ]
 
     def _team(self, project_id: int, waits: set[int]) -> dict[str, Any]:
-        """For the whole team, asked with the PM's token. `decided`: the number of the last decision on a proposal of
-        the PM; `waits_to_end`: the tasks whose end was proposed; `unreported`: those whose code is not known yet."""
+        """For the whole team. `decided`: the number of the last decision on a proposal of
+        the PM; `waits_person`: how many proposals wait for a person; `waits_to_end`: the tasks whose end was proposed;
+        `unreported`: those whose code is not known yet."""
         view = self._a.view
         return {
             "decided": view.last_decided(project_id),
+            "waits_person": view.waits_person(project_id),
             "waits_to_end": sorted(waits),
             "unreported": view.unreported(project_id),
             "merges": [
@@ -139,19 +142,16 @@ class Ready:
             ],
         }
 
-    def _works_in(self, project_id: int | None, code: str) -> None:
-        """A viewer has nothing to run there. Told as not found here, which also ends its stream; the routes say 403."""
-        if self._a.membership.role(project_id) == Role.VIEWER.value:
-            raise not_found("Project", code)
-
     def _pm(self, project_id: int, waits: set[int]) -> dict[str, Any]:
-        """What there is for the PM. A task whose end it proposed does not start it again: somebody else is asked."""
+        """What there is for the PM. A task whose end it proposed does not start it again: somebody else is asked. Nor
+        does one whose code is not known yet: the PM cannot finish it before."""
         view, me = self._a.view, self._a.membership.agent.id
         here = ProjectsIn(frozenset({project_id}))
         turn, activity = view.ready.pm_events(me, project_id)
         handover = [m for m in view.ready.handover(me, project_id) if m not in waits]
-        asked = sum(t.id in waits for t in view.ready.tasks(me, project_id)) if waits else 0
-        held = view.actionable(here) - asked + view.questions_waiting_for_me(here) + view.ready.unassigned(project_id)
+        later = waits | set(view.unreported(project_id))
+        not_now = sum(t.id in later for t in view.ready.tasks(me, project_id)) if later else 0
+        held = view.actionable(here) - not_now + view.questions_waiting_for_me(here) + view.ready.unassigned(project_id)
         return {
             "turn": turn,
             "activity": activity,

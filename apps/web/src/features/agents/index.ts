@@ -2,3 +2,4 @@
 export { AgentList } from "./AgentList";
 export { StartOrbitDialog } from "./StartOrbitDialog";
 export { TeamSection } from "./team/TeamSection";
+export { useTeamAgents } from "./api";

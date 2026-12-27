@@ -1,6 +1,7 @@
 """The team a project's PM forms: made, changed and dismissed as one list, within the limits of the project."""
 
 import pytest
+from teammates import add_teammate
 
 from orylunex.actors import service as actor_service
 from orylunex.actors.models import MODELS, ActorKind
@@ -90,6 +91,16 @@ def test_dismissing_gives_the_unfinished_tasks_to_the_pm(services, web, lead, fo
     assert (kept.name, kept.projects) == ("ann.web", {})
 
 
+def test_a_disabled_pm_is_given_no_task(services, web, lead, form):
+    """Nobody works on what a disabled agent has; without an assignee, it is seen to need one."""
+    [ann, bo] = form(new("ann"), new("bo")).team
+    of_ann, of_bo = (services.tasks.add("T", project_id=web.id, assignee_id=a.id) for a in (ann, bo))
+    services.actors.set_disabled(lead.public_id, True)
+    services.roster.dismiss(web.id, ann.id)
+    services.actors.set_access(services.actors.get(bo.id).public_id, projects={})
+    assert [services.tasks.get(t.id).assignee_id for t in (of_ann, of_bo)] == [None, None]
+
+
 def test_a_list_refused_leaves_the_tasks_and_the_team_as_they_were(services, web, form, monkeypatch):
     """The org is full: the refusal comes after the dismissal, which is undone with it."""
     [ann] = form(new("ann")).team
@@ -118,17 +129,17 @@ def test_a_teammate_a_comment_mentions_keeps_its_name(services, web, form):
 
 def test_an_agent_a_person_made_is_never_removed(db, services, web, form):
     """Not by the PM: it leaves the team and stays in the organization."""
-    made = services.actors.add_agent("hand-made", {web.id: "developer"}).actor
-    db.query("UPDATE actor_projects SET role = 'teammate' WHERE actor_id = ?", (made.id,))
+    made = add_teammate(db, services, "hand-made", web.id)
     assert form().dismissed == [("hand-made", 0)]
     assert services.actors.get(made.id).projects == {}
 
 
 def test_agents_that_are_not_teammates_are_left_alone(services, web, lead, form):
-    dev = services.actors.add_agent("dev", {web.id: "developer"}).actor
+    dev = services.actors.add_agent("dev").actor
     form(new("ann"))
     form()
-    assert services.actors.get(dev.id).projects == {web.id: "developer"}
+    assert services.actors.get(dev.id).projects == {}
+    assert services.actors.get(lead.id).projects == {web.id: "pm"}
     for other in (dev, lead):
         with pytest.raises(InvalidError, match=f"Actor {other.id} is not a teammate of WEB"):
             form(Wanted(other.id, None, None, "x", "sonnet"))
@@ -148,6 +159,40 @@ def test_the_31st_teammate_ever_made_is_refused(db, web, form):
     with pytest.raises(InvalidError, match="30 teammates at most are ever made in WEB"):
         form(new("more"))
     assert [t.id for t in form(stays(last, about="Goes on")).team] == [last.id]
+
+
+def test_one_dismissed_without_a_trace_no_longer_counts(services, web, form):
+    [ann, bo] = form(new("ann"), new("bo")).team
+    services.tasks.add("T", project_id=web.id, assignee_id=bo.id)
+    form()
+    assert (services.actors.get(ann.id), services.roster.team(web.id).limits.made) == (None, 1)
+
+
+def test_one_an_admin_disabled_takes_no_place_and_is_not_the_pm_s(db, services, web, form):
+    allow(db, web, max_teammates=1)
+    [ann] = form(new("ann")).team
+    services.tasks.add("T", project_id=web.id, assignee_id=ann.id)
+    services.actors.set_disabled(services.actors.get(ann.id).public_id, True)
+    change = form(new("bo"))
+    assert ([t.name for t in change.team], change.dismissed) == (["bo.web"], [])
+    assert [(t.name, t.disabled) for t in services.roster.team(web.id).teammates] == [
+        ("ann.web", True),
+        ("bo.web", False),
+    ]
+    with pytest.raises(InvalidError, match="is not a teammate of WEB"):
+        form(stays(ann))
+
+
+@pytest.mark.parametrize("pm_stays", [True, False])
+def test_what_an_agent_taken_out_by_an_admin_had_left_goes_to_the_pm_or_nobody(db, services, web, lead, pm_stays):
+    old = add_teammate(db, services, "dev", web.id)
+    task = services.tasks.add("T", project_id=web.id, assignee_id=old.id)
+    done = services.tasks.complete(services.tasks.add("Old", project_id=web.id, assignee_id=old.id).id)
+    if not pm_stays:
+        services.actors.set_access(lead.public_id, projects={})
+    services.actors.set_access(old.public_id, projects={})
+    assert services.tasks.get(task.id).assignee_id == (lead.id if pm_stays else None)
+    assert services.tasks.get(done.id).assignee_id == old.id
 
 
 def test_only_the_models_of_the_project_are_given(db, web, form):
@@ -205,7 +250,7 @@ def test_an_admin_makes_no_teammate_and_no_deputy(services, web, lead):
         services.actors.add_agent("x", {web.id: "teammate"})
     with pytest.raises(InvalidError, match="Only the PM"):
         services.actors.set_access(lead.public_id, projects={web.id: "teammate"})
-    with pytest.raises(InvalidError, match="No project can have a deputy yet"):
+    with pytest.raises(InvalidError, match="No project can have a deputy"):
         services.actors.add_agent("x", {web.id: "deputy"})
 
 
@@ -213,14 +258,14 @@ def test_an_admin_takes_a_teammate_out_and_gives_it_nothing_else(services, web, 
     other = services.projects.add("Other", code="OT")
     [ann] = form(new("ann", specialty="api")).team
     public_id = services.actors.get(ann.id).public_id
-    for access in ({web.id: "developer"}, {web.id: "teammate", other.id: "viewer"}):
+    for access in ({other.id: "pm"}, {web.id: "teammate", other.id: "pm"}):
         with pytest.raises(InvalidError, match="it can only be taken out of it"):
             services.actors.set_access(public_id, projects=access)
     with pytest.raises(InvalidError, match="Only the PM"):
         services.actors.set_access(public_id, projects={other.id: "teammate"})
-    after = services.actors.set_access(public_id, projects={web.id: "teammate"}, specialties={web.id: "db"})
+    after = services.actors.set_access(public_id, projects={web.id: "teammate"})
     assert (after.specialties, after.abouts, after.models) == (
-        {web.id: "db"},
+        {web.id: "api"},
         {web.id: "Does the work"},
         {web.id: "sonnet"},
     )

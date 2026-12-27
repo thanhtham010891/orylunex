@@ -12,7 +12,7 @@ from orylunex.assistant.access import gate
 from orylunex.assistant.errors import ToolError
 from orylunex.core.acting import acting
 from orylunex.proposals.models import State
-from orylunex.proposals.service import MAX_WAITING_PER_PROJECT, AgentsPausedError, AlreadyDecidedError
+from orylunex.proposals.service import MAX_WAITING_PER_PROJECT, AgentsPausedError, AlreadyDecidedError, MergingError
 from orylunex.services import build_services
 
 GOAL = {"title": "Beta", "type": "milestone", "due": "2026-12-21"}
@@ -183,7 +183,7 @@ def test_a_dry_run_and_a_refused_call_are_no_proposal(do, people):
 
 def test_what_waits_names_one_project(services, work, add, connect, goal):
     other = services.projects.add("Other", code="OT")
-    pm = connect(projects={work.id: "pm", other.id: "pm"})
+    pm = connect(projects=[work.id, other.id])
     elsewhere = services.tasks.add("There", project_id=other.id)
     both = [{"id": goal.id, "version": 1, "title": "X"}, {"id": elsewhere.id, "version": 1, "title": "Y"}]
     with pytest.raises(ToolError, match="names one project only"):
@@ -191,7 +191,7 @@ def test_what_waits_names_one_project(services, work, add, connect, goal):
 
 
 def test_a_proposal_counts_as_one_change(connect):
-    pm = connect("pm", max_changes=2)
+    pm = connect(max_changes=2)
     tasks = [{"title": f"T{n}"} for n in range(5)]
     assert pm("create_tasks", project="WK", tasks=[*tasks, GOAL], why=WHY)["proposal"]
     assert pm("create_tasks", project="WK", tasks=[{"title": "One"}])["tasks"]
@@ -340,10 +340,33 @@ def test_a_plan_sent_again_takes_the_place_of_the_first(do, people):
     assert [p.id for p in people.proposals.waiting()] == [again["proposal"]]
 
 
+def test_other_milestones_wait_side_by_side(do, people):
+    def make(title):
+        return do("create_tasks", project="WK", tasks=[{**GOAL, "title": title}], why=WHY)
+
+    first, second = make("Search"), make("Billing")
+    assert "replaces" not in second
+    people.proposals.send_back(first["proposal"], "No search")
+    third = make("Pages")
+    assert "earlier" not in do("get_proposal", id=third["proposal"])
+    assert make("billing")["replaces"] == [second["proposal"]]
+
+
+def test_another_milestone_with_a_task_of_the_same_title_waits_beside_it(do, people):
+    def make(title):
+        tasks = [{**GOAL, "title": title}, {"title": "Release notes"}]
+        return do("create_tasks", project="WK", tasks=tasks, why=WHY)
+
+    first, second = make("v1"), make("v2")
+    assert "replaces" not in second
+    assert make("V2")["replaces"] == [second["proposal"]]
+    assert people.proposals.get(first["proposal"]).waits
+
+
 def test_another_pm_takes_over_what_the_last_one_proposed(services, work, goal, do, connect):
     first = do("update_tasks", **move(goal))["proposal"]
     services.actors.set_access(do.agent.public_id, projects={})
-    assert connect("pm", name="next-pm")("update_tasks", **move(goal))["replaces"] == [first]
+    assert connect(name="next-pm")("update_tasks", **move(goal))["replaces"] == [first]
 
 
 def test_a_project_holds_a_limited_number(add, do, monkeypatch):
@@ -427,6 +450,36 @@ def test_a_closing_with_code_changes_nothing_else(add, coded, do):
         do("update_tasks", tasks=[{**close(coded)["tasks"][0], "priority": "high"}], why=WHY)
 
 
+def test_a_pending_task_with_code_is_finished_in_one_call(services, coded, do):
+    pending = services.tasks.update(coded.id, status="pending", resume_on=date(2026, 12, 20))
+    assert do("update_tasks", **close(pending))["waits_for"] == "the merge"
+
+
+def test_the_outcome_of_a_finished_milestone_is_a_person_s(services, goal, do):
+    project = services.projects.get(goal.project_id)
+    items = [
+        {"id": s.id, "name": s.name, "color": s.color, "category": s.category}
+        for s in services.projects.statuses(project.id)
+    ]
+    items.append({"name": "Dropped", "color": "red", "category": "done"})
+    services.projects.set_statuses(project.id, project.version, items)
+    done, dropped = services.tasks.complete(goal.id), services.projects.statuses(project.id)[-1]
+    change = [{"id": goal.id, "version": done.version, "status_id": dropped.id}]
+    assert do("update_tasks", tasks=change, why=WHY)["waits_for"] == "a person"
+
+
+def test_what_is_agreed_while_a_task_is_merged_waits_on(services, add, coded, goal, do, people, approve, clock):
+    closing = do("update_tasks", **close(coded))["proposal"]
+    both = [{"id": coded.id, "version": coded.version, "priority": "high"}, move(goal)["tasks"][0]]
+    held = do("update_tasks", tasks=both, why=WHY)["proposal"]
+    assert people.proposals.begin_merge(closing) is not None
+    with pytest.raises(MergingError):
+        approve(held)
+    assert people.proposals.get(held).waits and people.proposals.show(held)[1].problem
+    clock.now += timedelta(minutes=2)
+    assert approve(held).state == State.APPLIED
+
+
 def test_code_without_one_open_milestone_has_nowhere_to_go(services, add, coded, goal, do):
     second = add("Gamma", type="milestone", due=date(2026, 12, 28))
     services.dependencies.add(second.id, coded.id)
@@ -467,24 +520,23 @@ def test_a_closing_and_a_move_of_its_milestone_wait_side_by_side(coded, goal, do
 # ---------------- texts ----------------
 
 
-def test_the_agreed_text_is_shown_beside_the_one_of_now(services, goal, connect, do):
+def test_the_agreed_text_is_shown_beside_the_one_of_now(services, coded, do):
     """What a person wrote last, kept while agents change it; a person's new text is the agreed one again."""
-    services.tasks.update(goal.id, description="Asked for")
-    dev = connect("developer", name="dev-bot")
+    services.tasks.update(coded.id, description="Asked for")
 
     def write(text):
-        task = services.tasks.get(goal.id)
-        dev("update_tasks", tasks=[{"id": goal.id, "version": task.version, "description": text}])
+        task = services.tasks.get(coded.id)
+        do("update_tasks", tasks=[{"id": coded.id, "version": task.version, "description": text}])
 
     write("Easier")
     write("Easier still")
-    held = do("update_tasks", **close(services.tasks.get(goal.id)))["proposal"]
-    assert do("get_proposal", id=held)["texts"] == [{"task": goal.id, "agreed": "Asked for", "now": "Easier still"}]
-    services.tasks.update(goal.id, description="Asked for anew")
+    held = do("update_tasks", **close(services.tasks.get(coded.id)))["proposal"]
+    assert do("get_proposal", id=held)["texts"] == [{"task": coded.id, "agreed": "Asked for", "now": "Easier still"}]
+    services.tasks.update(coded.id, description="Asked for anew")
     write("Easy")
-    assert services.work.of(goal.id).agreed_text == "Asked for anew"
-    services.tasks.complete(goal.id)
-    assert services.work.of(goal.id).agreed_text is None
+    assert services.work.of(coded.id).agreed_text == "Asked for anew"
+    services.tasks.complete(coded.id)
+    assert services.work.of(coded.id).agreed_text is None
 
 
 def test_ticking_a_box_makes_nobody_the_author(services, add, do):
@@ -514,11 +566,8 @@ def test_the_brief_names_tasks_of_its_project_only(services, work, add, do):
 
 
 @pytest.fixture
-def teammate(db, connect, work, services):
-    """A teammate that can connect, as its session's token will let it."""
-    call = connect("developer", name="ann")
-    db.query("UPDATE actor_projects SET role = 'teammate' WHERE actor_id = ?", (call.agent.id,))
-    return call
+def teammate(do, join):
+    return join(do, "ann")
 
 
 def test_a_teammate_writes_the_status_the_assignee_and_a_text_of_its_own(services, add, do, teammate):
@@ -530,8 +579,8 @@ def test_a_teammate_writes_the_status_the_assignee_and_a_text_of_its_own(service
 
     change(status="in_progress")
     change(description="What I found")
-    change(assignee_id=do.agent.id)
     teammate("add_comment", id=task, body="Done")
+    change(assignee_id=do.agent.id)
     with pytest.raises(ToolError, match=f"A teammate finishes no task: assign task {task} to the PM"):
         change(status="done")
     with pytest.raises(ToolError, match=rf"Say in a comment on task {task} what should change \(title, due\)"):
@@ -544,8 +593,8 @@ def test_a_teammate_writes_the_status_the_assignee_and_a_text_of_its_own(service
         teammate("add_comment", id=task, body="Late")
 
 
-def test_a_teammate_is_offered_what_it_may_write(teammate):
-    tools = teammate.gateway.session(teammate.credentials).tools()
+def test_a_teammate_is_offered_what_it_may_write(add, teammate):
+    tools = teammate.gateway.session(teammate.credentials_on(add("Build").id)).tools()
     assert {t.name for t in tools if t.writes} == {"update_tasks", "add_comment", "attach_text", "ask_human"}
     assert "get_proposal" not in {t.name for t in tools}
 

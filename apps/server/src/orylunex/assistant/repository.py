@@ -83,7 +83,7 @@ class SeenMarks:
         conn.executemany(
             "INSERT INTO agent_seen (actor_id, project_id, event_id, brief_hash, role, seen_at)"
             " SELECT ?, ?, ?, ?, ?, ? FROM actor_projects"
-            " WHERE actor_id = ? AND project_id = ? AND role = ? AND role <> 'viewer'"
+            " WHERE actor_id = ? AND project_id = ? AND role = ?"
             " ON CONFLICT (actor_id, project_id) DO UPDATE SET event_id = excluded.event_id,"
             " brief_hash = excluded.brief_hash, role = excluded.role, seen_at = excluded.seen_at",
             [

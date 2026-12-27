@@ -225,7 +225,7 @@ PLAIN = {
     "loose[].waits",
     "loose[].person",
     *(f"pm.{k}" for k in ("turn", "activity", "brief", "held")),
-    *("team.decided", "team.merges[].commit", "team.teammates[].tasks[].turn"),
+    *("team.decided", "team.waits_person", "team.merges[].commit", "team.teammates[].tasks[].turn"),
     *(f"team.teammates[].{k}" for k in ("agent", "name", "model")),
     # open_session, renew_session, begin_merge, end_merge: only the runner's routes ask them
     *("session", "agent", "token", "seconds", "begun", "commit", "state", "reason"),

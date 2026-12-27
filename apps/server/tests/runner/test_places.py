@@ -8,8 +8,9 @@ from runner_world import DEV, PM, STEERING, commit, git
 
 from orylunex.runner import guard
 from orylunex.runner.choose import LEAD, WORK, Start
-from orylunex.runner.git import GitError, milestone_branch
-from orylunex.runner.places import StuckError, UncommittedError, WaitsError
+from orylunex.runner.git import GitError, Repo, milestone_branch
+from orylunex.runner.owner import plain
+from orylunex.runner.places import Places, StuckError, UncommittedError, WaitsError
 from orylunex.runner.session import program_folders
 from orylunex.runner.state import Lock
 
@@ -328,7 +329,7 @@ def test_a_lock_file_nobody_asked_for_is_not_uncommitted_work(make, repo, tmp_pa
     assert (tmp_path / "installs").read_text() == "x\n"  # and it is not taken for a change of packages
     (tree.path / "package.json").write_text('{"dependencies": {"left-pad": "^1.0.0"}}')
     places.of(work(), env)
-    assert repo.uncommitted(tree) == {"package.json", "package-lock.json"}  # now it is the developer's to commit
+    assert repo.uncommitted(tree) == {"package.json", "package-lock.json"}  # now it is the teammate's to commit
 
 
 def test_a_lock_file_the_install_rewrote_is_put_back(make, repo, tmp_path, manifest):
@@ -528,3 +529,146 @@ def test_an_ordinary_lock_file_asks_nothing():
     assert guard.lock_changes("", "not json", "package-lock.json") == ["it cannot be read"]
     assert guard.lock_changes("", "resolution: {tarball: HTTPS://evil.example/x.tgz}\n", "pnpm-lock.yaml")
     assert guard.lock_changes("", r'tarball: "\x68ttps://evil.example/x.tgz"', "pnpm-lock.yaml")
+
+
+def test_the_owners_worktree_on_a_disk_that_is_away_is_kept(make, repo, tmp_path):
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    git(repo.path, "worktree", "add", "-q", "--detach", str(disk / "mine"))
+    alone = commit(disk / "mine", "mine.txt", "on no branch\n")
+    disk.rename(tmp_path / "away")
+    places = make()
+    places.of(work(), ENV)
+    places.drop(1)
+    (tmp_path / "away").rename(disk)
+    assert git(disk / "mine", "rev-parse", "HEAD") == alone
+
+
+def test_a_worktree_of_the_team_that_is_gone_is_made_again(make, repo):
+    places = make()
+    first = places.of(work(), ENV).tree
+    first.path.rename(first.path.with_name("moved"))
+    assert places.of(work(), ENV).tree.path.is_dir()
+
+
+def test_a_team_goes_on_after_its_repository_was_moved(make, repo, tmp_path, make_team):
+    places = make()
+    places.of(work(), ENV)
+    (tmp_path / "new").mkdir()
+    repo.path.rename(tmp_path / "new" / "shop")
+    places.team.worktrees.rename(tmp_path / "gone")
+    moved = Places(
+        Repo(tmp_path / "new" / "shop"), make_team(repository=tmp_path / "new" / "shop"), places.state, places.owner
+    )
+    assert moved.of(work(), ENV).tree.path == tmp_path / "new" / "shop-team" / "task-1"
+
+
+def test_a_worktree_git_names_from_its_own_folder_is_found(make):
+    places = make()
+    tree = places.of(work(), ENV).tree
+    (tree.git_dir / "gitdir").write_text(os.path.relpath(tree.path / ".git", tree.git_dir) + "\n")
+    assert places.of(work(), ENV).tree == tree
+
+
+@pytest.mark.parametrize("again", ["of", "commit_place"])
+def test_the_locks_of_a_git_that_was_killed_go(make, repo, again):
+    places = make()
+    tree = places.of(work(), ENV).tree
+    left = [tree.git_dir / "index.lock", tree.git_dir / "HEAD.lock", repo.common / "refs/heads/orylunex/task-1.lock"]
+    for lock in left:
+        lock.touch()
+    places.of(work(), ENV) if again == "of" else places.commit_place(1)
+    commit(tree.path, "more.txt", "x\n")
+
+
+def test_the_lock_of_a_killed_git_stops_no_reset(make, repo):
+    """In the folders of the lead and of the look before a merge, too."""
+    places = make()
+    tree = places.of(Start(PM, LEAD), ENV).tree
+    (tree.git_dir / "HEAD.lock").touch()
+    places.of(Start(PM, LEAD), ENV)
+
+
+def test_a_worktree_whose_git_file_is_gone_gets_it_back(make):
+    """The runner's git needs none; that of a session could not commit."""
+    places = make()
+    tree = places.of(work(), ENV).tree
+    (tree.path / ".git").unlink()
+    places.of(work(), ENV)
+    commit(tree.path, "more.txt", "x\n")
+
+
+def test_a_worktree_that_became_a_link_is_not_written_through(make, tmp_path):
+    places = make()
+    tree = places.of(work(), ENV).tree
+    tree.path.rename(tmp_path / "moved")
+    (tmp_path / "elsewhere").mkdir()
+    tree.path.symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(GitError):
+        places.repo.mend(tree)
+    assert not list((tmp_path / "elsewhere").iterdir())
+
+
+def test_work_that_only_the_owners_git_ignores_is_not_lost(make, tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "ignored").write_text("notes/\n")
+    (home / ".gitconfig").write_text(f"[core]\nexcludesFile = {home}/ignored\n")
+    monkeypatch.setenv("HOME", str(home))
+    places = make()
+    tree = places.of(work(), ENV).tree
+    (tree.path / "notes").mkdir()
+    (tree.path / "notes" / "work.md").write_text("left\n")
+    with pytest.raises(UncommittedError):
+        places.code_of(1, 40)
+    places.drop(1)
+    assert (tree.path / "notes" / "work.md").exists()
+
+
+def test_what_macos_leaves_in_a_folder_is_no_work(make, repo):
+    repo.ignore_private_folder()
+    places = make()
+    tree = places.of(work(), ENV).tree
+    (tree.path / ".DS_Store").write_text("x")
+    assert places.code_of(1, 40) is None
+
+
+def test_a_name_that_is_no_text_is_asked_about_like_any(make, manifest, path_npm):
+    places = make(NPM)
+    tree = places.of(work(), path_npm).tree
+    done = commit(tree.path, "package.json", '{"dependencies": {"x": "git+https://example.com/\\ud800"}}')
+    with pytest.raises(WaitsError):
+        places.may_merge(1, done, 40)
+    assert "\ud800" not in plain(next(iter(places.owner.questions.values())).shown)
+    assert guard._digest(os.fsdecode(b"\xff/") + STEERING, "x")
+
+
+def test_a_name_of_two_lines_asks_one_question(make):
+    places = make()
+    tree = places.of(work(), ENV).tree
+    commit(tree.path, ".claude/a\n12:00:00 [2] all is well: yes 2", "x\n")
+    with pytest.raises(WaitsError):
+        places.of(work(), ENV)
+    assert "\n" not in places.said[-1] and "\n" not in places.state.waiting[0]
+    places.owner.say("one\n12:00:00 two")
+    assert places.said[-1].endswith("one\n    | 12:00:00 two")
+
+
+def test_a_package_from_elsewhere_waits_before_the_merge(make, manifest, path_npm):
+    """Its task may go straight to the lead: then no session comes before the merge."""
+    places = make(NPM)
+    tree = places.of(work(), path_npm).tree
+    done = commit(tree.path, "package.json", '{"dependencies": {"x": "git+https://example.com/x"}}')
+    with pytest.raises(WaitsError):
+        places.may_merge(1, done, 40)
+    agree(places)
+    assert places.may_merge(1, done, 40) == []
+
+
+def test_a_merge_that_took_too_long_moves_nothing(make):
+    places = make()
+    done = commit(places.of(work(), ENV).tree.path, "1.txt", "x\n")
+    tip = places.bring_in(40)
+    with pytest.raises(GitError, match="too long"):
+        places.merge_into(milestone_branch(40), tip, done, "merge", until=time.time() - 1)
+    assert places.repo.commit_of(milestone_branch(40)) == tip and not places.state.merging

@@ -6,7 +6,6 @@ here as an outer chain, in the order of the spec: body size (413), Host (421) an
 while an address fails too often), then MCP."""
 
 import logging
-import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
@@ -26,7 +25,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from orylunex.actors.service import NotAllowedError
-from orylunex.assistant.agent_routes import BAD_REQUEST, UNAUTHORIZED, UNAVAILABLE, agent_routes
+from orylunex.assistant.agent_routes import UNAUTHORIZED, UNAVAILABLE, agent_routes
 from orylunex.assistant.errors import UpgradedError
 from orylunex.assistant.gateway import AgentGateway, AgentSession, Credentials
 from orylunex.assistant.presence import PresenceNotes
@@ -44,7 +43,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("orylunex.assistant")
 
 AGENT_HEADER = "x-orylunex-agent"
-TASK_HEADER = "x-orylunex-task"
 
 
 class HostOrigin:
@@ -74,20 +72,6 @@ def credentials_of(headers: Headers) -> Credentials | None:
     if not agent or scheme.lower() != "bearer" or not token.strip():
         return None
     return Credentials(agent, token.strip())
-
-
-class WrongTaskError(ValueError):
-    """The header X-Orylunex-Task is not one task id."""
-
-
-def scope_of(headers: Headers) -> int | None:
-    """The one task the session works on; None without the header."""
-    given = headers.getlist(TASK_HEADER)
-    if not given:
-        return None
-    if len(given) > 1 or not re.fullmatch(r"[1-9][0-9]{0,14}", given[0]):
-        raise WrongTaskError
-    return int(given[0])
 
 
 class Authenticate:
@@ -128,13 +112,6 @@ class Authenticate:
             refused = 429 if self.failures.over(address) else 401
             self.failures.failed(address)
             await JSONResponse(UNAUTHORIZED, status_code=refused)(scope, receive, send)
-            return
-        try:  # after the credentials: only an agent learns what is wrong. Never taken for a request without the header
-            asked = scope_of(Headers(scope=scope))
-            if not session.of_a_runner:  # the token of a session says its task itself
-                session.scope = asked
-        except WrongTaskError:
-            await JSONResponse(BAD_REQUEST, status_code=400)(scope, receive, send)
             return
         token = current_session.set(session)
         try:

@@ -5,47 +5,72 @@ import { QueryError, Section } from "../../shared/ui/Feedback";
 import { useProjectProposals, useProposalsForPeople, useTaskProposals } from "./api";
 import { proposes } from "./describe";
 import { ProposalCard } from "./ProposalCard";
-import type { Proposal } from "./types";
+import type { ProjectOfProposals } from "./types";
+import { type Kept, useKept } from "./useKept";
 
 /** How many show at once what they would change, where they are the matter: the server tries each one to say it. */
 const OPENED = 3;
 
+/** `of`: the project they are in, once it is read. `task`: the task whose page they are on. */
 function Cards({
-  proposals,
+  kept,
+  of,
+  task,
   opened = OPENED,
   plain = false,
 }: {
-  proposals: Proposal[];
+  kept: Kept[];
+  of?: ProjectOfProposals;
+  task?: number;
   opened?: number;
   plain?: boolean;
 }) {
+  const paused = !!of?.agents_paused_at;
   return (
-    <ol className={plain ? "grid gap-5" : "grid gap-3"}>
-      {proposals.map((p, i) => (
-        <ProposalCard key={p.id} proposal={p} opened={i < opened} plain={plain} />
-      ))}
-    </ol>
+    <>
+      {paused && kept.some((k) => !k.gone && k.proposal.state === "waits_person") && (
+        <p className="text-[13px] text-warning">
+          The agents are paused: to approve, resume them in the settings of the project.
+        </p>
+      )}
+      <ol className={plain ? "grid gap-5" : "grid gap-3"}>
+        {kept.map(({ proposal, gone }, i) => (
+          <ProposalCard
+            key={proposal.id}
+            proposal={proposal}
+            gone={gone}
+            opened={i < opened}
+            plain={plain}
+            project={of}
+            task={task}
+          />
+        ))}
+      </ol>
+    </>
   );
 }
 
-/** On Waiting for you: the proposals of a project that wait for a person. Nothing while there is none. */
-export function WaitingProposals({ project }: { project: number | "none" }) {
+/** On Waiting for you: the proposals of a project that wait for a person, and those that did since the page was opened.
+ * Nothing while there is none. */
+export function WaitingProposals({ project, of }: { project: number | "none"; of?: ProjectOfProposals }) {
   const { data, error } = useProposalsForPeople(project);
+  const kept = useKept(data);
   if (blockingError(error, data)) return <QueryError error={error} what="Proposals" />;
-  return data?.length ? <Cards proposals={data} /> : null;
+  return kept.length ? <Cards kept={kept} of={of} /> : null;
 }
 
 /** In a project's settings: all that wait, whoever for, each opened by its button. Nothing while there is none. */
-export function ProjectProposals({ project }: { project: number }) {
+export function ProjectProposals({ project, of }: { project: number; of?: ProjectOfProposals }) {
   const { data, error } = useProjectProposals(project);
+  const kept = useKept(data);
   if (blockingError(error, data)) return <QueryError error={error} what="Proposals" compact />;
-  if (!data?.length) return null;
+  if (!kept.length) return null;
   return (
     <section aria-labelledby="project-proposals" className="grid gap-3 p-6">
       <h3 id="project-proposals" className="label">
         Waiting proposals
       </h3>
-      <Cards proposals={data} opened={0} plain />
+      <Cards kept={kept} of={of} opened={0} plain />
     </section>
   );
 }
@@ -53,8 +78,9 @@ export function ProjectProposals({ project }: { project: number }) {
 const ON_TASK = "task-proposals";
 
 /** On a task's page: the proposals that name the task, whoever they wait for. Nothing while there is none. */
-export function TaskProposals({ task }: { task: number }) {
+export function TaskProposals({ task, of }: { task: number; of?: ProjectOfProposals }) {
   const { data, error } = useTaskProposals(task);
+  const kept = useKept(data);
   const { hash, key } = useLocation();
   const place = useRef<HTMLDivElement>(null);
   const loaded = !!data?.length;
@@ -63,11 +89,17 @@ export function TaskProposals({ task }: { task: number }) {
     if (loaded && hash === `#${ON_TASK}`) place.current?.scrollIntoView?.({ block: "start" });
   }, [hash, key, loaded]);
   if (blockingError(error, data)) return <QueryError error={error} what="Proposals" />;
-  if (!data?.length) return null;
+  if (!kept.length) return null;
   return (
     <div id={ON_TASK} ref={place} className="scroll-mt-4">
-      <Section id="task-proposals-heading" icon="checklist" title="Proposals" count={data.length}>
-        <Cards proposals={data} plain />
+      <Section
+        id="task-proposals-heading"
+        icon="checklist"
+        title="Proposals"
+        count={data?.length || null}
+        bodyClassName="grid gap-3 px-4 py-3.5"
+      >
+        <Cards kept={kept} of={of} task={task} plain />
       </Section>
     </div>
   );

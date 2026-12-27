@@ -71,10 +71,20 @@ export function useOrbitFile() {
 export const useTeam = (project: number) =>
   useQuery({ queryKey: keys.projectTeam(project), queryFn: ({ signal }) => agentsApi.team(project, signal) });
 
+/** The agents that can work on the tasks of a project: its PM and its teammates. Undefined until they are read, and
+ * without a project. */
+export const useTeamAgents = (project: number | undefined): number[] | undefined =>
+  useQuery({
+    queryKey: keys.projectTeam(project ?? 0),
+    queryFn: ({ signal }) => agentsApi.team(project ?? 0, signal),
+    enabled: project !== undefined,
+    select: ({ lead, teammates }) => [lead, ...teammates].flatMap((a) => (a && !a.disabled ? [a.id] : [])),
+  }).data;
+
 /** Makes the PM of a project. Its token is dropped: Start orbit makes the one that is used. */
 export const useAddLead = () =>
   useAgentMutation(({ project, name }: { project: number; name: string }) =>
-    agentsApi.add({ name, projects: [{ project_id: project, role: "pm", specialty: null }] }).then(() => undefined),
+    agentsApi.add({ name, projects: [{ project_id: project, role: "pm" }] }).then(() => undefined),
   );
 export const useSetLimits = () =>
   useAgentMutation(({ project, limits }: { project: number; limits: TeamLimits }) =>

@@ -9,11 +9,9 @@ from orylunex.actors.models import Role
 from orylunex.actors.roster import TeamChange, Wanted
 from orylunex.assistant.access.effects import Effects
 from orylunex.assistant.access.lookup import Lookup
-from orylunex.assistant.access.membership import Membership
 from orylunex.assistant.access.view import MemberView
 from orylunex.assistant.errors import (
     NO_ROOM,
-    ONLY_PM_FINISHES,
     OTHER_TASK,
     PROJECT_QUESTIONS_FULL,
     REPORTS_FULL,
@@ -21,6 +19,7 @@ from orylunex.assistant.errors import (
     TEAMMATE_CLOSES,
     TEAMMATE_FIELDS,
     TEAMMATE_FINISHED,
+    TEAMMATE_MILESTONE,
     TOO_MANY_QUESTIONS,
     ToolError,
 )
@@ -37,33 +36,14 @@ from orylunex.tasks.models import ProjectsIn, Task, TaskPatch, TaskStatus, TaskT
 from orylunex.timeline.models import Plan
 
 
-class DoneGate:
-    """Only the active PM finishes or reopens a task of a project that has one.
-    People are not bound by it."""
-
-    def __init__(self, lookup: Lookup):
-        self._lookup = lookup
-
-    def new_category(self, changes: Mapping[str, Any]) -> str | None:
-        """The category of the status `changes` move a task to, `done` for `skipped`; None if they keep its status."""
-        if changes.get("status_id") is not None:
-            return self._lookup.status_categories([changes["status_id"]]).get(changes["status_id"])
-        if changes.get("status") is not None:
-            status = str(TaskStatus(changes["status"]).value)
-            return TaskStatus.DONE.value if status in FINISHED else status
-        return None
-
-    def check(self, membership: Membership, task: Task, new: str | None) -> None:
-        """Refused when the status changes, the project has an active PM that is not this agent, and the task is
-        finished now or would be: finishing, reopening, or moving between two Done statuses. A new task needs no
-        check: `create_tasks` takes no status, so it starts unfinished."""
-        if new is None or task.project_id is None:
-            return
-        pm = membership.pm_of(task.project_id)
-        if pm is None or pm == membership.agent.id:
-            return
-        if new == TaskStatus.DONE.value or task.status.value in FINISHED:
-            raise ToolError(ONLY_PM_FINISHES.format(code=membership.code_of(task.project_id), id=task.id))
+def new_category(lookup: Lookup, changes: Mapping[str, Any]) -> str | None:
+    """The category of the status `changes` move a task to, `done` for `skipped`; None if they keep its status."""
+    if changes.get("status_id") is not None:
+        return lookup.status_categories([changes["status_id"]]).get(changes["status_id"])
+    if changes.get("status") is not None:
+        status = str(TaskStatus(changes["status"]).value)
+        return TaskStatus.DONE.value if status in FINISHED else status
+    return None
 
 
 class MemberWrites:
@@ -85,7 +65,7 @@ class MemberWrites:
         self._f = features
         self._view = view
         self._scope = scope
-        self._gate = DoneGate(Lookup(features))
+        self._lookup = Lookup(features)
         self._replaying = replaying
         self._since = since
         self.effects = Effects()
@@ -123,11 +103,9 @@ class MemberWrites:
 
     def update(self, task_id: int, version: int, changes: Mapping[str, Any]) -> Task:
         task, membership = self._open(task_id), self._view.membership
-        category = self._gate.new_category(changes)
         persons = "description" in changes and not self._f.queries.text_writers([task_id]).get(task_id, (False,))[0]
         if self._as_teammate(task):
-            self._check_teammate(task, changes, category, persons)
-        self._gate.check(membership, task, category)
+            self._check_teammate(task, changes, new_category(self._lookup, changes), persons)
         # The task's own assignee, sent again, stays even when disabled since, as in the web UI (tasks/service.py).
         if "assignee_id" in changes and changes["assignee_id"] != task.assignee_id:
             self._view.assignable(task.project_id or 0, changes["assignee_id"])
@@ -141,7 +119,10 @@ class MemberWrites:
 
     @staticmethod
     def _check_teammate(task: Task, changes: Mapping[str, Any], category: str | None, persons_text: bool) -> None:
-        """A teammate writes the status and the assignee of its task, and its text unless a person wrote it last."""
+        """A teammate writes the status and the assignee of its task, and its text unless a person wrote it last; of a
+        milestone nothing."""
+        if task.type == TaskType.MILESTONE:
+            raise ToolError(TEAMMATE_MILESTONE.format(id=task.id))
         if category == TaskStatus.DONE.value:
             raise ToolError(TEAMMATE_CLOSES.format(id=task.id))
         free = {"status", "status_id", "resume_on", "assignee_id"} | (set() if persons_text else {"description"})

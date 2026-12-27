@@ -50,13 +50,13 @@ def test_a_dry_run_shows_the_team_and_saves_nothing(services, add, do):
     assert services.tasks.get(task.id).assignee_id == ann["id"]
 
 
-def test_only_the_pm_of_the_project_forms_its_team(services, work, connect):
-    other = services.projects.add("Other", code="OT")
-    call = connect(projects={work.id: "pm", other.id: "developer"})
-    with pytest.raises(ToolError, match="You are a developer in project OT: set_team is not allowed there"):
-        call("set_team", project="OT", team=[ANN])
+def test_only_the_pm_of_the_project_forms_its_team(services, add, do, agent):
+    services.projects.add("Other", code="OT")
+    with pytest.raises(ToolError, match="Project OT not found"):
+        do("set_team", project="OT", team=[ANN])
+    add("Build")
     with pytest.raises(ToolError, match="There is no tool named set_team"):
-        connect("developer", name="dev")("set_team", project="WK", team=[ANN])
+        agent("set_team", project="WK", team=[ANN])
 
 
 def test_a_paused_project_keeps_its_team(services, work, do):
@@ -85,7 +85,7 @@ def test_a_wrong_member_is_refused_and_nobody_is_made(services, do, member):
 
 def test_an_agent_elsewhere_is_refused_as_one_that_never_was(services, do):
     other = services.projects.add("Other", code="OT")
-    outside = services.actors.add_agent("outside", {other.id: "developer"}).actor
+    outside = services.actors.add_agent("outside", {other.id: "pm"}).actor
     said = []
     for actor_id in (outside.id, 9999):
         with pytest.raises(ToolError) as refused:

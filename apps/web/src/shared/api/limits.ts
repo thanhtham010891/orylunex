@@ -11,8 +11,6 @@ export const LIMITS = {
   /** A password (accounts/models.py). */
   passwordMin: 12,
   password: 128,
-  /** An agent's specialty in one of its projects (actors/models.py). */
-  specialty: 20,
   projectDescription: 50_000,
   blockersPerTask: 20,
   attachmentsPerTask: 20,

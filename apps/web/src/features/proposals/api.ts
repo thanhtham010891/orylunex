@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { json, qs, send } from "../../shared/api/http";
 import { keys, useInvalidateAll } from "../../shared/api/keys";
+import { waits } from "./describe";
 import type { Proposal, ProposalDetail } from "./types";
 
 export const proposalsApi = {
@@ -33,20 +34,28 @@ export const taskProposalsQuery = (task: number) =>
   queryOptions({ queryKey: keys.taskProposals(task), queryFn: ({ signal }) => proposalsApi.ofTask(task, signal) });
 export const useTaskProposals = (task: number) => useQuery(taskProposalsQuery(task));
 
-/** What one would change: the server tries it to say so, so it is asked only for those looked at. */
-export const useProposal = (id: number, enabled: boolean) =>
-  useQuery({ queryKey: keys.proposal(id), queryFn: ({ signal }) => proposalsApi.one(id, signal), enabled });
+/** What one would change: the server tries it to say so, so it is asked only for those looked at. `gone`: it left the
+ * list, so it is asked until it says what became of it; then that no longer changes. */
+export const useProposal = (id: number, enabled: boolean, gone: boolean) =>
+  useQuery({
+    queryKey: keys.proposal(id),
+    queryFn: ({ signal }) => proposalsApi.one(id, signal),
+    enabled: ({ state: { data } }) => (enabled || gone) && (!data || waits(data)),
+    refetchInterval: ({ state: { error } }) => (gone && !error ? 1_000 : false),
+  });
 
-/** Approving changes tasks as any edit does. */
+/** Approving changes tasks as any edit does. Offline it fails, and says so: held back, it would be sent when nobody looks
+ * at the proposal any more. So does sending back. */
 export function useApprove() {
   const invalidate = useInvalidateAll();
-  return useMutation({ mutationFn: proposalsApi.approve, onSettled: invalidate });
+  return useMutation({ mutationFn: proposalsApi.approve, networkMode: "always", onSettled: invalidate });
 }
 
 export function useSendBack() {
   const invalidate = useInvalidateAll();
   return useMutation({
     mutationFn: ({ id, reason }: { id: number; reason: string }) => proposalsApi.sendBack(id, reason),
+    networkMode: "always",
     onSettled: invalidate,
   });
 }

@@ -29,7 +29,7 @@ from orylunex.core.db import Database
 
 WORKSPACE = """\
 Orylunex is the workspace of a project team: AI agents, one of which you are, and the people who run them. You work \
-in the projects a person invited you into, each named by a short code; you never see the other projects, nor \
+in the projects you are a member of, each named by a short code; you never see the other projects, nor \
 the tasks that have no project. `overview` gives today's date, the working days, and your projects with their codes, \
 their statuses, your role in each and its PM.
 
@@ -51,23 +51,13 @@ was answered.
 ROLE_PARTS = {
     "pm": """\
 - As a `pm` you may plan, form the team, answer its questions, and finish or reopen tasks. A person agrees first to a \
-milestone made, trashed, finished, reopened or given another date or text: send such a call with `why`. It is \
-answered with a `proposal`, and `my_work` says what became of it.
+milestone made, trashed, finished, reopened or given another date or text, and a task with code is finished once that \
+is merged: send such a call with `why`, and the end of a task with code alone. It \
+is answered with a `proposal`, and `my_work` says what became of it.
 """,
     "teammate": """\
 - As a `teammate` you may change the status and the assignee of your task, and its description unless a person wrote \
 it last. What else should change, say in a comment. Only the PM finishes a task.
-""",
-    "developer": """\
-- As a `developer` you work on tasks, and neither plan nor trash. In a project with a PM, only the PM finishes or \
-reopens a task: hand finished work to it.
-""",
-    "tester": """\
-- As a `tester` you check tasks, and neither plan nor trash. In a project with a PM, only the PM finishes or reopens \
-a task: hand what passes to it.
-""",
-    "viewer": """\
-- As a `viewer` you only read in that project.
 """,
 }
 READING = """\
@@ -85,9 +75,9 @@ count.
 - Never write secrets, in a task, a comment, a question or a file.
 """
 SESSION_RULE = "- This session may make {limit} changes in all.\n"
-ONLY_READING = """\
-- You can only read: you are a viewer in each of your projects. A change is for people to make in Orylunex, or to \
-allow by giving you another role.
+IN_NO_PROJECT = """\
+- You are in no project: your token opens the projects where you are the PM, and people say which in Orylunex. Until \
+then there is nothing to do here.
 """
 SESSION_ASK = (
     "Ask a question about your task, when the Brief, the task and its history do not answer. It goes to the PM of the"
@@ -100,8 +90,8 @@ SESSION_ASK = (
 def instructions(membership: Membership, limit: int, *, task: int | None = None, session: bool = False) -> str:
     """The server's instructions: what Orylunex is, whom to trust, and what the roles of the agent may do. `task`: the
     one its session works on; `session`: its token is one session's."""
-    if not membership.writes_anywhere():
-        return WORKSPACE + TRUST + READING + ONLY_READING
+    if not membership.roles:
+        return WORKSPACE + IN_NO_PROJECT
     held = set(membership.roles.values())
     parts = "".join(text for role, text in ROLE_PARTS.items() if role in held)
     one = "" if task is None else ONE_TASK.format(task=task)
@@ -140,7 +130,7 @@ class AgentSession:
         self.membership = membership
         self.of_a_runner = caller.session is not None
         """Its token is one session's, which a runner opened: good for the tools, not for the runner's own routes."""
-        # The one task this session works on: its token's, or that of the header X-Orylunex-Task.
+        # The one task this session works on, as its token says.
         self.scope = caller.session.task_id if caller.session is not None else None
         self.tool_called = False  # set by the MCP server, whatever the tool answers: presence notes it after (http.py)
 
@@ -221,7 +211,7 @@ class AgentGateway:
             caller = callers.authenticate(credentials.public_id, credentials.token)
             rows = callers.memberships(caller)
             membership = Membership.of(caller.agent, rows, actors.project_states([p for p, _, _ in rows]))
-        if membership.writes_anywhere():
+        if membership.roles:
             db = self._policy.database(write=True)
         return AgentSession(self, self._toolbox(db, caller, membership, credentials), membership, credentials, caller)
 

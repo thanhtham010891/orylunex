@@ -1,5 +1,5 @@
-"""The team runs end to end. A project with a Brief and no task; a PM, a developer and a
-tester, each its own session; the owner answers through the services, as the web UI does. The same story runs over
+"""The team runs end to end. A project with a Brief and no task; a PM and two teammates, who work in sessions the PM
+opens; the owner answers through the services, as the web UI does. The same story runs over
 stdio and over HTTP, and every answer is the same bytes on both."""
 
 import json
@@ -22,8 +22,8 @@ from orylunex.services import build_services
 
 BRIEF = """# Shop
 
-Customers can pay with a card. Statuses: To do, In progress, Done. A developer hands finished work to the tester; the
-tester hands passed work to the PM, who accepts it."""
+Customers can pay with a card. Statuses: To do, In progress, Done. Ann hands finished work to Bob; Bob
+hands passed work to the PM, who accepts it."""
 ACCEPT = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
 
 
@@ -79,29 +79,26 @@ def run_the_team(tmp_path, transport):
     db = Database(":memory:")
     owner = build_services(db, tmp_path / "files", clock=clock, executor=executor_of(db, tmp_path / "files", clock))
     shop = owner.projects.add("Shop", description=BRIEF, code="SH")
-    made = {
-        name: owner.actors.add_agent(name, {shop.id: role})
-        for name, role in (("pm-bot", "pm"), ("dev-bot", "developer"), ("test-bot", "tester"))
-    }
+    lead = owner.actors.add_agent("pm-bot", {shop.id: "pm"})
+    ids = {"pm-bot": lead.actor.id}
 
     def features(database, actor):
         return features_of(
             build_services(database, tmp_path / "files", clock=clock, via="assistant", actor=actor_ref(actor))
         )
 
-    gateway = AgentGateway(SameDatabase(db), 200, features)
+    gateway = AgentGateway(SameDatabase(db), 200, features, clock)
     read: list[str] = []
     with ExitStack() as stack:
-        callers = {}
-        for name, added in made.items():
-            credentials = Credentials(added.actor.public_id, added.token)
-            callers[name] = (
-                stdio_caller(gateway, credentials) if transport == "stdio" else http_caller(stack, gateway, credentials)
-            )
 
-        def as_(name):
+        def connected(credentials):
+            if transport == "stdio":
+                caller = stdio_caller(gateway, credentials)
+            else:
+                caller = http_caller(stack, gateway, credentials)
+
             def call(tool, **arguments):
-                refused, text = callers[name](tool, arguments)
+                refused, text = caller(tool, arguments)
                 read.append(text)
                 if refused:
                     raise ToolError(text)
@@ -109,15 +106,24 @@ def run_the_team(tmp_path, transport):
 
             return call
 
-        pm, dev, tester = as_("pm-bot"), as_("dev-bot"), as_("test-bot")
-        ids = {name: added.actor.id for name, added in made.items()}
+        def session(name, task):
+            """Of a teammate on its task, as the PM's runner opens it."""
+            _, token = owner.callers.open(ids["pm-bot"], ids[name], shop.id, "work", task)
+            return connected(Credentials(owner.actors.get(ids[name]).public_id, token))
+
+        pm = connected(Credentials(lead.actor.public_id, lead.token))
 
         # The PM reads the Brief, drafts the plan, and asks the owner for its approval.
         assert pm("my_work") == {}
         brief = pm("get_brief", project="SH")
         assert (brief["brief"], brief["pm"]["name"]) == (BRIEF, "pm-bot")
+        wanted = [
+            {"name": "ann", "about": "Writes the code", "model": "sonnet"},
+            {"name": "bob", "about": "Checks the work", "model": "sonnet"},
+        ]
+        ids |= {m["name"].split(".")[0]: m["id"] for m in pm("set_team", project="SH", team=wanted)["team"]}
         plan = [
-            {"ref": "pay", "title": "Card payment", "assignee_id": ids["dev-bot"], "due": "2026-12-18"},
+            {"ref": "pay", "title": "Card payment", "assignee_id": ids["ann"], "due": "2026-12-18"},
             {"ref": "ship", "title": "Release", "type": "milestone", "due": "2026-12-21", "blocked_by": ["pay"]},
         ]
         draft = pm("create_plan", project="SH", tasks=plan, dry_run=True)
@@ -145,9 +151,9 @@ def run_the_team(tmp_path, transport):
         assert [p["state"] for p in pm("my_work")["proposals"]] == ["applied"]
         pay = pm("find_tasks", text="Card payment")["tasks"][0]["id"]
 
-        # The developer finds its task and asks two questions: they wait for the PM, not for the owner.
-        work = dev("my_work")
-        assert [t["title"] for t in work["tasks"]] == ["Card payment"]
+        # Ann reads her task and asks two questions: they wait for the PM, not for the owner.
+        dev = session("ann", pay)
+        assert dev("get_task", id=pay)["title"] == "Card payment"
         assert dev("ask_human", id=pay, question="Which card provider?")["to"] == "pm"
         assert dev("ask_human", id=pay, question="Which currency?")["to"] == "pm"
         assert owner.questions.count_waiting() == 0
@@ -161,20 +167,21 @@ def run_the_team(tmp_path, transport):
         assert [(q.question, q.recipient["name"]) for q in waiting] == [("Which card provider?", "pm-bot")]
         owner.questions.answer(waiting[0].id, "Stripe")
 
-        # The developer reads both answers, works, and hands over to the tester.
-        answers = {a["question"]: (a["answer"], a.get("by", {}).get("name")) for a in dev("my_work")["answered"]}
+        # Ann, in a new session, reads both answers, works, and hands over to Bob.
+        dev = session("ann", pay)
+        task = dev("get_task", id=pay)
+        answers = {q["question"]: (q["answer"], q["answered_by"]["name"]) for q in task["questions"]}
         assert answers == {
             "Which card provider?": ("Stripe", "Me"),
             "Which currency?": ("Euro, as the Brief's market", "pm-bot"),
         }
-        task = dev("get_task", id=pay)
         task = dev("update_tasks", tasks=[{"id": pay, "version": task["version"], "status": "in_progress"}])["tasks"][0]
         dev("add_comment", id=pay, body="Card payment with Stripe, in euro")
-        dev("update_tasks", tasks=[{"id": pay, "version": task["version"], "assignee_id": ids["test-bot"]}])
+        dev("update_tasks", tasks=[{"id": pay, "version": task["version"], "assignee_id": ids["bob"]}])
 
-        # The tester checks it and hands it to the PM.
-        task = tester("my_work")["tasks"][0]
-        assert task["title"] == "Card payment"
+        # Bob checks it and hands it to the PM.
+        tester = session("bob", pay)
+        task = tester("get_task", id=pay)
         tester("add_comment", id=pay, body="Paid 1 EUR with a test card: it works")
         tester("update_tasks", tasks=[{"id": pay, "version": task["version"], "assignee_id": ids["pm-bot"]}])
 

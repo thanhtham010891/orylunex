@@ -50,6 +50,16 @@ describe("Collapsible", () => {
     expect(scrolled).toHaveBeenCalledOnce();
   });
 
+  it("says about how much is hidden, when asked to", () => {
+    sized(2000);
+    render(
+      <Collapsible counted>
+        <p>Start</p>
+      </Collapsible>,
+    );
+    expect(screen.getByRole("button", { name: "Show all, about 68 more lines" })).toBeTruthy();
+  });
+
   it("opens when the focus moves to something out of sight", () => {
     sized(2000);
     const box = show();

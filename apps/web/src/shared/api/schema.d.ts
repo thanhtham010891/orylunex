@@ -138,8 +138,8 @@ export interface paths {
     get?: never;
     /**
      * Set Access
-     * @description Set the projects an agent is a member of, with its role in each and its specialty in some, which replace the
-     *     ones before. They apply from its next request. 409 `one_pm` if another agent is already the PM of a project
+     * @description Set the projects an agent is a member of, with its role in each, which replace the ones
+     *     before. They apply from its next request. 409 `one_pm` if another agent is already the PM of a project
      *     given the role `pm`.
      */
     put: operations["set_access_api_agents__agent_id__access_put"];
@@ -2521,18 +2521,19 @@ export interface components {
       /** Version */
       version: number;
     };
-    /** ProjectRole */
+    /**
+     * ProjectRole
+     * @description `role`: `pm`; or `teammate`, where it is one already.
+     */
     ProjectRole: {
       /** Project Id */
       project_id: number;
       role: components["schemas"]["Role"];
-      /**
-       * Specialty
-       * @description What it does there (frontend, qa…); empty: nothing said
-       */
-      specialty?: string | null;
     };
-    /** ProjectRoleOut */
+    /**
+     * ProjectRoleOut
+     * @description `specialty`: of a teammate, what it does there; null when nothing was said.
+     */
     ProjectRoleOut: {
       /** Project Id */
       project_id: number;
@@ -2734,11 +2735,11 @@ export interface components {
     };
     /**
      * Role
-     * @description What an agent may do in one project it is a member of. An admin gives those of GIVEN_ROLES; the project's PM
-     *     makes its teammates (actors/roster.py). No project has a deputy yet.
+     * @description What an agent may do in one project it is a member of. An admin makes it the PM; the project's PM makes its
+     *     teammates (actors/roster.py). No project has a deputy.
      * @enum {string}
      */
-    Role: "pm" | "deputy" | "teammate" | "developer" | "tester" | "viewer";
+    Role: "pm" | "deputy" | "teammate";
     /**
      * RuleIn
      * @description When runs are created.
@@ -3493,11 +3494,14 @@ export interface components {
     };
     /**
      * TeammateOut
-     * @description `about`: what it is for, in its PM's words. `unfinished`: how many unfinished tasks it has.
+     * @description `about`: what it is for, in its PM's words. `unfinished`: how many unfinished tasks it has. `disabled`: by an
+     *     admin; it does not work and counts for no limit.
      */
     TeammateOut: {
       /** About */
       about: string;
+      /** Disabled */
+      disabled: boolean;
       /** Id */
       id: number;
       /** Model */

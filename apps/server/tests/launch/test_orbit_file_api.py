@@ -53,8 +53,8 @@ def hashes(tmp_path):
 def test_the_runner_reads_the_file_as_it_was_written(client, shop, tmp_path, caplog):
     caplog.set_level("DEBUG")
     other = client.post("/api/projects", json={"name": "Admin", "code": "ADM"}).json()
-    pm = add(client, "pm-bot", (shop, "pm"), (other, "tester"))
-    dev = add(client, "dev-bot", (shop, "developer"))
+    pm = add(client, "pm-bot", (shop, "pm"), (other, "pm"))
+    dev = add(client, "dev-bot")
     before = hashes(tmp_path)
     res = write(client, shop, choice(pm, model="sonnet"))
     assert res.status_code == 200, res.text
@@ -71,7 +71,7 @@ def test_the_runner_reads_the_file_as_it_was_written(client, shop, tmp_path, cap
     assert (team.lead.id, team.lead.model, team.allowed_tools) == (pm["id"], "sonnet", ())
     stored = hashes(tmp_path)
     assert stored[pm["id"]] == hashlib.sha256(team.lead.token.encode()).hexdigest()
-    assert stored[dev["id"]] == before[dev["id"]]  # A teammate's own token is no part of the team's file.
+    assert stored[dev["id"]] == before[dev["id"]]  # Another agent's own token is no part of the team's file.
     assert team.lead.token not in caplog.text
     # On this machine, no session may read the folder of the database.
     assert str(tmp_path.resolve()) in team.private_paths
@@ -159,11 +159,11 @@ def test_a_lead_changed_since_keeps_its_token(client, shop, tmp_path):
     assert hashes(tmp_path) == before
 
 
-@pytest.mark.parametrize("case", ["developer", "other project", "disabled", "unknown"])
+@pytest.mark.parametrize("case", ["no project", "other project", "disabled", "unknown"])
 def test_an_agent_that_does_not_lead_the_project_refuses_the_file(client, shop, tmp_path, case):
     other = client.post("/api/projects", json={"name": "Admin", "code": "ADM"}).json()
-    place = {"developer": (shop, "developer"), "other project": (other, "pm")}.get(case, (shop, "pm"))
-    odd = add(client, "odd-bot", place)
+    place = {"no project": [], "other project": [(other, "pm")]}.get(case, [(shop, "pm")])
+    odd = add(client, "odd-bot", *place)
     if case == "disabled":
         client.post(f"/api/agents/{odd['id']}/disable", json={"version": odd["version"]})
     if case == "unknown":

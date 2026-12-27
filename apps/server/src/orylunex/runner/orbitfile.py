@@ -161,7 +161,7 @@ def parse(text: str, path: Path) -> Team:
         table = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise InvalidError(f"not an orbit file: {exc}") from None
-    if "agents" in table or "merge_status" in table:
+    if "agents" in table:
         raise InvalidError(
             f"{path} is of an older Orylunex, which named every agent: the lead forms the team now. Write it again"
             " from Start orbit, in the project's Settings"

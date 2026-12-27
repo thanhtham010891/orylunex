@@ -1,5 +1,5 @@
 /** Vitest setup: what jsdom lacks, and a clean page between tests. */
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
 // jsdom has <dialog> but not its modal methods.
@@ -30,6 +30,10 @@ if (typeof URL.createObjectURL !== "function") {
   URL.createObjectURL = () => "blob:test";
   URL.revokeObjectURL = () => undefined;
 }
+
+// How long `findBy` and `waitFor` wait at most: a page loads its parts when they are needed, and with a test on every
+// processor that can take more than the usual second.
+configure({ asyncUtilTimeout: 5_000 });
 
 afterEach(() => {
   cleanup();

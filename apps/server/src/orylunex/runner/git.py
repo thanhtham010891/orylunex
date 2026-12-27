@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from shlex import quote
 
 from orylunex.core.errors import InvalidError
 from orylunex.runner.processes import whole_paths
@@ -20,14 +21,24 @@ _SAFE = tuple(
         "core.hooksPath=/dev/null",
         "core.fsmonitor=false",
         "core.untrackedCache=false",
+        "core.excludesFile=/dev/null",  # as in a session, which does not see the owner's either
         "core.sparseCheckout=false",
         "protocol.allow=never",
         "submodule.recurse=false",
     )
     for word in ("-c", setting)
 )
+NOT_THE_OWNERS = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_KEY_0": "core.excludesFile",
+    "GIT_CONFIG_VALUE_0": "/dev/null",
+}
+"""For the git of a session. Without the second setting it reads ~/.config/git/ignore all the same, and would not show
+work that the runner finds."""
 PRIVATE_DIR = ".orylunex"
 """An ignored folder in each worktree: the package caches of its sessions."""
+_IGNORED = (f"/{PRIVATE_DIR}/", ".DS_Store")
 
 
 class GitError(Exception):
@@ -57,11 +68,17 @@ def milestone_branch(milestone_id: int) -> str:
     return f"{PREFIX}/m-{milestone_id}"
 
 
+def _head_of(git_dir: Path) -> str:
+    head = git_dir / "HEAD"
+    return head.read_text(errors="replace").strip() if head.is_file() else ""
+
+
 def _environment() -> dict[str, str]:
-    """The owner's, without any variable that points git elsewhere."""
+    """The owner's, without any variable that points git elsewhere. A filter written in Python takes no module from the
+    worktree it runs in: from 3.11 on, older ones are refused (supported.py)."""
     kept = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     kept["PATH"] = whole_paths(kept.get("PATH", os.defpath))
-    return {**kept, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
+    return {**kept, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C", "PYTHONSAFEPATH": "1"}
 
 
 @dataclass(frozen=True)
@@ -88,7 +105,7 @@ class Repo:
             env=_environment() | extra,
             capture_output=True,
             text=True,
-            errors="replace",
+            errors="surrogateescape",  # names of files, as Python reads them from the disk
             check=False,
         )
 
@@ -187,11 +204,24 @@ class Repo:
         """Only from `before`: GitError when somebody else moved it meanwhile."""
         self.git("update-ref", f"refs/heads/{name}", commit, before)
 
-    def checked_out(self, name: str) -> bool:
-        """Whether a worktree is on this branch, the owner's first one included: moving it would confuse that one."""
-        heads = (self.common / "HEAD", *(self.common / "worktrees").glob("*/HEAD"))
-        ref = f"ref: refs/heads/{name}"
-        return any(head.is_file() and head.read_text(errors="replace").strip() == ref for head in heads)
+    def unlock(self, branch: str, tree: Worktree | None = None) -> None:
+        """Removes the locks a git that was killed left on a branch, and in the worktree on it. The caller knows that no
+        git works there: with one left, none ever would."""
+        left = [self.common / "refs" / "heads" / f"{branch}.lock"]
+        if tree is not None:
+            left += [tree.git_dir / "index.lock", tree.git_dir / "HEAD.lock"]
+        for lock in left:
+            lock.unlink(missing_ok=True)
+
+    def checked_out(self, name: str) -> str:
+        """Which worktree is on this branch, the owner's first one included, and the way out, in words; nothing when
+        none is. Moving the branch would confuse that one."""
+        heads = ((self.common, self.path), *self._listed())
+        at = next((at for git_dir, at in heads if _head_of(git_dir) == f"ref: refs/heads/{name}"), None)
+        if at is None:
+            return ""
+        gone = f"if it is gone, run: git worktree remove -f {quote(str(at))}"
+        return f"{name} is checked out in {at}: {'switch to another branch there' if at.exists() else gone}"
 
     def make_branch(self, name: str, commit: str) -> None:
         self.git("branch", "--no-track", name, commit)
@@ -208,27 +238,53 @@ class Repo:
     # ---------------- worktrees ----------------
 
     def ignore_private_folder(self) -> None:
-        """The runner's own folder in each worktree is ignored, by the repository's local list."""
+        """The runner's own folder in each worktree is ignored, by the repository's local list; and what macOS leaves in
+        a folder somebody looks at, which would pass for work."""
         exclude = self.common / "info" / "exclude"
         exclude.parent.mkdir(exist_ok=True)
-        text = exclude.read_text() if exclude.exists() else ""
-        line = f"/{PRIVATE_DIR}/"
-        if line not in text.splitlines():
-            exclude.write_text(f"{text.rstrip()}\n{line}\n".lstrip())
+        text = exclude.read_text(errors="surrogateescape") if exclude.exists() else ""
+        if missing := [line for line in _IGNORED if line not in text.splitlines()]:
+            exclude.write_text("\n".join([text.rstrip(), *missing, ""]).lstrip(), errors="surrogateescape")
 
     def find(self, path: Path) -> Worktree | None:
         """The worktree at `path`, from the repository's list."""
+        found = (git_dir for git_dir, at in self._listed() if at == path.resolve())
+        return next((Worktree(path, git_dir) for git_dir in found), None)
+
+    def mend(self, tree: Worktree) -> None:
+        """Writes the file `.git` of a worktree again when it is gone: a session could not commit without it."""
+        if tree.path.is_symlink():
+            raise GitError(f"{tree.path} is a link, not the worktree that was made there")
+        file = tree.path / ".git"
+        if not file.exists():
+            file.unlink(missing_ok=True)
+            file.write_text(f"gitdir: {tree.git_dir}\n")
+
+    def _listed(self) -> list[tuple[Path, Path]]:
+        """Every worktree of the repository: git's folder for it, and where it is. Git can write that as seen from
+        its folder."""
+        found = []
         for listed in (self.common / "worktrees").glob("*/gitdir"):
-            if Path(listed.read_text().strip()).parent.resolve() == path.resolve():
-                return Worktree(path, listed.parent)
-        return None
+            at = listed.read_text(errors="surrogateescape").strip()
+            found.append((listed.parent, (listed.parent / at).parent.resolve()))
+        return found
+
+    def _forget(self, path: Path, branch: str | None) -> None:
+        """Takes a worktree of the runner that is gone off the repository's list: the one at `path`, and that of the
+        same name on the same branch, from before the repository was moved. Never `git worktree prune`: it forgets the
+        owner's own too, such as one on a disk that is not there now, with all that was not committed on a branch."""
+        for git_dir, at in self._listed():
+            same = at.name == path.name and branch is not None and _head_of(git_dir) == f"ref: refs/heads/{branch}"
+            if (at == path.resolve() or same) and not at.exists() and not (git_dir / "locked").exists():
+                shutil.rmtree(git_dir)
 
     def worktree(self, path: Path, branch: str | None, commit: str) -> tuple[Worktree, bool]:
         """The worktree at `path`, made on `branch` (None: detached at `commit`) when there is none; and whether it
         was made."""
-        self.git("worktree", "prune")
+        self._forget(path, branch)
         found = self.find(path)
         if found is not None and path.is_dir():
+            self.mend(found)
             return found, False
         if path.exists():
             raise GitError(f"{path} is in the way: it is no worktree of this repository")
@@ -280,7 +336,8 @@ class Repo:
         """Puts a worktree that nobody works in back on its own branch, at `commit`, without what is not committed;
         ignored files stay. `HEAD` first: a script could have pointed it at another branch, which the reset would
         then move."""
-        (tree.git_dir / "index.lock").unlink(missing_ok=True)
+        for lock in ("index.lock", "HEAD.lock"):
+            (tree.git_dir / lock).unlink(missing_ok=True)
         if branch is None:
             self.inside(tree, "update-ref", "--no-deref", "HEAD", commit)
         else:
@@ -315,7 +372,7 @@ class Repo:
         if self.dirty(tree):
             raise GitError(f"{tree.path} has uncommitted work: it stays")
         shutil.rmtree(tree.path)
-        self.git("worktree", "prune")
+        self._forget(tree.path, None)
 
     # ---------------- files of a commit ----------------
 
@@ -334,7 +391,7 @@ class Repo:
         return {entry.split("\t", 1)[1] for entry in listed if entry.startswith("160000 ")}
 
     def text(self, blob: str) -> str:
-        return self.git("cat-file", "blob", blob)
+        return self.git("cat-file", "blob", blob).encode(errors="surrogateescape").decode(errors="replace")
 
     def ever_had(self, commit: str, path: str, blob: str) -> bool:
         """Whether a commit in the history of `commit` had this content at `path`."""

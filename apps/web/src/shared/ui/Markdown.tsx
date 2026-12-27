@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
+import ReactMarkdown, { type Components, type ExtraProps, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { fileIdOf, type ShowFile } from "../lib/fileLinks";
 import { AGENT_MENTION, MENTION } from "../lib/mentions";
@@ -54,6 +54,7 @@ function remarkMentions() {
 
 // GitHub's flavor on top of standard markdown: bare links, task lists, tables, strikethrough; and mentions of tasks.
 const PLUGINS = [remarkGfm, remarkMentions];
+type Plugin = NonNullable<Options["remarkPlugins"]>[number];
 
 type Element = NonNullable<ExtraProps["node"]>;
 type Child = Element["children"][number];
@@ -193,7 +194,8 @@ const COMPONENTS: Components = {
  * User text shown as markdown, styled by `.md` in index.css. It renders React
  * elements: raw HTML and images are left out, and only web and mail addresses are links. Task-list checkboxes can be
  * ticked when `onToggle` is given, and are read-only otherwise. A mention of a task (`#12`) is shown by `mention`, one
- * of an agent (`@7`) by its name from `agent`, and a file (`[name](attachment:12)`) by `file`.
+ * of an agent (`@7`) by its name from `agent`, and a file (`[name](attachment:12)`) by `file`. `plugin`: one more plugin
+ * of the markdown, run before the mentions are found; the lines of code are then broken, not scrolled.
  */
 export function Markdown({
   text,
@@ -202,14 +204,20 @@ export function Markdown({
   mention,
   agent,
   file,
-}: { text: string; mention?: Mention; agent?: AgentName; file?: ShowFile } & TaskList) {
+  plugin,
+}: { text: string; mention?: Mention; agent?: AgentName; file?: ShowFile; plugin?: Plugin } & TaskList) {
   return (
-    <div className="md">
+    <div className={plugin ? "md md-whole" : "md"}>
       <TaskListContext.Provider value={{ onToggle, busy }}>
         <MentionContext.Provider value={mention}>
           <AgentContext.Provider value={agent}>
             <FileContext.Provider value={file}>
-              <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS} urlTransform={urlTransform} skipHtml>
+              <ReactMarkdown
+                remarkPlugins={plugin ? [remarkGfm, plugin, remarkMentions] : PLUGINS}
+                components={COMPONENTS}
+                urlTransform={urlTransform}
+                skipHtml
+              >
                 {text}
               </ReactMarkdown>
             </FileContext.Provider>

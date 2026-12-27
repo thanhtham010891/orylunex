@@ -31,7 +31,7 @@ const BY_CODE: Record<string, (err: ApiError) => string> = {
   agent_has_work: () => "It did some work, which keeps its name: disable it instead.",
   one_pm: (err) => {
     const text = (field: string) => (typeof err.body?.[field] === "string" ? err.body[field] : "");
-    return `Project ${text("project")} already has a PM: ${text("pm")}. Make that agent something else first.`;
+    return `Project ${text("project")} already has a PM: ${text("pm")}. Take that agent out of the project first.`;
   },
   wrong_password: () => "The current password is wrong.",
   link_gone: () => "This link no longer works: ask for a new one.",
@@ -39,7 +39,7 @@ const BY_CODE: Record<string, (err: ApiError) => string> = {
     `${typeof err.body?.name === "string" ? err.body.name : "This person"} is the last active admin: make another person admin first.`,
   already_decided: () => "This was decided in the meantime, or replaced by a newer proposal.",
   agents_paused: () => "The agents of this project are paused: resume them in its settings first.",
-  merging: () => "Its code is being merged right now. Try again in a few minutes.",
+  merging: () => "Its code is being merged right now. Try again in a minute.",
   schedule_limit: () =>
     `There can be at most ${LIMITS.schedules} schedules, those in the trash included. Delete one you no longer need, then have an admin delete it from the trash for good.`,
 };

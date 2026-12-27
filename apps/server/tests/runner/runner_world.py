@@ -29,7 +29,7 @@ def commit(folder, name, text, message="work"):
 
 
 class World:
-    """A lead, a developer and a reviewer: the first hands to the second, who hands to the lead, who closes the task;
+    """A lead, a coder and a reviewer: the first hands to the second, who hands to the lead, who closes the task;
     a closing waits for its merge when the task has code. Refusals are those of the server."""
 
     def __init__(self, team, milestones):
@@ -40,7 +40,7 @@ class World:
         self.milestones = list(milestones)
         self.paused, self.hidden = False, set()
         self.pm = {"turn": 1, "activity": 1, "brief": "b", "held": 0}
-        self.decided, self.proposals = 0, 0
+        self.decided, self.proposals, self.waits_person = 0, 0, 0
         self.closing = {}  # by task: its proposal, and the commit that is to be merged
         self.codes, self.unreported = {}, set()
         self.given_back, self.finished, self.failed = [], [], set()
@@ -138,7 +138,8 @@ class World:
             keys = ("id", "status_name", "milestone", "turn")
             return [{k: t[k] for k in keys} | {"priority": "high"} for t in found if t["waits"] is None]
 
-        held = self.pm["held"] + sum(t["agent"] == PM and t["id"] not in self.closing for t in self.tasks.values())
+        later = {*self.closing, *self.unreported}
+        held = self.pm["held"] + sum(t["agent"] == PM and t["id"] not in later for t in self.tasks.values())
         agreed = [(t, p, c) for t, (p, c) in self.closing.items() if c and t not in self.unreported]
         return {
             "cursor": str(self.event),
@@ -153,6 +154,7 @@ class World:
             "pm": self.pm | {"held": held, "handover": [m for m in self.milestones if not self.left(m)]},
             "team": {
                 "decided": self.decided,
+                "waits_person": self.waits_person,
                 "waits_to_end": sorted(self.closing),
                 "unreported": sorted(self.unreported),
                 "merges": [

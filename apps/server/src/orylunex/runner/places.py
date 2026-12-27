@@ -1,13 +1,14 @@
 """Where a run works: its branch and worktree, made and checked before each one; and the branches of the milestones,
 which only the runner moves. What needs the owner first raises WaitsError; what cannot go on, StuckError."""
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from difflib import unified_diff
 
 from orylunex.runner import guard
 from orylunex.runner.choose import Start
-from orylunex.runner.git import ConflictError, GitError, Repo, Worktree, milestone_branch, task_branch
+from orylunex.runner.git import NOT_THE_OWNERS, ConflictError, GitError, Repo, Worktree, milestone_branch, task_branch
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner, SaidNoError
 from orylunex.runner.state import Lock, State, TaskState
@@ -44,7 +45,7 @@ def place_name(start: Start) -> str:
 
 def identity(repo: Repo) -> dict[str, str]:
     """Who the team commits as: the owner, whose own settings of git are out of the sessions' reach."""
-    found = {"GIT_CONFIG_GLOBAL": "/dev/null"}
+    found = dict(NOT_THE_OWNERS)
     for name in ("name", "email"):
         value = repo.setting(f"user.{name}")
         if not value:
@@ -62,6 +63,7 @@ class Places:
         self._looked: dict[str, list[guard.Change]] = {}  # by commit: what the owner is to agree to before its merge
         self.lock: Lock | None = None  # of the folder a run is being made ready in: `setup` holds it too
         self.meanwhile: Callable[[], None] = lambda: None  # called while `setup` runs
+        self.installing = 0.0  # seconds `setup` took since this was last set
 
     def _ask(self, digest: str, title: str, shown: str, way_out: str) -> bool:
         """Whether the owner agreed; refused, the task is stuck, and `way_out` says what to do about it."""
@@ -156,7 +158,7 @@ class Places:
             del apart[key]
         for commit, name in behind:
             key = f"{milestone}:{commit}"
-            if key in apart or self.repo.checked_out(branch):
+            if key in apart or self.is_out(branch):
                 continue
             try:
                 tip = self.merge_into(branch, tip, commit, f"Merge {name} into {branch}", forward=True)
@@ -165,14 +167,27 @@ class Places:
                 self.owner.say(f"{branch} cannot take in {name} ({commit[:10]}), in conflict in {exc}")
         return tip
 
-    def merge_into(self, branch: str, tip: str, commit: str, message: str, *, forward: bool = False) -> str:
+    def is_out(self, branch: str) -> bool:
+        """Whether somebody has a milestone's branch checked out: it is not moved under them, and the owner is told."""
+        if not (where := self.repo.checked_out(branch)):
+            self.owner.over(f"out:{branch}")
+            return False
+        self.owner.once(f"{where}; its merges wait", f"out:{branch}")
+        return True
+
+    def merge_into(
+        self, branch: str, tip: str, commit: str, message: str, *, forward: bool = False, until: float = 0
+    ) -> str:
         """Moves a milestone's branch from `tip` on, with `commit` merged into it. Kept in the state before and after:
-        a runner killed in between knows the move for its own. `forward`: without a merge commit when none is needed."""
+        a runner killed in between knows the move for its own. `forward`: without a merge commit when none is needed.
+        `until`: the time from which it is no longer agreed, as after a sleep of the machine."""
         ahead = forward and self.repo.has(tip, commit)
         new = commit if ahead else self.repo.merge(tip, commit, message, self.identity)
         self.state.merging = branch
         self.save()
         try:
+            if until and time.time() > until:
+                raise GitError("it took too long, and is asked for again")
             self.repo.move_branch(branch, new, tip)
             self.state.tips[branch] = new
         finally:  # not after a kill: then the move, if it was made, is known by this
@@ -230,6 +245,7 @@ class Places:
         tip, branch = self._task_tip(start, self.state.task(start.task), home), task_branch(start.task)
         path = self.team.worktrees / place_name(start)
         tree, _ = self.repo.worktree(path, branch, tip)
+        self.repo.unlock(branch, tree)
         self.repo.put_on(tree, branch)
         refused = self._agreed_files(tree, tip, env, path.name, since=self.repo.merge_base(tip, home) or "")
         return Place(tree, branch, tip, home, refused)
@@ -241,6 +257,8 @@ class Places:
         tree = self.repo.find(self.team.worktrees / f"task-{task_id}")
         if tip is None or tree is None or not tree.path.is_dir():
             raise StuckError(f"there is no worktree of {branch}")
+        self.repo.mend(tree)
+        self.repo.unlock(branch, tree)
         self.repo.put_on(tree, branch)
         self._agreed_files(tree, tip, None, tree.path.name)
         return Place(tree, branch, tip)
@@ -309,11 +327,12 @@ class Places:
         return [asked[d][0] for d in refused]
 
     def _look_at(self, commit: str) -> list[guard.Change]:
-        """The guarded files a commit changes, seen in a worktree that holds this commit and nothing else."""
+        """What a commit changes that the owner agrees to first, packages from elsewhere too, seen in a worktree that
+        holds this commit and nothing else."""
         tree, _ = self.repo.worktree(self.team.worktrees / LOOK, None, commit)
         self.repo.reset(tree, None, commit)
         self.repo.clear_ignored(tree)
-        return self._differences(tree, commit)
+        return self._differences(tree, commit, packages=True)
 
     def _of_later(self, commit: str, milestone: int, home: str) -> list[tuple[str, str]]:
         """A task moved to an earlier milestone after it began: its branch holds work of the later one, which the owner
@@ -381,6 +400,7 @@ class Places:
             self._note_packages(tree, name)
             return said
         self.owner.say(f"{name}: {' '.join(self.team.setup)}")
+        began = time.monotonic()
         try:
             failed = guard.run_setup(
                 self.repo,
@@ -394,6 +414,8 @@ class Places:
             )
         except guard.UnsafeError as exc:
             raise StuckError(str(exc)) from None
+        finally:
+            self.installing += time.monotonic() - began
         if failed is not None:
             raise StuckError(f"setup failed: {failed}")
         self._note_packages(tree, name)

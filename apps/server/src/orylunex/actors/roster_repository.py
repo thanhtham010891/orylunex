@@ -32,12 +32,23 @@ class RosterRepository(Repository):
     def teammates(self, project_id: int) -> list[Teammate]:
         """In the order they joined."""
         rows = self._db.query(
-            "SELECT a.id, a.name, m.specialty, m.about, m.model, a.made_by_project"
+            "SELECT a.id, a.name, m.specialty, m.about, m.model, a.made_by_project, a.disabled_at"
             " FROM actor_projects m JOIN actors a ON a.id = m.actor_id"
             " WHERE m.project_id = ? AND m.role = ? ORDER BY a.id",
             (project_id, Role.TEAMMATE.value),
         )
-        return [Teammate(*r) for r in rows]
+        return [
+            Teammate(
+                id=r["id"],
+                name=r["name"],
+                specialty=r["specialty"],
+                about=r["about"],
+                model=r["model"],
+                made_by_project=r["made_by_project"],
+                disabled=r["disabled_at"] is not None,
+            )
+            for r in rows
+        ]
 
     def is_mentioned(self, actor_id: int) -> bool:
         """Whether a comment names the actor by its id, which would show no name without it."""
@@ -77,6 +88,11 @@ class RosterRepository(Repository):
                 (specialty, about, model, actor_id, project_id),
             )
             conn.execute("UPDATE actors SET version = version + 1 WHERE id = ?", (actor_id,))
+
+    def forget_made(self, project_id: int) -> None:
+        """One that was made there is gone without a trace: it no longer counts."""
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE projects SET teammates_made = MAX(teammates_made - 1, 0) WHERE id = ?", (project_id,))
 
     def end(self, project_id: int, actor_id: int) -> None:
         """Ends a membership, with its seen mark."""

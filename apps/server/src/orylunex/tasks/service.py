@@ -73,8 +73,10 @@ class ScheduleRunError(ConflictError):
 class TaskService:
     """Tasks of the user. Features plug in through `completion_guards` (e.g. open blockers), `completion_hooks` (e.g.
     the next run of a schedule), `assignment_hooks` (e.g. what waited for its last assignee), `change_guards` (refuse
-    any edit or trashing of a task, e.g. while its code is merged) and `trash_emptiers` (other kinds of item kept in the
-    same trash, e.g. schedules: emptied after the tasks, of what was trashed before the moment they are given)."""
+    any edit or trashing of a task, e.g. while its code is merged), `trash_hooks` (e.g. what waited for the task),
+    `back_hooks` (a task reopened, restored or put in a project, as it is then) and `trash_emptiers` (other kinds of
+    item kept in the same trash, e.g. schedules: emptied after the tasks, of what was trashed before the moment they
+    are given)."""
 
     def __init__(
         self,
@@ -89,6 +91,8 @@ class TaskService:
         completion_hooks: Iterable[CompletionHook] = (),
         assignment_hooks: Iterable[AssignmentHook] = (),
         change_guards: Iterable[Callable[[Task], None]] = (),
+        trash_hooks: Iterable[Callable[[Task], None]] = (),
+        back_hooks: Iterable[Callable[[Task], None]] = (),
         trash_emptiers: Iterable[Callable[[datetime], int]] = (),
     ):
         self._tasks = tasks
@@ -104,6 +108,8 @@ class TaskService:
         self._completion_hooks = tuple(completion_hooks)
         self._assignment_hooks = tuple(assignment_hooks)
         self._change_guards = tuple(change_guards)
+        self._trash_hooks = tuple(trash_hooks)
+        self._back_hooks = tuple(back_hooks)
         self._trash_emptiers = tuple(trash_emptiers)
 
     def today(self) -> date:
@@ -223,7 +229,13 @@ class TaskService:
         if saved.assignee_id != task.assignee_id:
             for hook in self._assignment_hooks:
                 hook(saved)
+        if saved.project_id != task.project_id or (saved.is_open and not task.is_open):
+            self._is_back(saved)
         return saved
+
+    def _is_back(self, task: Task) -> None:
+        for hook in self._back_hooks:
+            hook(task)
 
     @unit_of_work
     def hand_over(self, project_id: int, from_id: int, to_id: int | None) -> int:
@@ -287,6 +299,8 @@ class TaskService:
         task = self._read_to_write(task_id, expected_version)
         if task.type == TaskType.SCHEDULE:
             raise ScheduleRunError(task, "skip it, or delete the schedule")
+        for hook in self._trash_hooks:
+            hook(task)
         now = self._clock()
         return self._write(task, replace(task, deleted_at=now, updated_at=now), [("trashed", {})])
 
@@ -301,7 +315,9 @@ class TaskService:
     @unit_of_work
     def restore(self, task_id: int) -> Task:
         task = self._get_trashed(task_id)
-        return self._write(task, replace(task, deleted_at=None, updated_at=self._clock()), [("restored", {})])
+        restored = self._write(task, replace(task, deleted_at=None, updated_at=self._clock()), [("restored", {})])
+        self._is_back(restored)
+        return restored
 
     @unit_of_work
     def purge(self, task_id: int) -> None:

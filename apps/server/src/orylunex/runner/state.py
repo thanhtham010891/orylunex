@@ -10,9 +10,11 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from orylunex.core.errors import InvalidError
 from orylunex.core.files import private_folder, write_private
+from orylunex.core.machine import on_this_machine
 from orylunex.runner.orbitfile import Team
 
 VERSION = 2
@@ -24,8 +26,10 @@ class OldStateError(InvalidError):
     def __init__(self, folder: Path):
         super().__init__(
             f"{folder} is of an older Orylunex, whose team merged by itself. Finish or drop that work first: merge"
-            " the branches orylunex/m-… you want to keep into your base branch, delete every branch orylunex/… and"
-            f" the folders of their worktrees (git worktree list), then move {folder} away and start again"
+            " the branches orylunex/m-… you want to keep into your base branch, and keep under another name each"
+            " orylunex/task-… whose commits are in none of them (git branch --no-merged). Then remove their worktrees"
+            f" (git worktree list), delete every branch orylunex/…, move {folder}/state.json away, only that file,"
+            " and start again"
         )
 
 
@@ -77,6 +81,7 @@ class LeadState:
     """What the lead's last session began with, and how it ended."""
 
     turn: int = -1
+    reported: bool = False  # the code of a task it has was told since: until then it could not finish it
     decided: int = 0  # the number of the last decision on a proposal of its own
     activity: int = 0
     brief: str = ""
@@ -145,6 +150,14 @@ def decode(text: str, folder: Path | None = None, *, at_work: bool = False) -> S
     state.lead.end = state.lead.end or "cut"
     state.waiting = []
     return state
+
+
+def lock_of(team: Team) -> Path:
+    """The file the runner of a project locks, whatever the repository: two would each end the other's sessions."""
+    where = urlsplit(team.server)
+    server = f"here:{where.port}" if on_this_machine(team.server) else team.server
+    name = f"{team.project}_{hashlib.sha256(server.encode()).hexdigest()[:8]}.lock"
+    return Path.home() / ".orylunex" / "orbit-locks" / name
 
 
 def folder_of(team: Team) -> Path:

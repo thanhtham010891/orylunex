@@ -37,23 +37,26 @@ class Touch:
 @dataclass(frozen=True)
 class Basis:
     """What a call was going to change when it was proposed. `steps`: every change with the values before and after, in
-    order, as JSON values, compared when it runs. `closes`: the plain tasks it finishes."""
+    order, as JSON values, compared when it runs. `closes`: the plain tasks it finishes. `goals`: the titles of the
+    milestones it makes."""
 
     touches: tuple[Touch, ...] = ()
     steps: list[Any] = field(default_factory=list)
     closes: tuple[int, ...] = ()
+    goals: tuple[str, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         return {
             "touches": [[t.what, list(t.tasks)] for t in self.touches],
             "steps": self.steps,
             "closes": list(self.closes),
+            "goals": list(self.goals),
         }
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "Basis":
         touches = tuple(Touch(what, tuple(tasks)) for what, tasks in data["touches"])
-        return cls(touches, data["steps"], tuple(data["closes"]))
+        return cls(touches, data["steps"], tuple(data["closes"]), tuple(data.get("goals", ())))
 
     @property
     def task_ids(self) -> set[int]:
@@ -63,6 +66,14 @@ class Basis:
     @property
     def acts(self) -> set[Touch]:
         return {t for t in self.touches if t.what != USES}
+
+    @property
+    def new_titles(self) -> set[str]:
+        """What it makes, by title: its milestones, which it waits for; the tasks only when there is none."""
+        if self.goals:
+            return {title.casefold() for title in self.goals}
+        made = (step[5].get("title") for step in self.steps if step[0] == "make")
+        return {str(title[1]).casefold() for title in made if title}
 
     def clashes(self, other: "Basis") -> bool:
         """Whether both change one field or link, or one trashes a task the other names."""

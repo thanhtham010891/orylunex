@@ -1,7 +1,7 @@
 """Business rules of "blocked by" links between tasks."""
 
 import builtins
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -50,7 +50,8 @@ class DependencyService:
 
     Links never form a cycle, trashed tasks included (they can be restored). A trashed blocker does not
     block; its links come back with it on restore and disappear when it is purged. Link changes are
-    recorded in the history of the blocked task and do not bump its version."""
+    recorded in the history of the blocked task and do not bump its version. `change_guards` refuse a change of the
+    links of a task (e.g. while its code is merged); `link_hooks` are told of each: the task, its blocker."""
 
     def __init__(
         self,
@@ -58,8 +59,13 @@ class DependencyService:
         tasks: TaskRepository,
         events: EventRepository,
         clock: Clock = utcnow,
+        *,
+        change_guards: Iterable[Callable[[Task], None]] = (),
+        link_hooks: Iterable[Callable[[Task, Task], None]] = (),
     ):
         self._dependencies = dependencies
+        self._change_guards = tuple(change_guards)
+        self._link_hooks = tuple(link_hooks)
         self._unit = dependencies.atomic  # the transaction of each write (unit_of_work)
         self._tasks = tasks
         self._events = events
@@ -155,17 +161,28 @@ class DependencyService:
                 f"Task {task_id} is done: it cannot be blocked by unfinished task #{blocked_by_id}; reopen it first",
                 blockers=[task_ref(blocker)],
             )
+        self._check_change(task, blocker)
         now = self._clock()
         with self._dependencies.atomic():
             self._dependencies.add(task_id, blocked_by_id, now)
             self._tasks.touch(task_id, now)
             self._events.add(task_id, "dependency_added", {"task": task_ref(blocker)}, now)
+            self._changed(task, blocker)
         return blocker
+
+    def _check_change(self, *tasks: Task) -> None:
+        for guard in self._change_guards:
+            for task in tasks:
+                guard(task)
+
+    def _changed(self, task: Task, blocker: Task) -> None:
+        for hook in self._link_hooks:
+            hook(task, blocker)
 
     @unit_of_work
     def remove(self, task_id: int, blocked_by_id: int) -> None:
-        self._active_task(task_id)
-        blocker = self._tasks.get(blocked_by_id)
+        task, blocker = self._active_task(task_id), self._tasks.get(blocked_by_id)
+        self._check_change(*(t for t in (task, blocker) if t is not None))
         now = self._clock()
         with self._dependencies.atomic():
             if not self._dependencies.delete(task_id, blocked_by_id):
@@ -173,3 +190,5 @@ class DependencyService:
             self._tasks.touch(task_id, now)
             ref = task_ref(blocker) if blocker else {"id": blocked_by_id, "title": None}
             self._events.add(task_id, "dependency_removed", {"task": ref}, now)
+            if blocker is not None:
+                self._changed(task, blocker)

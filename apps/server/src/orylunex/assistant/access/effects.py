@@ -153,7 +153,8 @@ def basis_of(effects: Iterable[Effect], texts: Mapping[int, str]) -> Basis:
             fields["text"] = [_kept(texts[e.task_id]), None]
         steps.append([e.act, e.task_id, e.new, e.blocker, e.new_blocker, fields])
     closes = tuple(e.task_id for e in effects if e.closes and e.task_id is not None and not e.milestone)
-    return Basis(tuple(touches), steps, closes)
+    goals = tuple(e.title for e in effects if e.act == "make" and e.milestone)
+    return Basis(tuple(touches), steps, closes, goals)
 
 
 def _touches(e: Effect) -> list[Touch]:

@@ -201,8 +201,8 @@ checks the file, and shows each setting and where it comes from.
 
 ## AI agents
 
-An admin adds an agent in **Settings → Agents**, gives it a role in the projects it may reach, and copies its token
-with the settings for an MCP client. The client then either starts the MCP server itself, or connects to one server
+An admin adds an agent in **Settings → Agents**, makes it the project manager (PM) of the projects it may reach, one per
+project, and copies its token with the settings for an MCP client. The client then either starts the MCP server itself, or connects to one server
 started for many agents:
 
 ```bash
@@ -247,4 +247,5 @@ task. The team decides who does, reviews and tests what; the code of a finished 
 milestone, and you merge each milestone yourself. The file's comments name the keys you may add: `setup_runs_scripts`,
 `guarded`, `env`, `claude_config_dir` and `sandbox` among them.
 
-A file or a run of 0.1.1 or earlier cannot go on: merge or delete its branches `orylunex/…` first, then write a new file.
+A file or a run of 0.1.1 or earlier cannot go on. Before you upgrade, follow the steps in the [changelog](CHANGELOG.md):
+the work of an unfinished task is only on its own branch. Then write a new file.

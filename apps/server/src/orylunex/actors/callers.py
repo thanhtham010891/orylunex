@@ -6,7 +6,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from orylunex.actors.models import PUBLIC_ID_PATTERN, Actor
+from orylunex.actors.models import PUBLIC_ID_PATTERN, Actor, Role
 from orylunex.actors.service import ISSUED_PREFIX, ActorService, NotAllowedError
 from orylunex.actors.session_token_repository import SessionKind, SessionToken, SessionTokenRepository
 from orylunex.core.clock import Clock, utcnow
@@ -21,7 +21,7 @@ KEPT_AFTER = timedelta(days=7)
 
 @dataclass(frozen=True)
 class Caller:
-    """`session`: the one session its token is for; None: the agent's own token, good for all its projects."""
+    """`session`: the one session its token is for; None: the agent's own token, good where it is the PM."""
 
     agent: Actor
     session: SessionToken | None = None
@@ -50,9 +50,12 @@ class CallerService:
         return Caller(agent, session)
 
     def memberships(self, caller: Caller) -> list[tuple[int, str, str]]:
-        """(project id, role, code) of what the caller reaches: a session, its project only."""
+        """(project id, role, code) of what the caller reaches: a session, its project only; an agent's own token, the
+        projects where it is the PM. A teammate works through the sessions of a runner."""
         found = self._actors.memberships(caller.agent.id)
-        return found if caller.session is None else [m for m in found if m[0] == caller.session.project_id]
+        if caller.session is None:
+            return [m for m in found if m[1] == Role.PM.value]
+        return [m for m in found if m[0] == caller.session.project_id]
 
     @unit_of_work
     def open(

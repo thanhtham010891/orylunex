@@ -1,6 +1,7 @@
 """What the state says, in lines: for `--status` and the terminal. Pure."""
 
 from collections import Counter
+from typing import Any
 
 from orylunex.runner import quota
 from orylunex.runner.choose import View, current_milestones, left_by_lead, open_tasks
@@ -20,6 +21,8 @@ def idle_line(state: State, view: View, questions: int, why: str) -> str:
     parts += [f"{stuck} stuck"] * bool(stuck)
     parts += [f"{left} for the lead, whose session ended: mention it in a comment to start it again"] * bool(left)
     parts += [f"{questions} questions here for you"] * bool(questions)
+    proposed = view["team"]["waits_person"]
+    parts += [f"{proposed} proposal{'s' * (proposed != 1)} for you, in Waiting for you"] * bool(proposed)
     parts += [why] * bool(why)
     merges = len(view["team"]["merges"])
     parts += [f"{merges} to be merged"] * bool(merges)
@@ -31,9 +34,15 @@ def idle_line(state: State, view: View, questions: int, why: str) -> str:
         if m["id"] not in worked and not t["waits"] and t["assignee"] in mates
     ]
     parts += [f"{len(later)} for an earlier milestone"] * bool(later)
-    done = [str(m["id"]) for m in view["milestones"] if m["tasks"] and not m["open"]]
-    parts += [f"your answer in Orylunex on milestone {', '.join(done)}, once its lead asked"] * bool(done)
+    done = [str(m["id"]) for m in view["milestones"] if _to_propose(m, view)]
+    parts += [f"the lead to propose the end of milestone {', '.join(done)}"] * bool(done)
     return f"nothing runs; {len(tasks)} open tasks" + (f" ({', '.join(parts)})" if parts else "")
+
+
+def _to_propose(milestone: dict[str, Any], view: View) -> bool:
+    """All its tasks are finished, and its own end is not proposed yet."""
+    done = milestone["tasks"] and not milestone["open"]
+    return bool(done) and milestone["id"] not in view["team"]["waits_to_end"]
 
 
 def status_lines(state: State, team: Team, now: float) -> list[str]:

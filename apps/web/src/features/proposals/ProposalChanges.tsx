@@ -4,15 +4,18 @@ import { formatDay, plural } from "../../shared/lib/format";
 import { Collapsible } from "../../shared/ui/Collapsible";
 import { Icon } from "../../shared/ui/Icon";
 import { Markdown } from "../../shared/ui/Markdown";
-import { byTask, fieldLabel, fieldValue, taskKey, type TaskOfProposal, titlesOf } from "./describe";
-import type { Change, PlanOutcome, ProposalDetail } from "./types";
+import { allShown } from "./allShown";
+import { byTask, counts, fieldLabel, fieldValue, finishes, taskKey, type TaskOfProposal, titlesOf } from "./describe";
+import type { Change, PlanOutcome, ProjectOfProposals, ProposalDetail } from "./types";
 
 type Titles = Map<string, string>;
 
 /** What a proposal would change, task by task; before it, what would stop it, and what a plan comes to. */
-export function ProposalChanges({ proposal }: { proposal: ProposalDetail }) {
+export function ProposalChanges({ proposal, project }: { proposal: ProposalDetail; project?: ProjectOfProposals }) {
   const { changes, plan, problem, texts } = proposal;
   const titles = titlesOf(proposal, changes);
+  const groups = byTask(changes);
+  const total = counts(groups);
   return (
     <div className="grid gap-3 text-[13px]">
       {problem && (
@@ -20,21 +23,21 @@ export function ProposalChanges({ proposal }: { proposal: ProposalDetail }) {
           It can no longer be done as proposed: {problem}
         </p>
       )}
+      {total && <p className="font-medium">{total}</p>}
       {plan && <PlanSummary plan={plan} titles={titles} />}
       {changes.length > 0 && (
-        <Collapsible>
-          <ul aria-label="What would change" className="divide-y divide-line rounded-lg border border-line">
-            {byTask(changes).map((group) => (
-              <li key={group.key} className="grid gap-1.5 px-3 py-2.5">
-                {group.key === "team" ? (
-                  "The team of the project"
-                ) : (
-                  <TaskChanges changes={group.changes} titles={titles} />
-                )}
-              </li>
-            ))}
-          </ul>
-        </Collapsible>
+        // Never folded: every task is seen before it is agreed to. Only long descriptions are.
+        <ul aria-label="What would change" className="divide-y divide-line rounded-lg border border-line">
+          {groups.map((group) => (
+            <li key={group.key} className="grid gap-1.5 px-3 py-2.5">
+              {group.key === "team" ? (
+                "The team of the project"
+              ) : (
+                <TaskChanges changes={group.changes} titles={titles} finished={finishes(group.changes, project)} />
+              )}
+            </li>
+          ))}
+        </ul>
       )}
       {texts.map((t) => (
         <div key={t.task} className="grid gap-2">
@@ -88,7 +91,7 @@ function PlanSummary({ plan, titles }: { plan: PlanOutcome; titles: Titles }) {
 }
 
 /** All that happens to one task: a new one with its fields in one line, or each field with the value before and after. */
-function TaskChanges({ changes, titles }: { changes: Change[]; titles: Titles }) {
+function TaskChanges({ changes, titles, finished }: { changes: Change[]; titles: Titles; finished: boolean }) {
   const [first] = changes;
   if (!first) return null;
   const made = changes.some((c) => c.act === "make");
@@ -124,6 +127,13 @@ function TaskChanges({ changes, titles }: { changes: Change[]; titles: Titles })
             <ins className="font-medium text-fg no-underline">{fieldValue(f.name, f.after)}</ins>
           </p>
         ))}
+      {finished && first.milestone && first.task && (
+        <p className="text-muted">
+          If orylunex orbit works on it, its code is on the branch{" "}
+          <code className="font-mono text-xs break-all">orylunex/m-{first.task}</code>: look at it, and merge it into
+          your base branch with a merge commit.
+        </p>
+      )}
       {has("trash") && <p className="text-danger">Moves to the trash</p>}
       {has("attach") && <p className="text-fg-2">Gets a file</p>}
       <Blockers label="Waits for" of={blockers("link")} titles={titles} />
@@ -132,8 +142,8 @@ function TaskChanges({ changes, titles }: { changes: Change[]; titles: Titles })
         .filter((f) => f.name === "description")
         .map((f) =>
           made ? (
-            <Collapsible key={f.name} compact>
-              <Markdown text={f.after ?? ""} />
+            <Collapsible key={f.name} compact counted>
+              <Markdown text={f.after ?? ""} plugin={allShown} />
             </Collapsible>
           ) : (
             <BeforeAfter
@@ -170,7 +180,9 @@ function BeforeAfter({ before, after, labels }: { before: string; after: string;
       {[before, after].map((text, i) => (
         <div key={labels[i]} className="min-w-0 rounded-lg border border-line bg-surface-2 px-3 py-2">
           <p className="mb-1 text-xs font-medium text-muted">{labels[i]}</p>
-          <Collapsible compact>{text ? <Markdown text={text} /> : <p className="text-muted">Empty</p>}</Collapsible>
+          <Collapsible compact counted>
+            {text ? <Markdown text={text} plugin={allShown} /> : <p className="text-muted">Empty</p>}
+          </Collapsible>
         </div>
       ))}
     </div>

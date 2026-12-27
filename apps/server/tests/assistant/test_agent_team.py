@@ -13,11 +13,11 @@ NEVER = 9999
 
 
 @pytest.fixture
-def team(connect):
-    """A PM, a developer and a tester of WK, each its own connection (one process)."""
-    pm = connect("pm", name="pm-bot")
-    dev = connect("developer", name="dev-bot", gateway=pm.gateway)
-    tester = connect("tester", name="test-bot", gateway=pm.gateway)
+def team(connect, join):
+    """The PM of WK and two teammates, dev-bot and test-bot (one process)."""
+    pm = connect(name="pm-bot")
+    dev = join(pm, "dev-bot")
+    tester = join(pm, "test-bot")
     return pm, dev, tester
 
 
@@ -40,25 +40,23 @@ def test_a_team_member_asks_the_pm_and_the_pm_asks_the_owner(services, add, team
         ("Which database?", "dev-bot", task.id)
     ]
     assert waiting[0]["escalates_at"] == "2026-12-10 13:00"  # asked at 9:00 UTC, the org's zone; 4 hours later
-    assert "questions_for_you" not in dev("my_work")
 
 
-@pytest.mark.parametrize("change", ["none", "disabled", "left", "developer"])
-def test_without_an_active_pm_a_question_waits_for_the_owner(services, work, add, connect, change):
-    """No PM, a disabled PM, a PM that left or became a developer: from the next read."""
+@pytest.mark.parametrize("change", ["disabled", "left"])
+def test_what_was_asked_of_a_pm_that_is_gone_waits_for_the_owner(services, add, team, change):
+    """And its teammate asks nobody: its session ended with the PM that opened it."""
+    pm, dev, _ = team
     task = add("Build")
-    pm = connect("pm", name="pm-bot") if change != "none" else None
-    dev = connect("developer", name="dev-bot")
-    dev("ask_human", id=task.id, question="Before?")
+    session = dev.gateway.session(dev.credentials_on(task.id))
+    session.call("ask_human", {"id": task.id, "question": "Before?"})
     if change == "disabled":
         services.actors.set_disabled(pm.agent.public_id, True)
-    elif change == "left":
+    else:
         services.actors.set_access(pm.agent.public_id, projects={})
-    elif change == "developer":
-        services.actors.set_access(pm.agent.public_id, projects={work.id: "developer"})
     assert owner_queue(services) == ["Before?"]
-    assert dev("ask_human", id=task.id, question="After?") == {"asked": True, "to": "owner"}
-    assert owner_queue(services) == ["Before?", "After?"]
+    with pytest.raises(ToolError, match="may no longer work"):
+        session.call("ask_human", {"id": task.id, "question": "After?"})
+    assert owner_queue(services) == ["Before?"]
 
 
 def test_after_4_hours_a_question_to_the_pm_waits_for_the_owner(services, add, team, clock):
@@ -84,8 +82,8 @@ def test_once_passed_on_a_question_waits_for_the_owner_and_is_listed_once(servic
     waiting = services.questions.waiting(10)
     assert waiting[0].recipient["name"] == "pm-bot"  # "asked pm-bot first"
     services.questions.answer(question_id, "This one")
-    answered = dev("my_work")["answered"]
-    assert [(a["answer"], a["by"]["kind"]) for a in answered] == [("This one", "person")]
+    [answered] = dev("get_task", id=task.id)["questions"]
+    assert (answered["answer"], answered["answered_by"]["kind"]) == ("This one", "person")
 
 
 @pytest.mark.parametrize("change", ["enabled again", "invited back"])
@@ -98,7 +96,7 @@ def test_escalation_is_final(services, work, add, team, change):
         services.actors.set_disabled(pm.agent.public_id, True)
         services.actors.set_disabled(pm.agent.public_id, False)
     else:
-        services.actors.set_access(pm.agent.public_id, projects={work.id: "developer"})
+        services.actors.set_access(pm.agent.public_id, projects={})
         services.actors.set_access(pm.agent.public_id, projects={work.id: "pm"})
     assert owner_queue(services) == ["Which?"]
     assert "questions_for_you" not in pm("my_work")
@@ -119,9 +117,8 @@ def test_the_pm_answers_and_the_asker_reads_who_answered(services, add, team):
     dev("ask_human", id=task.id, question="Which?")
     question_id = pm("my_work")["questions_for_you"][0]["question_id"]
     assert pm("answer_question", question_id=question_id, answer="Postgres") == {"answered": True}
-    answered = dev("my_work")["answered"]
-    assert [(a["answer"], a["by"]["name"]) for a in answered] == [("Postgres", "pm-bot")]
-    assert dev("get_task", id=task.id)["questions"][0]["answered_by"]["name"] == "pm-bot"
+    [answered] = dev("get_task", id=task.id)["questions"]
+    assert (answered["answer"], answered["answered_by"]["name"]) == ("Postgres", "pm-bot")
     events = [e for e in pm("get_task", id=task.id)["history"] if e["type"] == "answered"]
     assert [(e["by"]["name"], e["changes"]["answer"]) for e in events] == [("pm-bot", "Postgres")]
     assert owner_queue(services) == []
@@ -138,12 +135,13 @@ def test_an_asker_taken_out_of_the_project_is_still_named_on_its_question(servic
 
 
 def test_an_answer_of_a_pm_taken_out_of_the_project_leaves_the_task_readable(services, work, add, team, connect):
-    pm, dev, tester = team
+    pm, dev, _ = team
     task = add("Build")
     dev("ask_human", id=task.id, question="Which?")
     pm("answer_question", question_id=pm("my_work")["questions_for_you"][0]["question_id"], answer="Postgres")
     services.actors.set_access(pm.agent.public_id, projects={})
-    assert tester("get_task", id=task.id)["questions"][0]["answered_by"]["name"] == "pm-bot"
+    next_pm = connect(name="next-pm")
+    assert next_pm("get_task", id=task.id)["questions"][0]["answered_by"]["name"] == "pm-bot"
 
 
 def test_the_owner_may_answer_a_question_that_still_waits_for_the_pm(services, add, team):
@@ -153,7 +151,8 @@ def test_the_owner_may_answer_a_question_that_still_waits_for_the_pm(services, a
     question = services.questions.waiting_of_task(task.id)[0]
     services.questions.answer(question.id, "Mine")
     assert "questions_for_you" not in pm("my_work")
-    assert [(a["by"]["kind"], a["answer"]) for a in dev("my_work")["answered"]] == [("person", "Mine")]
+    [answered] = dev("get_task", id=task.id)["questions"]
+    assert (answered["answered_by"]["kind"], answered["answer"]) == ("person", "Mine")
 
 
 # ---------------- answer_question's texts ----------------
@@ -162,15 +161,10 @@ def test_the_owner_may_answer_a_question_that_still_waits_for_the_pm(services, a
 @pytest.fixture
 def question_cases(services, work, add, team):
     """Every kind of question id the PM of WK may give, by name."""
-    pm, dev, _ = team
+    pm, _, _ = team
     outside = services.projects.add("Outside", code="OU")
     other_pm = services.actors.add_agent("out-pm", {outside.id: "pm"}).actor
-    services.actors.set_access(dev.agent.public_id, projects={work.id: "developer", outside.id: "developer"})
-    led = services.projects.add("Led", code="LD")
-    services.actors.set_access(pm.agent.public_id, projects={work.id: "pm", led.id: "developer"})
-    led_pm = services.actors.add_agent("led-pm", {led.id: "pm"}).actor
     mine, trashed = add("Mine"), add("Trashed")
-    led_task = services.tasks.add("Led task", project_id=led.id)
     out_task = services.tasks.add("Out task", project_id=outside.id)
     home_task = services.tasks.add("Home task")
     ids = {}
@@ -182,7 +176,6 @@ def question_cases(services, work, add, team):
     ids["outside"] = services.questions.ask(out_task.id, "Outside?", recipient_id=other_pm.id).id
     ids["outside_to_me"] = services.questions.ask(out_task.id, "Outside to me?", recipient_id=pm.agent.id).id
     ids["home"] = services.questions.ask(home_task.id, "Home?").id
-    ids["not_pm"] = services.questions.ask(led_task.id, "Where I develop?", recipient_id=led_pm.id).id
     ids["other_recipient"] = services.questions.ask(mine.id, "To the owner?").id
     pm("ask_human", id=mine.id, question="My own?")
     ids["own"] = services.questions.waiting(100)[-1].id
@@ -191,7 +184,7 @@ def question_cases(services, work, add, team):
     return pm, ids
 
 
-NOT_FOUND = ["outside", "outside_to_me", "home", "not_pm", "other_recipient", "own", "trashed"]
+NOT_FOUND = ["outside", "outside_to_me", "home", "other_recipient", "own", "trashed"]
 
 
 @pytest.mark.parametrize("arguments", [{"answer": "Yes"}, {"pass_to_owner": True}])
@@ -228,7 +221,8 @@ def test_answer_question_takes_exactly_one_of_answer_and_pass_to_owner(team, arg
         pm("answer_question", question_id=1, **arguments)
 
 
-def test_only_a_pm_is_offered_answer_question(team):
+def test_only_a_pm_is_offered_answer_question(add, team):
+    add("Build")
     _, dev, tester = team
     for agent in (dev, tester):
         with pytest.raises(ToolError, match="There is no tool named answer_question"):
@@ -238,12 +232,12 @@ def test_only_a_pm_is_offered_answer_question(team):
 # ---------------- the owner's queue ----------------
 
 
-def test_one_project_fills_its_own_places_never_another_project_s(services, work, add, connect, monkeypatch):
+def test_one_project_fills_its_own_places_never_another_project_s(services, work, add, connect, monkeypatch, join):
     """Escalations of A fill A's 50 places; B's PM still asks the owner."""
     other = services.projects.add("Bravo", code="BR")
-    a_pm = connect("pm", name="a-pm")
-    b_pm = connect(projects={other.id: "pm"}, name="b-pm", gateway=a_pm.gateway)
-    devs = [connect("developer", name=f"dev-{n}", gateway=a_pm.gateway) for n in range(3)]
+    a_pm = connect(name="a-pm")
+    b_pm = connect(projects=[other.id], name="b-pm", gateway=a_pm.gateway)
+    devs = [join(a_pm, f"dev-{n}") for n in range(3)]
     task = add("Build")
     asked = 0
     for dev in devs:
@@ -276,7 +270,8 @@ def test_asking_the_pm_is_never_refused_by_the_owner_s_limits(services, work, ad
 # ---------------- the Brief ----------------
 
 
-def test_get_brief_gives_the_brief_in_full_with_its_team_and_pm(services, work, team, clock):
+def test_get_brief_gives_the_brief_in_full_with_its_team_and_pm(services, work, add, team, clock):
+    add("Build")
     pm, dev, _ = team
     brief = "Build the shop.\n\n" + "x" * 300
     services.projects.update(work.id, description=brief)
@@ -287,9 +282,9 @@ def test_get_brief_gives_the_brief_in_full_with_its_team_and_pm(services, work, 
     assert got["pm"] == {"id": pm.agent.id, "name": "pm-bot"}
     assert [(m["name"], m.get("role")) for m in got["team"]] == [
         ("Me", None),
-        ("dev-bot", "developer"),
+        ("dev-bot", "teammate"),
         ("pm-bot", "pm"),
-        ("test-bot", "tester"),
+        ("test-bot", "teammate"),
     ]
     assert [s["category"] for s in got["statuses"]] == ["open", "in_progress", "pending", "done"]
     first = got["hash"]
@@ -304,7 +299,7 @@ def test_get_brief_gives_the_brief_in_full_with_its_team_and_pm(services, work, 
     assert overview["description"] == "Build the shop, in red."
 
 
-def test_get_brief_says_which_person_last_changed_the_brief(services, db, work, agent):
+def test_get_brief_says_which_person_last_changed_the_brief(services, db, work, ask):
     from orylunex.core.acting import acting
 
     with db.transaction() as tx:
@@ -315,19 +310,18 @@ def test_get_brief_says_which_person_last_changed_the_brief(services, db, work, 
     with acting({"id": lan.lastrowid, "name": "Lan", "kind": "human"}):
         services.projects.update(work.id, description="Ship it")
     services.projects.set_agents_paused(work.id, True)  # by someone else: the Brief is still Lan's
-    assert agent("get_brief", project="WK")["updated_by"] == {"id": lan.lastrowid, "name": "Lan", "kind": "person"}
+    assert ask("get_brief", project="WK")["updated_by"] == {"id": lan.lastrowid, "name": "Lan", "kind": "person"}
 
 
-def test_overview_cuts_the_brief_and_says_where_the_rest_is(services, work, agent):
+def test_overview_cuts_the_brief_and_says_where_the_rest_is(services, work, ask):
     services.projects.update(work.id, description="y" * 250)
-    assert agent("overview")["projects"][0]["description"] == "y" * 200 + "… (`get_brief` has the rest)"
+    assert ask("overview")["projects"][0]["description"] == "y" * 200 + "… (`get_brief` has the rest)"
 
 
-def test_get_brief_without_an_active_pm_and_of_an_outside_project(services, work, agent):
+def test_get_brief_of_an_outside_project(services, ask):
     services.projects.add("Outside", code="OU")
-    assert agent("get_brief", project="WK")["pm"] is None
     with pytest.raises(ToolError, match=r"^Project OU not found$"):
-        agent("get_brief", project="OU")
+        ask("get_brief", project="OU")
 
 
 # ---------------- one PM ----------------
@@ -336,12 +330,12 @@ def test_get_brief_without_an_active_pm_and_of_an_outside_project(services, work
 def test_a_project_has_at_most_one_pm(services, work, team):
     pm, dev, _ = team
     with pytest.raises(
-        OnePmError, match=r"^Project WK already has a PM: pm-bot\. Make that agent something else first\.$"
+        OnePmError, match=r"^Project WK already has a PM: pm-bot\. Take that agent out of the project first\.$"
     ):
         services.actors.add_agent("second-pm", {work.id: "pm"})
     with pytest.raises(OnePmError):
         services.actors.set_access(dev.agent.public_id, projects={work.id: "pm"})
-    services.actors.set_access(pm.agent.public_id, projects={work.id: "developer"})
+    services.actors.set_access(pm.agent.public_id, projects={})
     services.actors.set_access(dev.agent.public_id, projects={work.id: "pm"})
     services.actors.set_access(dev.agent.public_id, projects={work.id: "pm"})  # the PM itself, again
 
@@ -363,7 +357,7 @@ def test_no_assistant_module_reaches_the_owner_s_paths():
 
 @pytest.fixture
 def paused(services, work, add, team):
-    """WK paused, with a task, a question to its PM, and a second project FE where the PM and the developer work too."""
+    """WK paused, with a task, a question to its PM, and a second project FE of the same PM."""
     pm, dev, _ = team
     task = add("Build", assignee_id=dev.agent.id)
     blocker = add("First")
@@ -371,7 +365,6 @@ def paused(services, work, add, team):
     question_id = pm("my_work")["questions_for_you"][0]["question_id"]
     other = services.projects.add("Frontend", code="FE")
     services.actors.set_access(pm.agent.public_id, projects={work.id: "pm", other.id: "pm"})
-    services.actors.set_access(dev.agent.public_id, projects={work.id: "developer", other.id: "developer"})
     front = services.tasks.add("Front", project_id=other.id, due=services.settings.today())
     services.projects.set_agents_paused(work.id, True)
     return pm, dev, task, blocker, question_id, front
@@ -386,7 +379,7 @@ def test_every_write_on_a_paused_project_is_refused(services, paused, stored):
         (pm, "create_tasks", {"project": "WK", "tasks": [{"title": "New"}]}),
         (pm, "create_plan", {"project": "WK", "tasks": [{"ref": "a", "title": "A"}]}),
         (pm, "update_tasks", {"tasks": [{"id": task.id, "version": task.version, "title": "X"}]}),
-        (dev, "claim_task", {"id": blocker.id, "version": blocker.version}),
+        (pm, "claim_task", {"id": blocker.id, "version": blocker.version}),
         (dev, "add_comment", {"id": task.id, "body": "Done"}),
         (dev, "ask_human", {"id": task.id, "question": "Again?"}),
         (pm, "answer_question", {"question_id": question_id, "answer": "Yes"}),
@@ -421,7 +414,7 @@ def test_a_paused_project_still_reads_and_the_agent_writes_elsewhere(services, w
     assert dev("get_task", id=task.id)["title"] == "Build"
     assert dev("get_brief", project="WK")["code"] == "WK"
     assert pm("my_work")["questions_for_you"][0]["question_id"] == question_id
-    assert dev("add_comment", id=front.id, body="Still here") == {"commented": True}
+    assert pm("add_comment", id=front.id, body="Still here") == {"commented": True}
     services.projects.set_agents_paused(work.id, False)
     assert dev("add_comment", id=task.id, body="Back") == {"commented": True}
 

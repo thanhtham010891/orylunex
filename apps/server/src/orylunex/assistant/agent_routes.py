@@ -18,7 +18,6 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from orylunex.actors.models import Role
 from orylunex.assistant.access.refs import CODE_INPUT
 from orylunex.assistant.errors import MissingError, PausedError, RefusedError, ToolError
 from orylunex.assistant.gateway import AgentSession
@@ -112,7 +111,7 @@ def said(tool: str, model: type[StrictBody], limiter: anyio.CapacityLimiter, key
         except BadQuery:
             return JSONResponse(BAD_REQUEST, status_code=400)
         session = current_session.get()
-        if not session.membership.writes_anywhere():
+        if not session.membership.leads():
             return JSONResponse(NOTHING_TO_DO, status_code=403)
         found = await answer(lambda: session.ask(tool, asked), limiter)
         # It may hold a token.
@@ -140,8 +139,6 @@ def agent_routes(limiter: anyio.CapacityLimiter, presence: PresenceNotes, watch:
         except BadQuery:
             return JSONResponse(BAD_REQUEST, status_code=400)
         session = current_session.get()
-        if session.membership.role(session.membership.codes.get(code.upper())) == Role.VIEWER.value:
-            return JSONResponse(NOTHING_TO_DO, status_code=403)
         found = await answer(lambda: session.ask("ready", {"project": code}), limiter)
         if isinstance(found, Response):
             return found
@@ -157,11 +154,8 @@ def agent_routes(limiter: anyio.CapacityLimiter, presence: PresenceNotes, watch:
         if not re.fullmatch(r"[0-9a-f]{0,64}", after):
             return JSONResponse(BAD_REQUEST, status_code=400)
         session = current_session.get()
-        role = session.membership.role(session.membership.codes.get(code.upper()))
-        if role is None:
+        if code.upper() not in session.membership.codes:
             return JSONResponse(NOT_FOUND, status_code=404)
-        if role == Role.VIEWER.value:
-            return JSONResponse(NOTHING_TO_DO, status_code=403)
         try:
             stream = watch.open(session, code, after, limiter)
         except TooManyError:
@@ -176,7 +170,7 @@ def agent_routes(limiter: anyio.CapacityLimiter, presence: PresenceNotes, watch:
         except BadQuery:
             return JSONResponse(BAD_REQUEST, status_code=400)
         session = current_session.get()
-        if not session.membership.writes_anywhere():
+        if not session.membership.leads():
             return JSONResponse(NOTHING_TO_DO, status_code=403)
         found = await answer(lambda: session.ask("notes", asked), limiter)
         return found if isinstance(found, Response) else Response(found, media_type="application/json")
@@ -190,8 +184,6 @@ def agent_routes(limiter: anyio.CapacityLimiter, presence: PresenceNotes, watch:
         except (BadQuery, ValueError, RecursionError):  # not JSON, or not its shape, or nested too deep
             return JSONResponse(BAD_REQUEST, status_code=400)
         session = current_session.get()
-        if session.membership.role(session.membership.codes.get(asked["project"].upper())) == Role.VIEWER.value:
-            return JSONResponse(NOTHING_TO_DO, status_code=403)
         found = await answer(lambda: session.ask("session", asked), limiter)
         return found if isinstance(found, Response) else Response(status_code=204)
 

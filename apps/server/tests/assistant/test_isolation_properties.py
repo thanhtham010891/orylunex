@@ -1,7 +1,7 @@
-"""Isolation as properties: Hypothesis makes an org (projects with codes, an
-agent a member of some of them with a role in each, tasks in Home and in projects, dependencies and mentions across
-projects, history with renames, a project deleted and tasks restored into Home, questions of the agent) and a sequence
-of tool calls with ids and codes drawn from every project. Invariants, for every call:
+"""Isolation as properties: Hypothesis makes an org (projects with codes, an agent the PM of some of them and a teammate
+in others, which it reaches in a session on a task there only, tasks in Home and in projects, dependencies and mentions
+across projects, history with renames, a project deleted and tasks restored into Home, questions of the agent) and a
+sequence of tool calls with ids and codes drawn from every project. Invariants, for every call:
 
 1. no answer or error carries a task id, code, name or title of a project the agent is not a member of, or of Home,
    beyond the counts of blockers elsewhere (a refusal may say back the code the agent gave: an unused code gets the
@@ -37,7 +37,7 @@ NEVER = 1999  # as wide as the ids of the tasks: a text naming it is as long
 UNUSED_CODE = "QQ"
 CODES = ["AA", "BB", "CC", "DD"]
 NAMES = {"AA": "Alder", "BB": "Birch", "CC": "Cedar", "DD": "Dogwood"}
-ROLES = ["none", "viewer", "tester", "developer", "teammate", "pm"]
+ROLES = ["none", "teammate", "pm"]
 NEW_TEAMMATE = {"name": "zoe", "about": "Works", "model": "sonnet"}
 
 NEW_MILESTONE = {"title": "Goal", "type": "milestone", "due": "2026-12-23"}
@@ -52,7 +52,7 @@ class Clock:
 class World:
     db: Database
     call: Any
-    members: dict[str, str]  # code -> role
+    members: dict[str, str]  # code -> role, of what it reaches: a PM's projects, or the one of its session
     project_ids: dict[str, int]
     tasks: list[int]
     titles: dict[int, set[str]] = field(default_factory=dict)  # every title a task had
@@ -105,16 +105,18 @@ def worlds(draw, files: Path) -> World:
     if all(role != "none" for role in roles.values()):
         roles[codes[-1]] = "none"  # something outside, always
     projects = {code: base.projects.add(f"{NAMES[code]} work", color="blue", code=code).id for code in codes}
-    members = {code: role for code, role in roles.items() if role != "none"}
-    given_roles = {projects[c]: "developer" if r == "teammate" else r for c, r in members.items()}
-    made = base.actors.add_agent("prop-bot", given_roles)
-    for code in (c for c, r in members.items() if r == "teammate"):  # a role no admin gives
+    led = {code: "pm" for code, role in roles.items() if role == "pm"}
+    helped = [code for code, role in roles.items() if role == "teammate"]
+    at = draw(st.sampled_from([None, *helped]))  # the project of its session; None: its own token
+    members = led if at is None else {at: "teammate"}
+    made = base.actors.add_agent("prop-bot", {projects[code]: "pm" for code in led})
+    for code in helped:
         db.query(
-            "UPDATE actor_projects SET role = 'teammate' WHERE actor_id = ? AND project_id = ?",
+            "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (?, ?, 'teammate')",
             (made.actor.id, projects[code]),
         )
-    outside_codes = [c for c in codes if c not in members]
-    other = base.actors.add_agent("other-bot", {projects[outside_codes[0]]: "developer"}).actor
+    outside_codes = [c for c in codes if roles[c] == "none"]
+    other = base.actors.add_agent("other-bot", {projects[c]: "pm" for c in codes if c not in led}).actor
     agent = made.actor
     world = World(db, None, members, projects, [])
 
@@ -132,6 +134,10 @@ def worlds(draw, files: Path) -> World:
         )
         world.tasks.append(task.id)
         world.titles[task.id] = {title}
+    if at is not None:
+        own = base.tasks.add("Tq99x", project_id=projects[at], assignee_id=agent.id)
+        world.tasks.append(own.id)
+        world.titles[own.id] = {"Tq99x"}
     for task, blocker in draw(st.lists(st.tuples(*[st.sampled_from(world.tasks)] * 2), max_size=6)):
         with suppress(ValueError, ConflictError):  # a cycle, a task waiting for itself, a link made twice
             base.dependencies.add(task, blocker)
@@ -162,8 +168,11 @@ def worlds(draw, files: Path) -> World:
             build_services(database, files, clock=clock, via="assistant", actor=actor_ref(actor), executor=executor)
         )
 
-    gateway = AgentGateway(SameDatabase(db), 1000, features)
-    credentials = Credentials(agent.public_id, made.token)
+    gateway = AgentGateway(SameDatabase(db), 1000, features, clock)
+    token = made.token
+    if at is not None:
+        _, token = base.callers.open(other.id, agent.id, projects[at], "work", own.id)
+    credentials = Credentials(agent.public_id, token)
 
     def call(tool, arguments):
         try:

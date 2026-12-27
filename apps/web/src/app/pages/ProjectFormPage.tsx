@@ -45,7 +45,7 @@ export function EditProjectPage() {
         project={data}
         admin={admin}
         start={<StartOrbitButton project={id} />}
-        proposals={<ProjectProposals project={id} />}
+        proposals={<ProjectProposals project={id} of={data} />}
       />
       <ProjectActions key={`actions-${id}`} project={data} canDelete={admin} />
     </>

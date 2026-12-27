@@ -33,19 +33,14 @@ class Access(StrEnum):
 
 
 class Role(StrEnum):
-    """What an agent may do in one project it is a member of. An admin gives those of GIVEN_ROLES; the project's PM
-    makes its teammates (actors/roster.py). No project has a deputy yet."""
+    """What an agent may do in one project it is a member of. An admin makes it the PM; the project's PM makes its
+    teammates (actors/roster.py). No project has a deputy."""
 
     PM = "pm"
     DEPUTY = "deputy"
     TEAMMATE = "teammate"
-    DEVELOPER = "developer"
-    TESTER = "tester"
-    VIEWER = "viewer"
 
 
-GIVEN_ROLES = (Role.PM, Role.DEVELOPER, Role.TESTER, Role.VIEWER)
-ROLE_RULE = "one of: " + ", ".join(r.value for r in GIVEN_ROLES)
 # An agent's id: what it connects with (`orylunex mcp --as act_7f3k9q2x`). Random, so that a mistyped id names no
 # other agent.
 PUBLIC_ID_PATTERN = re.compile(r"act_[0-9a-z]{8}")
@@ -53,10 +48,9 @@ PUBLIC_ID_PATTERN = re.compile(r"act_[0-9a-z]{8}")
 
 @dataclass
 class Actor:
-    """A person (the first made by migration 5, named "Me") or an AI agent, which an admin adds (`orylunex actor add`)
-    and which connects with its id and its token (`orylunex mcp`). An agent is a member of the projects an admin invites
-    it into, with one role in each (`projects`, by project id): it reaches those only. A disabled one cannot
-    connect."""
+    """A person (the first made by migration 5, named "Me") or an AI agent: a PM, which an admin adds (`orylunex actor
+    add`) and which connects with its id and its token (`orylunex mcp`), or a teammate a PM made. `projects`: the
+    projects it is a member of, by id, with its role in each. A disabled one cannot connect."""
 
     id: int
     name: str
@@ -65,7 +59,7 @@ class Actor:
     public_id: str | None = None
     projects: dict[int, str] = field(default_factory=dict)
     specialties: dict[int, str] = field(default_factory=dict)
-    """Its specialty in some of its projects (`frontend`, `qa`…), by project id: it changes no permission."""
+    """Its specialty (`frontend`, `qa`…) in some of the projects where it is a teammate: it changes no permission."""
     abouts: dict[int, str] = field(default_factory=dict)
     """What it is for in the projects where it is a teammate, in its PM's words."""
     models: dict[int, str] = field(default_factory=dict)
@@ -93,6 +87,7 @@ class Teammate:
     about: str
     model: str | None
     made_by_project: int | None
+    disabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -141,10 +136,3 @@ def clean_specialty(specialty: str | None) -> str | None:
     if len(text) > MAX_SPECIALTY_LENGTH or not text.isprintable():
         raise InvalidError(f"A specialty is one line of up to {MAX_SPECIALTY_LENGTH} characters")
     return text
-
-
-def clean_role(role: str) -> Role:
-    try:
-        return Role(role.strip().lower())
-    except ValueError:
-        raise InvalidError(f"A role is {ROLE_RULE}") from None

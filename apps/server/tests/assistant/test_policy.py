@@ -80,9 +80,9 @@ def test_over_stdio_one_connection_does_both(org_file):
     policy.close()
 
 
-def test_over_stdio_a_viewer_given_a_role_that_writes_writes_at_its_next_call(org_file, tmp_path):
-    """The file opened read-only for a viewer is opened to write at the call after the person gives the
-    agent a role that writes; the connection is not restarted."""
+def test_over_stdio_an_agent_made_a_pm_writes_at_its_next_call(org_file, tmp_path):
+    """The file opened read-only for an agent in no project is opened to write at the call after a person makes it the
+    PM of one; the connection is not restarted."""
     from orylunex.assistant.gateway import AgentGateway, Credentials
     from orylunex.assistant.toolbox import ToolError
     from orylunex.cli import agent_features
@@ -91,7 +91,7 @@ def test_over_stdio_a_viewer_given_a_role_that_writes_writes_at_its_next_call(or
     person = Database(org_file)
     services = build_services(person, tmp_path / "files")
     project = services.projects.add("Work", code="WK")
-    made = services.actors.add_agent("bot", {project.id: "viewer"})
+    made = services.actors.add_agent("bot")
     gateway = AgentGateway(StdioPolicy(org_file), 200, agent_features(tmp_path / "files"))
     credentials = Credentials(made.actor.public_id, made.token)
 
@@ -99,9 +99,9 @@ def test_over_stdio_a_viewer_given_a_role_that_writes_writes_at_its_next_call(or
         return gateway.session(credentials).call("create_tasks", {"project": "WK", "tasks": [{"title": "New"}]})
 
     try:
-        with pytest.raises(ToolError, match=r"^There is no tool named create_tasks$"):  # a viewer has none
+        with pytest.raises(ToolError, match=r"^There is no tool named create_tasks$"):
             create()
-        services.actors.set_access(made.actor.public_id, projects={project.id: "developer"})
+        services.actors.set_access(made.actor.public_id, projects={project.id: "pm"})
         assert '"title":"New"' in create()
         assert [t.title for t in services.task_queries.query()] == ["New"]
     finally:

@@ -1,12 +1,14 @@
 """What the runner tells Orylunex of its sessions, for the people who look at the tasks. Nothing depends on it."""
 
+import uuid
 from collections.abc import Callable
 from typing import Any
 
-from orylunex.runner.choose import Start
+from orylunex.runner.choose import WORK, Start, View
 from orylunex.runner.orbitfile import Team
+from orylunex.runner.runs import Live
 from orylunex.runner.server import Client, PausedError, RefusedError, UnavailableError
-from orylunex.runner.state import State
+from orylunex.runner.state import State, Talk
 
 
 class Telling:
@@ -43,3 +45,23 @@ class Telling:
             self.quiet_until = self._steady() + self._wait
         except (PausedError, RefusedError):
             pass
+
+    def has_news(self, live: Live) -> bool:
+        """Whether its steps changed since they were said. Not while Orylunex does not answer: the run is said each
+        minute anyway."""
+        return live.steps.changes != live.told_steps and self._steady() >= self.quiet_until
+
+    def of(self, live: Live, state: str) -> None:
+        """Orylunex shows it on the task's card. Nothing depends on it."""
+        live.told, live.told_steps = self._steady(), live.steps.changes
+        if not live.commits_only:
+            self.send(live.start, live.talk, state, live.steps.last())
+
+    def stuck(self, task_id: int, view: View | None, agent: str = "") -> None:
+        """On the card of a task that needs a person, under who has it or had it last."""
+        task = self._state.task(task_id)
+        rows = {t["id"]: m["agent"] for m in (view or {})["team"]["teammates"] for t in m["tasks"]}
+        whose = agent or rows.get(task_id) or next(reversed(task.last), "")
+        if whose:
+            talk = task.talks.setdefault(whose, Talk(str(uuid.uuid4()), begun=False))
+            self.send(Start(whose, WORK, task_id), talk.id, "stuck")

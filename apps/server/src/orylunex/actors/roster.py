@@ -15,7 +15,8 @@ from orylunex.core.repository import unit_of_work
 from orylunex.core.text import clean_required
 
 MAX_MADE = 30
-"""How many teammates are ever made in a project: each may stay as an actor, kept for its history."""
+"""How many teammates are ever made in a project, but for those dismissed without a trace: each stays as an actor, kept
+for its history."""
 MAX_GIVEN_NAME = 24
 # Without a dot: the full name adds one and the project's code, and a number when that is taken; 40 characters hold all.
 GIVEN_NAME = re.compile(rf"[A-Za-z][A-Za-z0-9_-]{{0,{MAX_GIVEN_NAME - 1}}}")
@@ -60,9 +61,9 @@ class RosterService:
     @unit_of_work
     def set_team(self, project_id: int, wanted: Sequence[Wanted]) -> TeamChange:
         """Makes the teammates of a project those of `wanted`: the new ones are made, the others changed, and those
-        left out dismissed. All of it, or nothing."""
+        left out dismissed. All of it, or nothing. One an admin disabled is not the PM's to use, change or dismiss."""
         limits = self._limits(project_id)
-        before = {t.id: t for t in self._roster.teammates(project_id)}
+        before = {t.id: t for t in self._working(project_id)}
         cleaned = _clean(wanted, before, limits)
         kept = {w.actor_id for w in cleaned}
         dismissed = [(t.name, self._dismiss(project_id, t)) for t in before.values() if t.id not in kept]
@@ -75,7 +76,10 @@ class RosterService:
                 self._roster.change(project_id, old.id, specialty=w.specialty, about=w.about, model=w.model)
                 changed.add(old.id)
         made = {self._make(project_id, limits, w) for w in cleaned if w.actor_id is None}
-        return TeamChange(self._roster.teammates(project_id), made, changed, dismissed)
+        return TeamChange(self._working(project_id), made, changed, dismissed)
+
+    def _working(self, project_id: int) -> list[Teammate]:
+        return [t for t in self._roster.teammates(project_id) if not t.disabled]
 
     def _limits(self, project_id: int) -> TeamLimits:
         limits = self._roster.limits(project_id)
@@ -145,14 +149,15 @@ class RosterService:
         return free
 
     def _dismiss(self, project_id: int, teammate: Teammate) -> int:
-        """Ends a teammate's membership; its unfinished tasks go to the PM. One this project made, and that left no
-        trace, is removed; any other keeps its name in the history."""
+        """Ends a teammate's membership; its unfinished tasks go to the PM, or to nobody without an active one. One this
+        project made, and that left no trace, is removed; any other keeps its name in the history."""
         used = self._actors.has_traces(teammate.id) or self._roster.is_mentioned(teammate.id)
-        pm = self._actors.pms_of([project_id]).get(project_id)
-        moved = self._hand_over(project_id, teammate.id, pm[0] if pm else None)
+        pm, _ = self._actors.project_states([project_id])[project_id]
+        moved = self._hand_over(project_id, teammate.id, pm)
         self._roster.end(project_id, teammate.id)
         if teammate.made_by_project == project_id and not used:
             self._actors.remove(teammate.id)
+            self._roster.forget_made(project_id)
         return moved
 
 

@@ -4,10 +4,12 @@ runner says of their code and of the merges. Over HTTP, as the runner asks. The 
 import json
 import re
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
+from teammates import TOKEN, add_teammate
 
 from orylunex.actors.callers import SESSION_PREFIX
 from orylunex.assistant import gateway as gateways
@@ -19,6 +21,7 @@ from orylunex.core.errors import ConflictError
 from orylunex.core.limits import MAX_FAILURES
 from orylunex.proposals.service import MergingError
 
+NOTHING_TO_DO = (403, {"error": "nothing to do"})
 NOT_FOUND, REFUSED, PAUSED = (404, {"error": "not found"}), (401, {"error": "unauthorized"}), (409, {"error": "paused"})
 SNAPSHOTS = Path(__file__).parents[1] / "snapshots"
 SHA, OTHER_SHA = "a" * 40, "b" * 40
@@ -214,17 +217,19 @@ def test_a_task_is_not_handed_on_without_a_word(services, runner, do, team, give
     assert runner.call(second, "update_tasks", **over) == (True, said_first)
     runner.call(second, "add_comment", id=task.id, body="All of it")
     assert runner.call(second, "update_tasks", **over)[0] is False
-    # The PM, and an agent with its own token, are not held.
+    # The PM is not held.
     back = [{"id": task.id, "version": 3, "assignee_id": team["ann"]}]
     assert runner.call(runner.mine, "update_tasks", tasks=back)[0] is False
 
 
-def test_the_third_return_between_the_same_two_is_warned_about(do, connect, add):
-    ann, bob = (connect("developer", name=n, gateway=do.gateway) for n in ("ann-bot", "bob-bot"))
+def test_the_third_return_between_the_same_two_is_warned_about(do, join, add):
+    ann, bob = (join(do, n) for n in ("ann-bot", "bob-bot"))
     task = add("Build", assignee_id=ann.agent.id)
 
     def give(call, to):
         version = do("get_task", id=task.id)["version"]
+        if call is not do:
+            call("add_comment", id=task.id, body="Here is where it stands")
         return call("update_tasks", tasks=[{"id": task.id, "version": version, "assignee_id": to}]).get("warnings")
 
     for _ in range(2):
@@ -241,27 +246,28 @@ def test_the_third_return_between_the_same_two_is_warned_about(do, connect, add)
 # ---------------- who may open one ----------------
 
 
-def test_what_cannot_be_opened_is_not_found(services, runner, do, connect, team, given, add):
+def test_what_cannot_be_opened_is_not_found(db, services, runner, do, team, given, add):
     task, done = given("Build", team["ann"]), given("Done", team["ann"])
     services.tasks.complete(done.id)
-    dev = connect("developer", name="dev-bot", gateway=do.gateway)
-    mine = add("Mine", assignee_id=dev.agent.id)
+    other = services.projects.add("Other", code="OT")
+    outside = add_teammate(db, services, "far-bot", other.id)
+    theirs = add("Theirs", assignee_id=outside.id)
     for actor, about in (
         (team["bob"], task),  # not its task
         (team["ann"], done),
-        (dev.agent.id, mine),  # no teammate
+        (outside.id, theirs),  # no teammate here
         (team["ann"], None),  # leads nothing
         (1, None),  # a person
         (999, task),
     ):
         assert runner.open(actor, about) == NOT_FOUND
     assert runner.open(do.agent.id, project="ZZ") == NOT_FOUND
-    as_dev = headers(dev.agent.public_id, dev.token)
-    assert runner.open(team["ann"], task, given=as_dev) == NOT_FOUND
+    own = headers(outside.public_id, TOKEN + "far-bot")  # it opens nothing, also where it is a teammate
+    assert runner.open(team["ann"], task, given=own) == NOTHING_TO_DO
     session = runner.session(team["ann"], task)["session"]
     for path in (f"/agent/sessions/{session}/renew", f"/agent/sessions/{session}/end"):
-        assert runner.say("POST", path, given=as_dev) == NOT_FOUND
-    assert runner.say("PUT", f"/agent/tasks/{task.id}/code", {"commit": SHA}, as_dev) == NOT_FOUND
+        assert runner.say("POST", path, given=own) == NOTHING_TO_DO
+    assert runner.say("PUT", f"/agent/tasks/{task.id}/code", {"commit": SHA}, own) == NOTHING_TO_DO
 
 
 @pytest.mark.parametrize(
@@ -333,14 +339,14 @@ def test_it_ends_with_what_it_rests_on_for_good(services, work, runner, do, team
         do("set_team", project="WK", team=[])
     elif what == "PM disabled":
         services.actors.set_disabled(pm, True)
-        again = lambda: services.actors.set_disabled(pm, False)  # noqa: E731
+        again = partial(services.actors.set_disabled, pm, False)
     elif what == "PM has a new token":
         runner.mine = headers(pm, services.actors.new_token(pm))
     elif what == "no longer PM":
-        services.actors.set_access(pm, projects={work.id: "developer"})
+        services.actors.set_access(pm, projects={})
     else:
         services.actors.set_disabled(ann, True)
-        again = lambda: services.actors.set_disabled(ann, False)  # noqa: E731
+        again = partial(services.actors.set_disabled, ann, False)
     assert runner.call(session["headers"], "overview") == 401
     if again is not None:
         again()
@@ -400,13 +406,15 @@ def test_a_session_has_a_limit_of_its_own_beside_the_project_s(runner, team, giv
 def closing(services, runner, do, team, given):
     """A task worked on by a session, its commit reported, whose closing waits for the merge."""
 
-    def make(title="Build", commit=SHA):
+    def make(title="Build", commit=SHA, before=lambda task: None):
         task = given(title, team["ann"])
+        before(task)
+        version = services.tasks.get(task.id).version
         session = runner.session(team["ann"], task)
-        over = [{"id": task.id, "version": 1, "assignee_id": do.agent.id}]
+        over = [{"id": task.id, "version": version, "assignee_id": do.agent.id}]
         runner.call(session["headers"], "add_comment", id=task.id, body="Done")
         assert runner.call(session["headers"], "update_tasks", tasks=over)[0] is False
-        close = {"tasks": [{"id": task.id, "version": 2, "status": "done"}], "why": WHY}
+        close = {"tasks": [{"id": task.id, "version": version + 1, "status": "done"}], "why": WHY}
         assert "is not reported yet" in runner.call(runner.mine, "update_tasks", **close)[1]
         assert runner.ready()["team"]["unreported"] == [task.id]
         runner.say("POST", f"/agent/sessions/{session['session']}/end")
@@ -437,13 +445,16 @@ def test_from_the_session_to_the_merged_task(services, runner, goal, closing, do
     assert runner.say("POST", begin)[1]["begun"] is False
 
 
-def test_while_it_is_merged_nothing_else_changes_the_task(services, runner, closing, clock):
+def test_while_it_is_merged_nothing_else_changes_the_task(services, runner, closing, clock, add, goal):
     task, proposal = closing()
+    other = add("Other")
     runner.say("POST", f"/agent/merges/{proposal}/begin")
     for change in (
         lambda: services.tasks.update(task.id, title="Other"),
         lambda: services.tasks.complete(task.id),
         lambda: services.tasks.delete(task.id),
+        lambda: services.dependencies.add(task.id, other.id),
+        lambda: services.dependencies.remove(goal.id, task.id),
         lambda: services.proposals.send_back(proposal, "No"),
     ):
         with pytest.raises(MergingError):
@@ -476,10 +487,97 @@ def test_a_closing_that_can_no_longer_be_done_is_not_begun(services, runner, clo
     assert (begun["begun"], begun["state"]) == (False, "void") and begun["reason"]
 
 
+def test_a_runner_that_stopped_in_a_merge_begins_it_again(runner, closing):
+    _, proposal = closing()
+    for _ in range(2):
+        assert runner.say("POST", f"/agent/merges/{proposal}/begin")[1]["begun"] is True
+
+
+def test_what_a_person_finished_and_reopened_is_not_merged(services, runner, closing):
+    task, proposal = closing()
+    decided = runner.ready()["team"]["decided"]
+    services.tasks.complete(task.id)
+    services.tasks.reopen(task.id)
+    team = runner.ready()["team"]
+    assert (team["merges"], team["waits_to_end"]) == ([], []) and team["decided"] > decided
+    begun = runner.say("POST", f"/agent/merges/{proposal}/begin")[1]
+    assert begun == {"begun": False, "state": "void", "reason": f"Task {task.id} was finished"}
+    assert services.tasks.get(task.id).is_open
+
+
+def test_a_task_gone_for_good_leaves_the_runner_its_answer(services, runner, closing, goal):
+    task, proposal = closing()
+    do = {"tasks": [{"id": goal.id, "version": goal.version, "due": "2026-12-24"}], "why": WHY}
+    moved = runner.call(runner.mine, "update_tasks", **do)[1]["proposal"]
+    for gone in (task, goal):
+        services.tasks.delete(gone.id)
+        services.tasks.purge(gone.id)
+    status, answer = runner.say("GET", "/agent/ready?project=WK")
+    assert (status, answer["team"]["waits_to_end"]) == (200, [])
+    ended = {i: services.proposals.get(i).reason for i in (proposal, moved)}
+    assert ended == {i: f"Task {t.id} was moved to the trash" for i, t in ((proposal, task), (moved, goal))}
+
+
+@pytest.mark.parametrize("how", ["unlinked", "a second one", "trashed"])
+def test_a_closing_whose_code_has_nowhere_to_go_ends(services, runner, closing, add, goal, how):
+    task, proposal = closing()
+    if how == "unlinked":
+        services.dependencies.remove(goal.id, task.id)
+    elif how == "a second one":
+        second = add("Gamma", type="milestone", due=date(2026, 12, 28))
+        assert services.proposals.get(proposal).waits
+        services.dependencies.add(second.id, task.id)
+    else:
+        services.tasks.delete(goal.id)
+    found = services.proposals.get(proposal)
+    assert (found.state.value, "nowhere to go" in found.reason) == ("void", True)
+
+
+@pytest.mark.parametrize("how", ["restored", "reopened", "put in the project"])
+def test_a_closing_ends_when_a_second_milestone_is_back(services, runner, closing, add, work, how):
+    """Else it would wait for ever, and nobody be told."""
+    at_home = {"project_id": None} if how == "put in the project" else {}
+    second = add("Gamma", type="milestone", due=date(2026, 12, 28), **at_home)
+
+    def before(task):
+        services.dependencies.add(second.id, task.id)
+        if how == "restored":
+            services.tasks.delete(second.id)
+        elif how == "reopened":
+            services.tasks.complete(task.id)
+            services.tasks.complete(second.id)
+            services.tasks.reopen(task.id)
+
+    _, proposal = closing(before=before)
+    assert services.proposals.get(proposal).waits
+    if how == "restored":
+        services.tasks.restore(second.id)
+    elif how == "reopened":
+        services.tasks.reopen(second.id)
+    else:
+        services.tasks.update(second.id, project_id=work.id)
+    found = services.proposals.get(proposal)
+    assert (found.state.value, "nowhere to go" in found.reason) == ("void", True)
+
+
+def test_a_milestone_of_another_project_is_no_place_for_the_code(services, runner, closing, work):
+    other = services.projects.add("Other", code="OT")
+    abroad = services.tasks.add("Abroad", type="milestone", due=date(2026, 12, 28), project_id=other.id)
+    _, proposal = closing(before=lambda t: services.dependencies.add(abroad.id, t.id))
+    assert [m.proposal for m in services.proposals.mergeable(work.id)] == [proposal]
+
+
+def test_a_milestone_is_no_teammate_s_to_change(services, runner, team, goal):
+    services.tasks.update(goal.id, assignee_id=team["ann"])
+    assert runner.open(team["ann"], services.tasks.get(goal.id)) == NOT_FOUND
+
+
 def test_a_task_that_cannot_be_closed_after_its_merge_stays_open(services, runner, closing, add):
     task, proposal = closing()
+    before = services.tasks.complete(add("Before it").id)
+    services.dependencies.add(task.id, before.id)
     runner.say("POST", f"/agent/merges/{proposal}/begin")
-    services.dependencies.add(task.id, add("Reopened").id)
+    services.tasks.reopen(before.id)
     end = runner.say("POST", f"/agent/merges/{proposal}/end", {"commit": SHA})[1]
     assert end["state"] == "void" and end["reason"]
     assert services.tasks.get(task.id).is_open
@@ -503,13 +601,11 @@ def test_a_merge_that_fails_voids_the_closing_with_its_files(services, runner, c
     services.tasks.update(task.id, title="Free again")
 
 
-def test_a_task_a_person_closed_without_its_code_says_where_that_is(services, runner, connect, do, team, given):
+def test_a_task_a_person_closed_without_its_code_says_where_that_is(services, runner, do, team, given):
     task = given("Build", team["ann"])
     path, body = f"/agent/tasks/{task.id}/unmerged", {"commit": SHA}
     assert runner.say("POST", path, body) == NOT_FOUND  # still open: it is not left yet
     services.tasks.complete(task.id)
-    dev = connect("developer", name="dev-bot", gateway=do.gateway)
-    assert runner.say("POST", path, body, headers(dev.agent.public_id, dev.token)) == NOT_FOUND
     assert runner.say("POST", path, {"commit": None}) == (400, {"error": "bad request"})
     assert runner.say("POST", path, body) == (200, {"saved": True})
     [said] = do("get_task", id=task.id)["comments"]
@@ -574,9 +670,3 @@ def test_a_task_whose_end_waits_does_not_hold_the_pm(runner, closing):
     before = runner.ready()["pm"]["held"]
     closing()
     assert runner.ready()["pm"]["held"] == before
-
-
-def test_an_agent_that_is_no_pm_is_told_of_no_team(runner, do, connect):
-    dev = connect("developer", name="dev-bot", gateway=do.gateway)
-    found = runner.say("GET", "/agent/ready?project=WK", given=headers(dev.agent.public_id, dev.token))[1]
-    assert "team" not in found

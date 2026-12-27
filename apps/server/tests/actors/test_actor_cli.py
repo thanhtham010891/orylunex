@@ -36,9 +36,9 @@ def agent_id(out):
 
 
 def test_add_prints_the_id_the_token_once_and_the_settings_to_connect_with(org, capsys):
-    code, out, _ = actor(org, capsys, "add", "dev-bot", "--in", "2:Developer", "--in", "1:pm")
+    code, out, _ = actor(org, capsys, "add", "dev-bot", "--in", "2", "--in", "1")
     assert code == 0
-    assert out.startswith("Added dev-bot (pm in project 1, developer in project 2).")
+    assert out.startswith("Added dev-bot (pm in project 1, pm in project 2).")
     public_id = agent_id(out)
     token = re.search(r"Token: (oryl_\S+)", out)
     assert token
@@ -48,7 +48,7 @@ def test_add_prints_the_id_the_token_once_and_the_settings_to_connect_with(org, 
     assert settings["env"] == {"ORYLUNEX_TOKEN": token.group(1)}
     # Shown once: listing the agents never shows it again.
     code, out, _ = actor(org, capsys, "list")
-    assert (code, out) == (0, f"{public_id}  dev-bot (pm in project 1, developer in project 2)\n")
+    assert (code, out) == (0, f"{public_id}  dev-bot (pm in project 1, pm in project 2)\n")
     assert token.group(1) not in out
 
 
@@ -77,30 +77,16 @@ def test_an_agent_may_be_added_in_no_project_yet(org, capsys):
 
 
 def test_set_changes_the_memberships(org, capsys):
-    public_id = agent_id(actor(org, capsys, "add", "dev-bot", "--in", "1:tester")[1])
-    assert actor(org, capsys, "set", public_id, "--in", "2:viewer")[1] == (
-        "Changed: dev-bot (tester in project 1, viewer in project 2).\n"
+    public_id = agent_id(actor(org, capsys, "add", "dev-bot", "--in", "1")[1])
+    assert actor(org, capsys, "set", public_id, "--in", "2")[1] == (
+        "Changed: dev-bot (pm in project 1, pm in project 2).\n"
     )
-    assert actor(org, capsys, "set", public_id, "--out", "1", "--in", "2:pm")[1] == (
-        "Changed: dev-bot (pm in project 2).\n"
-    )
+    assert actor(org, capsys, "set", public_id, "--out", "1")[1] == ("Changed: dev-bot (pm in project 2).\n")
     assert actor(org, capsys, "set", public_id, "--out", "2")[1] == "Changed: dev-bot (in no project).\n"
 
 
-def test_a_specialty_is_given_with_the_role_and_kept_while_the_project_is_not_given_again(org, capsys):
-    out = actor(org, capsys, "add", "dev-bot", "--in", "1:developer: frontend ", "--in", "2:tester")[1]
-    assert out.startswith("Added dev-bot (developer, frontend, in project 1, tester in project 2).")
-    public_id = agent_id(out)
-    assert actor(org, capsys, "set", public_id, "--in", "2:tester:e2e")[1] == (
-        "Changed: dev-bot (developer, frontend, in project 1, tester, e2e, in project 2).\n"
-    )
-    assert actor(org, capsys, "set", public_id, "--in", "1:pm")[1] == (
-        "Changed: dev-bot (pm in project 1, tester, e2e, in project 2).\n"
-    )
-
-
 def test_token_replaces_the_token(org, capsys):
-    _, out, _ = actor(org, capsys, "add", "dev-bot", "--in", "1:tester")
+    _, out, _ = actor(org, capsys, "add", "dev-bot", "--in", "1")
     public_id = agent_id(out)
     code, again, _ = actor(org, capsys, "token", public_id)
     assert code == 0
@@ -112,11 +98,11 @@ def test_token_replaces_the_token(org, capsys):
 
 
 def test_disable_enable_and_remove(org, capsys):
-    public_id = agent_id(actor(org, capsys, "add", "dev-bot", "--in", "1:viewer")[1])
-    assert actor(org, capsys, "disable", public_id)[1] == "dev-bot (viewer in project 1, disabled).\n"
-    assert actor(org, capsys, "enable", public_id)[1] == "dev-bot (viewer in project 1).\n"
+    public_id = agent_id(actor(org, capsys, "add", "dev-bot", "--in", "1")[1])
+    assert actor(org, capsys, "disable", public_id)[1] == "dev-bot (pm in project 1, disabled).\n"
+    assert actor(org, capsys, "enable", public_id)[1] == "dev-bot (pm in project 1).\n"
     assert actor(org, capsys, "remove", public_id)[1] == "Removed dev-bot.\n"
-    assert actor(org, capsys, "list")[1] == "No agent yet. Add one: orylunex actor add dev-bot --in 1:developer\n"
+    assert actor(org, capsys, "list")[1] == "No agent yet. Add one: orylunex actor add lead-bot --in 1\n"
 
 
 @pytest.mark.parametrize(
@@ -124,11 +110,11 @@ def test_disable_enable_and_remove(org, capsys):
     [
         (["add", "me"], "'Me' is already the name of an actor"),
         (["add", "two words"], "An actor's name is"),
-        (["add", "bot", "--in", "9:pm"], "Project 9 not found"),
-        (["set", "act_00000000", "--in", "1:pm"], "No agent has the id act_00000000"),
+        (["add", "bot", "--in", "9"], "Project 9 not found"),
+        (["set", "act_00000000", "--in", "1"], "No agent has the id act_00000000"),
         (["token", "dev-bot"], "No agent has the id dev-bot"),
         (["set", "act_00000000"], "Say what to change: --in or --out"),
-        (["add", "bot", "--in", "1:pm", "--in", "1:tester"], "A project is given twice with --in"),
+        (["add", "bot", "--in", "1", "--in", "1"], "A project is given twice with --in"),
     ],
 )
 def test_a_refusal_says_why(org, capsys, options, error):
@@ -141,10 +127,8 @@ def test_a_refusal_says_why(org, capsys, options, error):
     "options",
     [
         ["add", "bot", "--role", "pm"],  # there is no role in the organization
-        ["add", "bot", "--in", "1"],
-        ["add", "bot", "--in", "web:pm"],
-        ["add", "bot", "--in", "1:boss"],
-        ["add", "bot", "--in", "1:pm:" + "x" * 21],  # a specialty is up to 20 characters
+        ["add", "bot", "--in", "1:developer"],  # its PM makes the others
+        ["add", "bot", "--in", "web"],
         ["set", "act_00000000", "--role", "pm"],
         ["set", "act_00000000", "--out", "web"],
     ],
@@ -153,6 +137,10 @@ def test_wrong_options_are_refused(org, capsys, options):
     with pytest.raises(SystemExit) as exit_info:
         main(["--db", str(org), "actor", *options])
     assert exit_info.value.code == 2
+
+
+def test_the_pm_s_role_of_before_is_still_read(org, capsys):
+    assert "bot (pm in project 1)" in actor(org, capsys, "add", "bot", "--in", "1:pm")[1]
 
 
 def test_a_database_the_web_app_never_made_is_left_alone(tmp_path, capsys):
@@ -164,13 +152,13 @@ def test_a_database_the_web_app_never_made_is_left_alone(tmp_path, capsys):
 
 
 def test_set_refuses_to_take_away_a_membership_the_agent_has_not(org, capsys):
-    public_id = agent_id(actor(org, capsys, "add", "dev-bot", "--in", "1:pm")[1])
+    public_id = agent_id(actor(org, capsys, "add", "dev-bot", "--in", "1")[1])
     code, out, err = actor(org, capsys, "set", public_id, "--out", "2")
     assert (code, out, err) == (1, "", "Error: dev-bot is not a member of project 2\n")
 
 
 def test_an_agent_whose_only_project_was_deleted_is_in_no_project(org, tmp_path, capsys):
-    public_id = agent_id(actor(org, capsys, "add", "dev-bot", "--in", "2:tester")[1])
+    public_id = agent_id(actor(org, capsys, "add", "dev-bot", "--in", "2")[1])
     db = Database(org)
     build_services(db, tmp_path / "files").projects.delete(2)
     db.close()
@@ -193,10 +181,10 @@ def test_a_missing_or_newer_file_is_refused(tmp_path, capsys):
 
 def test_a_project_has_at_most_one_pm(org, capsys):
     """The command line refuses a second PM of a project too."""
-    assert actor(org, capsys, "add", "lead-bot", "--in", "1:pm")[0] == 0
-    code, _, err = actor(org, capsys, "add", "two-bot", "--in", "1:pm")
+    assert actor(org, capsys, "add", "lead-bot", "--in", "1")[0] == 0
+    code, _, err = actor(org, capsys, "add", "two-bot", "--in", "1")
     assert code == 1
-    assert "already has a PM: lead-bot. Make that agent something else first." in err
+    assert "already has a PM: lead-bot. Take that agent out of the project first." in err
 
 
 def test_a_bug_is_not_shown_as_a_refusal(org, capsys, monkeypatch):
