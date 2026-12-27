@@ -496,7 +496,7 @@ def test_a_runner_killed_while_a_teammate_commits_asks_again(stage):
 
 def test_notes_that_do_not_come_hold_back_nothing_else(stage, monkeypatch):
     s = stage({40: [1]})
-    s.plan(dev=["hang"])
+    s.plan(dev=["hang", "hang"])  # both stay, however long the rounds below take
     at_work(s, 1)
     s.world.comment(1)
     s.world.add(2, 40, TODO, DEV)
