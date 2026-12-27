@@ -1,6 +1,9 @@
 """What the tests of the assistant share besides fixtures (tests are not a package: imported by name)."""
 
+from orylunex.actors.models import actor_ref
+from orylunex.assistant.executor import ToolExecutor
 from orylunex.assistant.features import Features
+from orylunex.services import build_services
 
 
 class SameDatabase:
@@ -25,9 +28,20 @@ class SameDatabase:
         pass
 
 
+def executor_of(db, files, clock):
+    """What runs the proposals made on a database, as the web app and `orylunex mcp` build it."""
+
+    def features(database, actor):
+        return features_of(build_services(database, files, clock=clock, via="assistant", actor=actor_ref(actor)))
+
+    return ToolExecutor(db, features)
+
+
 def features_of(services) -> Features:
     return Features(
         actors=services.actors,
+        callers=services.callers,
+        roster=services.roster,
         attachments=services.attachments,
         tasks=services.tasks,
         queries=services.task_queries,
@@ -37,6 +51,8 @@ def features_of(services) -> Features:
         mentions=services.mentions,
         comments=services.comments,
         questions=services.questions,
+        proposals=services.proposals,
+        work=services.work,
         reports=services.reports,
         timeline=services.timeline_queries,
         shift=services.shift,

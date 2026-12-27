@@ -5,7 +5,7 @@ projects are outside."""
 import json
 
 import pytest
-from assistant_support import SameDatabase, features_of
+from assistant_support import SameDatabase, executor_of, features_of
 
 from orylunex.actors.models import actor_ref
 from orylunex.assistant.gateway import AgentGateway, Credentials
@@ -37,10 +37,11 @@ def gateway_of(db, tmp_path, clock):
                 via="assistant",
                 actor=actor_ref(agent),
                 max_files_bytes=max_files_bytes,
+                executor=executor_of(database, tmp_path / "files", clock),
             )
             return features_of(built)
 
-        return AgentGateway(SameDatabase(db), max_changes, features)
+        return AgentGateway(SameDatabase(db), max_changes, features, clock)
 
     return make
 

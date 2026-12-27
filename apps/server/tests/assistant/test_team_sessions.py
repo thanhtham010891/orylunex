@@ -267,7 +267,7 @@ def test_has_work_writes_nothing(db, add, team):
     add("Build", assignee_id=dev.agent.id)
 
     def state():
-        return [tuple(r) for t in ("agent_seen", "agent_changes", "events") for r in db.query(f"SELECT * FROM {t}")]
+        return [tuple(r) for t in ("agent_seen", "project_changes", "events") for r in db.query(f"SELECT * FROM {t}")]
 
     before, changes = state(), db._conn.total_changes
     dev("has_work")
@@ -322,7 +322,7 @@ def test_an_event_made_while_my_work_reads_is_new_again(services, add, team, mon
 def test_the_mark_write_counts_no_change(db, team):
     _, dev, _ = team
     dev("my_work")
-    assert db.query("SELECT COUNT(*) FROM agent_changes")[0][0] == 0
+    assert db.query("SELECT COUNT(*) FROM project_changes")[0][0] == 0
     assert db.query("SELECT COUNT(*) FROM agent_seen")[0][0] == 1
 
 

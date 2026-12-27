@@ -130,7 +130,9 @@ class Authenticate:
             await JSONResponse(UNAUTHORIZED, status_code=refused)(scope, receive, send)
             return
         try:  # after the credentials: only an agent learns what is wrong. Never taken for a request without the header
-            session.scope = scope_of(Headers(scope=scope))
+            asked = scope_of(Headers(scope=scope))
+            if not session.of_a_runner:  # the token of a session says its task itself
+                session.scope = asked
         except WrongTaskError:
             await JSONResponse(BAD_REQUEST, status_code=400)(scope, receive, send)
             return

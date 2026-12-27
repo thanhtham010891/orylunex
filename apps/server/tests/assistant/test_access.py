@@ -44,6 +44,9 @@ class FakeLookup:
     def attachments(self, ids):
         return {i: ATTACHMENTS[i] for i in ids if i in ATTACHMENTS}
 
+    def proposals(self, ids):
+        return {}
+
     def actors(self, ids, projects):
         return set(ids) & ACTORS
 

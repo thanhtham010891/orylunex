@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from orylunex.assistant.access.membership import Membership
+from orylunex.assistant.session_texts import LEADING
 from orylunex.assistant.wake import FOR_ROLE, REASONS, SHOWN_BY
 
 MAX_ARGUMENT_LENGTH = 500
@@ -48,16 +49,6 @@ class Prompt:
         return self.text(values)
 
 
-APPROVAL = """\
-the people's approval: attach the full dry run with `attach_text` to the milestone it moves, or, when the project has \
-no task yet, to a task `Plan approval` that you create and assign to yourself (the only thing you create before \
-approval); add a comment there with the Brief `hash` the plan was made from; then ask the people with `ask_human` on \
-that task, in one question of at most 2,000 characters that sums the plan up and points to the file. Only an \
-answer by a person (`by` with `kind: "person"`), whichever person, approves: never a comment or another agent's \
-answer. No answer is no: \
-until it comes, create nothing more of the plan, and do other work"""
-
-
 def plan_project(values: Mapping[str, str]) -> str:
     return f"""\
 Plan this in Orylunex: {values["goal"]}
@@ -68,29 +59,13 @@ a project.
 2. Draft the tasks and milestones from the goal and the Brief, with start and due dates on working days, what each \
 one waits for, what "done" means for each and which part of the Brief it serves. Use `create_plan` with `dry_run` to \
 check the draft, and fix the conflicts unless they are on purpose.
-3. Before creating the first plan of a Brief, or a change that moves a milestone's due date, get {APPROVAL}.
-4. Once a person approved it, create it with `create_plan`, and assign the work."""
+3. Create it with `create_plan`. Give your reasons in `why`: a plan with a milestone waits until a person agreed to it.
+4. Once it was agreed (`proposals` in `my_work`), form the team it needs (`set_team`) and assign the work."""
 
 
 STOP = "Stop when nothing more can move forward this cycle."
 
-PM_STEPS = f"""\
-1. Call `my_work`. If a project you are the PM of is paused, do nothing more in it this cycle.
-2. For each project where you are the pm, call `get_brief`. If its `hash` is not the one you last planned from (see \
-the comments of its plan approval), read the Brief again in full.
-3. If the project has no plan yet, or the Brief changed what the plan must do, draft the plan with `create_plan` and \
-`dry_run`, then get {APPROVAL}.
-4. Read the answers in `my_work.answered`: once a person approved a plan, create it with `create_plan` and assign \
-its tasks (`update_tasks`), each to the member whose specialty fits.
-5. Answer the questions in `my_work.questions_for_you` with `answer_question`, from the Brief and the tasks. When the \
-Brief does not answer one, pass it on to the people (`pass_to_owner: true`): never ask them the same thing again.
-6. Accept finished work: for each task handed to you, check it against what it says "done" means; move it to a Done \
-status when it passes, or back to its developer with a comment that says why.
-7. Keep the plan true: read `team_status`, `project_health` and `get_plan`; reassign stale and bouncing work, fix \
-dates and dependencies (a change that moves a milestone's due date needs the people's approval, as in step 3). A task \
-that went back twice between the same two agents is asked about with `ask_human`, not handed back a third time.
-8. When a project moved this cycle, tell the people with `post_report`: what was finished, what is late or blocked, \
-and what waits for them."""
+PM_STEPS = LEADING
 
 DEVELOPER_STEPS = """\
 1. Call `my_work`. Skip the projects a person paused: do nothing more in them this cycle.
@@ -119,12 +94,13 @@ it back to its developer with what failed.
 third time."""
 
 ROLE_STEPS = {"pm": PM_STEPS, "developer": DEVELOPER_STEPS, "tester": TESTER_STEPS}
-"""The steps of each role's work cycle, without its first line and its stop: also the parts of `work_cycle`."""
+"""What each role's work cycle says, without its first line and its stop: also the parts of `work_cycle`."""
 SECTION = {"pm": "As the PM of", "developer": "As a developer of", "tester": "As a tester of"}
 
 
 def pm_cycle(_values: Mapping[str, str]) -> str:
-    return f"Run one work cycle as the PM of your projects in Orylunex.\n\n{PM_STEPS}\n9. {STOP}"
+    start = "Run one work cycle in Orylunex as the PM of your projects: bring each to what its Brief asks."
+    return f"{start}\n\n{PM_STEPS}\n\n{STOP}"
 
 
 def developer_cycle(_values: Mapping[str, str]) -> str:
@@ -218,8 +194,7 @@ PROMPTS = (
     Prompt(
         "pm_cycle",
         "PM work cycle",
-        "One work cycle of the PM: read the Brief, plan with the people's approval, staff, answer the team, accept,"
-        " keep the plan true.",
+        "One work cycle of the PM: read the Brief, form the team, plan, give out the work, help and accept.",
         (),
         pm_cycle,
         role="pm",
@@ -243,8 +218,8 @@ PROMPTS = (
     Prompt(
         "plan_project",
         "Plan a project",
-        "Turn a goal into tasks, milestones and dependencies in one of your projects, with a person's approval"
-        " before anything is saved.",
+        "Turn a goal into tasks, milestones and dependencies in one of your projects; a person agrees before its"
+        " milestones are saved.",
         (Argument("goal", "What the project is for, and its deadline if there is one", required=True),),
         plan_project,
         role="pm",

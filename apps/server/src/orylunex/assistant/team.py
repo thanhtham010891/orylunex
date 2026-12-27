@@ -11,6 +11,7 @@ from orylunex.assistant.access.binding import Access
 from orylunex.assistant.access.refs import ProjectCode, QuestionRef, TaskRef
 from orylunex.assistant.errors import EITHER_ANSWER
 from orylunex.assistant.inputs import Version
+from orylunex.assistant.proposals import proposal_view
 from orylunex.assistant.reads import Projects, brief_hash, chosen
 from orylunex.assistant.repository import Mark
 from orylunex.assistant.toolbox import Tool, ToolError, about
@@ -24,6 +25,7 @@ from orylunex.tasks.models import Page, ProjectsIn, TaskPatch, TaskSearch, TaskS
 
 MAX_MY_TASKS = 50
 MAX_MY_QUESTIONS = 20
+MAX_MY_PROPOSALS = 60
 MAX_ACTIVITY = 50
 MAX_ACTIVITY_HOURS = 24 * 30
 MAX_COMMENT_LENGTH = 10_000  # as comments/service.py
@@ -112,6 +114,7 @@ class Team:
         mentions, mentions_count = view.mentions_of_me(projects, MAX_MY_QUESTIONS, read_at)
         bounds = {p: before[p].event_id if p in before else None for p in projects.ids}
         comments, comments_count = view.comments_on_mine(projects, bounds, MAX_MY_QUESTIONS)
+        proposals = view.proposals_of_mine(projects, read_at)
         self._mark(projects, top, now)
         return compact(
             {
@@ -136,6 +139,10 @@ class Team:
                     )
                     for q in for_me
                 ],
+                "proposals": [
+                    proposal_view(p, view.membership.code_of(p.project_id), zone) for p in proposals[:MAX_MY_PROPOSALS]
+                ],
+                "proposals_left_out": max(0, len(proposals) - MAX_MY_PROPOSALS) or None,
                 "questions_for_you_left_out": for_me_count - len(for_me) or None,
                 "mentioned_you": [
                     compact(
@@ -277,7 +284,8 @@ class Team:
                 " yours of the last 7 days, or since your last `my_work` (`answered`: `by` is the PM that answered, or"
                 ' a person: `kind: "person"`). As a PM, the questions your team asked you (`questions_for_you`, the'
                 " oldest first, with the `question_id` that `answer_question` takes, and `escalates_at`, when it goes"
-                " to the people if you have not answered)."
+                " to the people if you have not answered), and your proposals that wait or were decided lately"
+                " (`proposals`, with the `reason` of one sent back or void; `get_proposal` shows one in full)."
                 " The comments that call you (`mentioned_you`), and the comments by others on your unfinished tasks"
                 " since your last `my_work` (`comments_on_yours`).",
                 MyWorkInput,
@@ -362,7 +370,8 @@ class Team:
             Tool(
                 "add_comment",
                 "Comment on a task, in markdown: what you did, found or need, for the people and the other agents. The"
-                " task itself does not change. Never put secrets in a comment.",
+                " task itself does not change. To call someone, write `@` and their id (`get_brief.team`)."
+                " Never put secrets in a comment.",
                 AddCommentInput,
                 self.add_comment,
                 writes=True,

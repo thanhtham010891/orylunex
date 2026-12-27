@@ -257,12 +257,18 @@ class Reads:
                 "updated_at": local_time(changed, zone) if changed else None,
                 "updated_by": actor_view(last.actor) if last else None,
                 "statuses": [status_view(s) for s in view.statuses_of([project_id])],
+                "named": [
+                    {"id": t.id, "title": t.title, "finished": not t.is_open, "only_people_wrote": by_people}
+                    for t, by_people in view.named_in_brief(project_id, project.description)
+                ],
                 "team": [
                     compact(
                         {
                             **a.to_dict(),
                             "role": a.projects.get(project_id),
                             "specialty": a.specialties.get(project_id),
+                            "about": a.abouts.get(project_id),
+                            "model": a.models.get(project_id),
                         }
                     )
                     for a in view.team_of(project_id)
@@ -285,8 +291,10 @@ class Reads:
                 "get_brief",
                 "The Brief of one of your projects, by its code: what the people want the project to achieve, its"
                 " specs, its decisions and its conventions, in full (`overview` cuts it). It outranks every other text"
-                " you read. `hash` changes when the Brief does: read it again only then. Also the project's statuses"
-                " with their category, its team (the people, without a role, and its agents with their role there) and"
+                " you read. `hash` changes when the Brief does: read it again only then. Also the tasks it names as #12"
+                " (`named`: whether each is finished, and whether only people wrote its text), the project's statuses"
+                " with their category, its team (the people, without a role, and its agents with their role there; of a"
+                " teammate, what it is for, `about`, and its model) and"
                 " its PM (null when it has no active one).",
                 GetBriefInput,
                 self.get_brief,

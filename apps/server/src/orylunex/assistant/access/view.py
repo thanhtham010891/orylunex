@@ -15,8 +15,10 @@ from orylunex.assistant.features import Features
 from orylunex.assistant.views import brief, task_row
 from orylunex.attachments.models import Attachment
 from orylunex.core.errors import NotFoundError
+from orylunex.core.text import mentioned_ids
 from orylunex.history.models import ProjectEvent, TaskEvent
 from orylunex.projects.models import Project, ProjectStatus
+from orylunex.proposals.models import Merge, Proposal, Shown
 from orylunex.questions.models import Question
 from orylunex.tasks.models import Page, ProjectsIn, Task, TaskSearch
 from orylunex.team.models import TeamMember
@@ -159,6 +161,10 @@ class MemberView:
         """The newest events of a member task, redacted, and how many it has."""
         events, total = self._f.queries.history(task_id, limit, without=without)
         return self._redact.events(events), total
+
+    def times_back(self, task_id: int) -> int:
+        """How often a member task was given back as it just was, between the same two."""
+        return self._f.queries.times_back(task_id)
 
     def comments(self, task_id: int, limit: int) -> tuple[list[TaskEvent], int]:
         return self._f.comments.newest(task_id, limit)
@@ -313,6 +319,49 @@ class MemberView:
         if not mine.ids:
             return [], 0
         return self._f.questions.for_pm(self.membership.agent.id, mine, limit)
+
+    def proposal(self, proposal_id: int) -> tuple[Proposal, Shown, list[Proposal]]:
+        """A proposal of a member project, already checked by the input guard."""
+        found = self._f.proposals.show(proposal_id)
+        if found[0].project_id not in self.membership.projects:
+            raise not_found("Proposal", proposal_id)
+        return found
+
+    def proposals_of_mine(self, projects: ProjectsIn, read_at: Mapping[int, datetime]) -> list[Proposal]:
+        """The agent's own proposals that wait or were decided lately, in those of `projects` where it is the PM."""
+        self._inside(projects)
+        mine = ProjectsIn(frozenset(p for p in projects.ids if self.membership.is_pm(p)))
+        return self._f.proposals.of_proposer(self.membership.agent.id, mine, read_at) if mine.ids else []
+
+    def teammates(self, project_id: int) -> list[Actor]:
+        """The teammates of a member project that may work, in the order they joined."""
+        found = [a for a in self.team_of(project_id) if a.projects.get(project_id) == Role.TEAMMATE.value]
+        return sorted((a for a in found if a.disabled_at is None), key=lambda a: a.id)
+
+    def last_decided(self, project_id: int) -> int:
+        """The number of the last decision on a proposal of this agent in a project."""
+        return self._f.proposals.last_decided(project_id, self.membership.agent.id)
+
+    def waits_to_end(self, project_id: int) -> set[int]:
+        """The tasks of a project whose end, or going to the trash, waits to be agreed."""
+        self._inside(ProjectsIn(frozenset({project_id})))
+        acts = (t for p in self._f.proposals.waiting(project_id) if p.basis is not None for t in p.basis.acts)
+        return {i for touch in acts if touch.what in ("status", "trash") for i in touch.tasks}
+
+    def mergeable(self, project_id: int) -> list[Merge]:
+        self._inside(ProjectsIn(frozenset({project_id})))
+        return self._f.proposals.mergeable(project_id)
+
+    def unreported(self, project_id: int) -> list[int]:
+        self._inside(ProjectsIn(frozenset({project_id})))
+        return self._f.work.unreported(project_id)
+
+    def named_in_brief(self, project_id: int, text: str) -> list[tuple[Task, bool]]:
+        """The active tasks of a member project its Brief names as #12, each with whether only people wrote its text.
+        Any other number is left out without a word: it would tell of another project."""
+        found = [t for t in self.tasks(mentioned_ids(text)) if t.project_id == project_id]
+        writers = self._f.queries.text_writers(t.stored_id for t in found)
+        return [(t, not writers.get(t.stored_id, (False, False))[1]) for t in found]
 
     def escalates_at(self, question: Question) -> datetime:
         return self._f.questions.escalates_at(question)

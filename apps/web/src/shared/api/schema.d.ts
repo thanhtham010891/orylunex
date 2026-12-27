@@ -539,6 +539,87 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Waiting Proposals
+     * @description The proposals that wait, whoever for, the oldest first: of one project, or that name one task, if given.
+     */
+    get: operations["waiting_proposals_api_proposals_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One Proposal
+     * @description One proposal, with what it would change now.
+     */
+    get: operations["one_proposal_api_proposals__proposal_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/proposals/{proposal_id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve
+     * @description Agree: its changes are made now, as its proposer's. When they no longer can be as proposed, nothing changes
+     *     and its state is `void`, with the reason. 409 if it was already decided, or while the agents are paused.
+     */
+    post: operations["approve_api_proposals__proposal_id__approve_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/proposals/{proposal_id}/send-back": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send Back
+     * @description Refuse, with a reason its proposer reads; 409 if it was already decided.
+     */
+    post: operations["send_back_api_proposals__proposal_id__send_back_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/questions": {
     parameters: {
       query?: never;
@@ -1736,6 +1817,29 @@ export interface components {
       /** Tasks */
       tasks: components["schemas"]["TaskVersion"][];
     };
+    /**
+     * ChangeOut
+     * @description One change. `task`: an existing task; `new`: the place of a new one among those the call makes, from 1. The same
+     *     for the task that blocks it, of a link.
+     */
+    ChangeOut: {
+      /** Act */
+      act: string;
+      /** Blocked By */
+      blocked_by: number | null;
+      /** Blocked By New */
+      blocked_by_new: number | null;
+      /** Fields */
+      fields: components["schemas"]["FieldChangeOut"][];
+      /** Milestone */
+      milestone: boolean;
+      /** New */
+      new: number | null;
+      /** Task */
+      task: number | null;
+      /** Title */
+      title: string;
+    };
     /** CommentCreate */
     CommentCreate: {
       /**
@@ -1855,6 +1959,15 @@ export interface components {
        * @enum {string}
        */
       kind: "human" | "agent";
+      /** Name */
+      name: string;
+    };
+    /** FieldChangeOut */
+    FieldChangeOut: {
+      /** After */
+      after: string | null;
+      /** Before */
+      before: string | null;
       /** Name */
       name: string;
     };
@@ -2202,6 +2315,26 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** PlanOutcomeOut */
+    PlanOutcomeOut: {
+      /** Conflicts */
+      conflicts: number;
+      /** Critical Path */
+      critical_path: components["schemas"]["PlanTaskOut"][];
+      /** Last Due Date */
+      last_due_date: string | null;
+      /** Without Due Date */
+      without_due_date: components["schemas"]["PlanTaskOut"][];
+      /** Working Days */
+      working_days: number;
+    };
+    /** PlanTaskOut */
+    PlanTaskOut: {
+      /** New */
+      new?: number | null;
+      /** Task */
+      task?: number | null;
+    };
     /**
      * PresenceOut
      * @description An agent's state on the Activity page: `working` (a runner has a session of it, or it called a tool within
@@ -2387,6 +2520,92 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** ProposalActorOut */
+    ProposalActorOut: {
+      /** Id */
+      id: number;
+      kind: components["schemas"]["ActorKind"];
+      /** Name */
+      name: string;
+    };
+    /**
+     * ProposalDetailOut
+     * @description With what it would change if it ran now, while it waits. `problem`: what would stop it. `earlier`: the
+     *     proposals of the same act before it.
+     */
+    ProposalDetailOut: {
+      /** Changes */
+      changes: components["schemas"]["ChangeOut"][];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Decided At */
+      decided_at: string | null;
+      decided_by: components["schemas"]["ProposalActorOut"] | null;
+      /** Earlier */
+      earlier: components["schemas"]["ProposalOut"][];
+      /** Id */
+      id: number;
+      plan: components["schemas"]["PlanOutcomeOut"] | null;
+      /** Problem */
+      problem: string | null;
+      /** Project Id */
+      project_id: number;
+      proposer: components["schemas"]["ProposalActorOut"];
+      /** Reason */
+      reason: string;
+      state: components["schemas"]["State"];
+      /** Tasks */
+      tasks: components["schemas"]["ProposalTaskOut"][];
+      /** Texts */
+      texts: components["schemas"]["TextOut"][];
+      /** Tool */
+      tool: string;
+      /** Waits For */
+      waits_for: string | null;
+      /** Why */
+      why: string;
+    };
+    /**
+     * ProposalOut
+     * @description A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
+     *     its call is no longer kept). `reason`: of one sent back or void.
+     */
+    ProposalOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Decided At */
+      decided_at: string | null;
+      decided_by: components["schemas"]["ProposalActorOut"] | null;
+      /** Id */
+      id: number;
+      /** Project Id */
+      project_id: number;
+      proposer: components["schemas"]["ProposalActorOut"];
+      /** Reason */
+      reason: string;
+      state: components["schemas"]["State"];
+      /** Tasks */
+      tasks: components["schemas"]["ProposalTaskOut"][];
+      /** Tool */
+      tool: string;
+      /** Waits For */
+      waits_for: string | null;
+      /** Why */
+      why: string;
+    };
+    /** ProposalTaskOut */
+    ProposalTaskOut: {
+      /** Id */
+      id: number;
+      /** Title */
+      title: string;
+    };
     /**
      * QuestionOut
      * @description A question an agent asked about a task. `asked_by` is null for an assistant without a name; `answer` is null
@@ -2451,10 +2670,11 @@ export interface components {
     };
     /**
      * Role
-     * @description What an agent may do in one project it is a member of, set by an admin.
+     * @description What an agent may do in one project it is a member of. An admin gives those of GIVEN_ROLES; the project's PM
+     *     makes its teammates (actors/roster.py). No project has a deputy yet.
      * @enum {string}
      */
-    Role: "pm" | "developer" | "tester" | "viewer";
+    Role: "pm" | "deputy" | "teammate" | "developer" | "tester" | "viewer";
     /**
      * RuleIn
      * @description When runs are created.
@@ -2694,6 +2914,14 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** SendBackIn */
+    SendBackIn: {
+      /**
+       * Reason
+       * @description What should change
+       */
+      reason: string;
+    };
     /** SessionOut */
     SessionOut: {
       /** Expires At */
@@ -2809,6 +3037,11 @@ export interface components {
       key: string;
       person: components["schemas"]["PersonOut"];
     };
+    /**
+     * State
+     * @enum {string}
+     */
+    State: "waits_pm" | "waits_person" | "waits_merge" | "applied" | "objected" | "sent_back" | "void" | "replaced";
     /**
      * StatsOut
      * @description Task counts per status; `by_status` (project status id -> count) only with a project filter.
@@ -3160,6 +3393,18 @@ export interface components {
       waiting_questions: number;
       /** Working On */
       working_on: components["schemas"]["TaskRefOut"][];
+    };
+    /**
+     * TextOut
+     * @description The description of a task it finishes: the one last agreed, and the one of now.
+     */
+    TextOut: {
+      /** Agreed */
+      agreed: string;
+      /** Now */
+      now: string;
+      /** Task */
+      task: number;
     };
     /** TimelineHolidayOut */
     TimelineHolidayOut: {
@@ -4295,6 +4540,135 @@ export interface operations {
           "application/json": {
             [key: string]: number;
           };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  waiting_proposals_api_proposals_get: {
+    parameters: {
+      query?: {
+        project?: number | null;
+        task?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProposalOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  one_proposal_api_proposals__proposal_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProposalDetailOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  approve_api_proposals__proposal_id__approve_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProposalOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  send_back_api_proposals__proposal_id__send_back_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SendBackIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProposalOut"];
         };
       };
       /** @description Validation Error */

@@ -18,6 +18,7 @@ from orylunex.accounts.gate import SessionGate, admin_only, read_session_again, 
 from orylunex.accounts.models import DEFAULT_COST, PasswordCost
 from orylunex.actors import api as actors_api
 from orylunex.actors.models import Actor, ActorKind
+from orylunex.agents import proposal_executor
 from orylunex.attachments import api as attachments_api
 from orylunex.comments import api as comments_api
 from orylunex.core.busy import is_busy
@@ -42,6 +43,7 @@ from orylunex.mentions import api as mentions_api
 from orylunex.ordering import api as ordering_api
 from orylunex.projects import api as projects_api
 from orylunex.projects.models import Project
+from orylunex.proposals import api as proposals_api
 from orylunex.questions import api as questions_api
 from orylunex.reports import api as reports_api
 from orylunex.schedules import api as schedules_api
@@ -82,6 +84,7 @@ def create_app(
         clock=clock or utcnow,
         max_files_bytes=server.max_files_bytes,
         password_cost=password_cost,
+        executor=proposal_executor(db, server.files_dir, clock or utcnow),
     )
     data_folders = [str(Path(server.db_path).resolve().parent), str(Path(server.files_dir).resolve())]
     serializer = TaskSerializer(
@@ -191,6 +194,9 @@ def create_app(
         mentions_api.router(services.mentions, guarded),
         comments_api.router(services.comments, guarded),
         questions_api.router(services.questions, guarded),
+        proposals_api.router(
+            services.proposals, lambda ids: {t.stored_id: t.title for t in services.task_queries.many(ids)}, guarded
+        ),
         reports_api.router(services.reports, guarded),
         projects_api.router(services.projects, guarded, admin),
         actors_api.router(services.actors, guarded, server.db_path, server.mcp_url, admin),

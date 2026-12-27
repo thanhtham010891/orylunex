@@ -9,7 +9,6 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from importlib.metadata import version
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from orylunex import config
 from orylunex.accounts.cli import add_account_commands, run_account_command
@@ -17,9 +16,9 @@ from orylunex.accounts.repository import AccountRepository
 from orylunex.accounts.service import AccountService
 from orylunex.actors.cli import add_actor_commands, run_actor_command
 from orylunex.actors.connection import CREDENTIAL_VARIABLE
-from orylunex.actors.models import Actor, actor_ref
 from orylunex.actors.repository import ActorRepository
 from orylunex.actors.service import ActorService, NotAllowedError
+from orylunex.agents import agent_features
 from orylunex.config_cli import add_config_command, choose_settings
 from orylunex.core.db import Database, DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError
@@ -28,12 +27,8 @@ from orylunex.projects.repository import ProjectRepository
 from orylunex.runner.cli import add_orbit_command, run_orbit_command
 from orylunex.sample import NotEmptyError, add_sample_data
 from orylunex.service_cli import add_service_command, run_service_command
-from orylunex.services import build_services
 
-if TYPE_CHECKING:  # the assistant is imported when `orylunex mcp` runs
-    from orylunex.assistant.features import Features
-
-# The most changes an agent may be allowed per day (`--max-changes`).
+# The most changes the agents of a project may be allowed per day (`--max-changes`).
 MAX_CHANGES_LIMIT = 5000
 
 
@@ -99,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-changes",
         type=int,
         metavar="N",
-        help=f"Changes each agent may make per day, counted by item (1-{MAX_CHANGES_LIMIT}, default 200)",
+        help=f"Changes the agents of a project may make per day, counted by item (1-{MAX_CHANGES_LIMIT}, default 1000)",
     )
     add_config_command(sub)
     add_service_command(sub)
@@ -301,36 +296,6 @@ def mcp_http(args: argparse.Namespace) -> int:
     finally:
         gateway.close()
     return 0
-
-
-def agent_features(files_dir: Path) -> Callable[[Database, Actor], "Features"]:
-    """The services of the features over a database, recording their changes as the agent's."""
-    from orylunex.assistant.features import Features
-
-    def build(db: Database, agent: Actor) -> "Features":
-        services = build_services(
-            db, files_dir=files_dir, via="assistant", actor=actor_ref(agent), max_files_bytes=config.max_files_bytes()
-        )
-        return Features(
-            actors=services.actors,
-            attachments=services.attachments,
-            tasks=services.tasks,
-            queries=services.task_queries,
-            projects=services.projects,
-            ordering=services.ordering,
-            dependencies=services.dependencies,
-            mentions=services.mentions,
-            comments=services.comments,
-            questions=services.questions,
-            reports=services.reports,
-            timeline=services.timeline_queries,
-            shift=services.shift,
-            settings=services.settings,
-            team=services.team,
-            clock=services.clock,
-        )
-
-    return build
 
 
 def on_served_database(args: argparse.Namespace, run: Callable[[Database], None]) -> int:

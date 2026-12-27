@@ -105,32 +105,63 @@ class Ready:
         }
         if membership.role(project_id) == Role.PM.value:
             answer["tasks"] = []
-            answer["pm"] = self._pm(project_id)
+            waits = view.waits_to_end(project_id)
+            answer["pm"] = self._pm(project_id, waits)
+            answer["team"] = self._team(project_id, waits)
         else:
-            answer["tasks"] = [
-                {
-                    "id": t.id,
-                    "status_name": t.status_name,
-                    "priority": t.priority,
-                    "milestone": t.milestone,
-                    "turn": t.turn,
-                }
-                for t in view.ready.tasks(membership.agent.id, project_id)
-            ]
+            answer["tasks"] = self._tasks(membership.agent.id, project_id)
         # Not in the digest: each change the agent itself makes would move it.
-        return {"cursor": digest(answer), **answer, "changes_left": self._a.changes_left()}
+        return {"cursor": digest(answer), **answer, "changes_left": self._a.changes_left(project_id)}
+
+    def _tasks(self, actor_id: int, project_id: int) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": t.id,
+                "status_name": t.status_name,
+                "priority": t.priority,
+                "milestone": t.milestone,
+                "turn": t.turn,
+            }
+            for t in self._a.view.ready.tasks(actor_id, project_id)
+        ]
+
+    def _team(self, project_id: int, waits: set[int]) -> dict[str, Any]:
+        """For the whole team, asked with the PM's token. `decided`: the number of the last decision on a proposal of
+        the PM; `waits_to_end`: the tasks whose end was proposed; `unreported`: those whose code is not known yet."""
+        view = self._a.view
+        return {
+            "decided": view.last_decided(project_id),
+            "waits_to_end": sorted(waits),
+            "unreported": view.unreported(project_id),
+            "merges": [
+                {"proposal": m.proposal, "task": m.task, "commit": m.commit, "milestone": m.milestone}
+                for m in view.mergeable(project_id)
+            ],
+            "teammates": [
+                {
+                    "id": a.id,
+                    "agent": a.public_id,
+                    "name": a.name,
+                    "model": a.models.get(project_id),
+                    "tasks": self._tasks(a.id, project_id),
+                }
+                for a in view.teammates(project_id)
+            ],
+        }
 
     def _works_in(self, project_id: int | None, code: str) -> None:
         """A viewer has nothing to run there. Told as not found here, which also ends its stream; the routes say 403."""
         if self._a.membership.role(project_id) == Role.VIEWER.value:
             raise not_found("Project", code)
 
-    def _pm(self, project_id: int) -> dict[str, Any]:
+    def _pm(self, project_id: int, waits: set[int]) -> dict[str, Any]:
+        """What there is for the PM. A task whose end it proposed does not start it again: somebody else is asked."""
         view, me = self._a.view, self._a.membership.agent.id
         here = ProjectsIn(frozenset({project_id}))
         turn, activity = view.ready.pm_events(me, project_id)
-        handover = view.ready.handover(me, project_id)
-        held = view.actionable(here) + view.questions_waiting_for_me(here) + view.ready.unassigned(project_id)
+        handover = [m for m in view.ready.handover(me, project_id) if m not in waits]
+        asked = sum(t.id in waits for t in view.ready.tasks(me, project_id)) if waits else 0
+        held = view.actionable(here) - asked + view.questions_waiting_for_me(here) + view.ready.unassigned(project_id)
         return {
             "turn": turn,
             "activity": activity,

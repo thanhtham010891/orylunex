@@ -9,6 +9,7 @@ from pydantic import Field, StrictInt, StrictStr
 
 from orylunex.assistant.access.binding import Access
 from orylunex.assistant.access.refs import AttachmentRef, TaskRef
+from orylunex.assistant.inputs import Why
 from orylunex.assistant.toolbox import Tool, ToolError, about
 from orylunex.assistant.views import attachment_view, compact
 from orylunex.attachments.checks import EXTENSIONS, MAX_FILENAME_LENGTH, TEXT_TYPES
@@ -37,6 +38,7 @@ class AttachTextInput(StrictBody):
         Field(min_length=1, max_length=MAX_FILENAME_LENGTH, description=f"Ending in .{', .'.join(AGENT_EXTENSIONS)}"),
     ]
     content: Annotated[StrictStr, Field(min_length=1, description="UTF-8 text; JSON must be valid. Up to 1 MB")]
+    why: Why = None
 
 
 class Files:

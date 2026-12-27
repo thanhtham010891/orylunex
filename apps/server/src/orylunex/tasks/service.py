@@ -54,6 +54,10 @@ PURGE_BATCH = 100
 RESUME_BATCH = 200
 
 
+AssignmentHook = Callable[[Task], None]
+"""Called inside the transaction that assigns a task to someone else, or to nobody, with the task as saved."""
+
+
 class ScheduleRunError(ConflictError):
     """The action applies to the whole schedule, not to one of its runs (e.g. trash: skip the run instead)."""
 
@@ -67,9 +71,10 @@ class ScheduleRunError(ConflictError):
 
 
 class TaskService:
-    """Tasks of the user. Features plug in through `completion_guards` (e.g. open blockers),
-    `completion_hooks` (e.g. the next run of a schedule) and `trash_emptiers` (other kinds of item kept in the same
-    trash, e.g. schedules: emptied after the tasks, of what was trashed before the moment they are given)."""
+    """Tasks of the user. Features plug in through `completion_guards` (e.g. open blockers), `completion_hooks` (e.g.
+    the next run of a schedule), `assignment_hooks` (e.g. what waited for its last assignee), `change_guards` (refuse
+    any edit or trashing of a task, e.g. while its code is merged) and `trash_emptiers` (other kinds of item kept in the
+    same trash, e.g. schedules: emptied after the tasks, of what was trashed before the moment they are given)."""
 
     def __init__(
         self,
@@ -82,6 +87,8 @@ class TaskService:
         trash_retention_days: Callable[[], int],
         completion_guards: Iterable[CompletionGuard] = (),
         completion_hooks: Iterable[CompletionHook] = (),
+        assignment_hooks: Iterable[AssignmentHook] = (),
+        change_guards: Iterable[Callable[[Task], None]] = (),
         trash_emptiers: Iterable[Callable[[datetime], int]] = (),
     ):
         self._tasks = tasks
@@ -95,6 +102,8 @@ class TaskService:
         self._trash = Retention(trash_retention_days, org_time.clock)
         self._completion_guards = tuple(completion_guards)
         self._completion_hooks = tuple(completion_hooks)
+        self._assignment_hooks = tuple(assignment_hooks)
+        self._change_guards = tuple(change_guards)
         self._trash_emptiers = tuple(trash_emptiers)
 
     def today(self) -> date:
@@ -153,6 +162,8 @@ class TaskService:
     def _read_to_write(self, task_id: int, expected_version: int | None) -> Task:
         task = self.get(task_id)
         expect_version(task, expected_version, f"Task {task_id}")
+        for guard in self._change_guards:
+            guard(task)
         return task
 
     def _write(self, before: Task, after: Task, events: list[tuple[str, dict[str, Any]]]) -> Task:
@@ -197,14 +208,31 @@ class TaskService:
         if updated.is_open or not task.is_open:  # not a closing: no completion hooks
             if updated.done and not task.done:
                 self._check_completion(task)
-            return self._write(task, updated, events)
+            return self._saved(task, updated, events)
 
         if updated.done:
             self._check_completion(task)
         with self._tasks.atomic():
             for hook in self._completion_hooks:
                 hook(updated, now)
-            return self._write(task, updated, events)
+            return self._saved(task, updated, events)
+
+    def _saved(self, task: Task, updated: Task, events: list[tuple[str, dict[str, Any]]]) -> Task:
+        """The update written, then the hooks of its new assignee, in the caller's transaction."""
+        saved = self._write(task, updated, events)
+        if saved.assignee_id != task.assignee_id:
+            for hook in self._assignment_hooks:
+                hook(saved)
+        return saved
+
+    @unit_of_work
+    def hand_over(self, project_id: int, from_id: int, to_id: int | None) -> int:
+        """Assigns the unfinished tasks of an actor in a project to another one (None: nobody), each with its history
+        event. Returns how many."""
+        ids = self._tasks.unfinished_of(project_id, from_id)
+        for task_id in ids:
+            self.update(task_id, assignee_id=to_id)
+        return len(ids)
 
     def resume_due(self) -> int:
         """Return the pending tasks whose resume date has come to the status they left, each with a history event,

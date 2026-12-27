@@ -55,6 +55,14 @@ def outside_code(text: str) -> str:
     return _CODE.sub(" ", text)
 
 
+_BOX = re.compile(r"^([ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[[ xX]\]", re.MULTILINE)
+
+
+def only_ticks(before: str, after: str) -> bool:
+    """Whether two texts differ in the ticks of their task lists only: ticking a box is not writing the text."""
+    return _BOX.sub(r"\1[ ]", before) == _BOX.sub(r"\1[ ]", after)
+
+
 def mentioned_ids(text: str) -> list[int]:
     """The task numbers a text mentions as `#12`, outside code: the first MAX_MENTIONS different ones, sorted."""
     found: dict[int, None] = {}

@@ -90,19 +90,17 @@ def test_a_request_names_only_tools_the_connection_has(reading, writing, agent, 
 def test_the_arguments_go_into_the_message(writing, asked):
     goal = "Launch the new website, live on March 1"
     assert goal in asked(writing, "plan_project", {"goal": f"  {goal} "})
-    assert "Only an answer by a person" in asked(writing, "plan_project", {"goal": goal})
+    assert "a plan with a milestone waits until a person agreed" in asked(writing, "plan_project", {"goal": goal})
     assert "the project APP" in asked(writing, "whats_blocking", {"project": "app"})
     every = asked(writing, "whats_blocking")
     assert ("our work" in every, "change nothing" in every) == (True, True)
     assert "next 7 days" in asked(writing, "review_week", {})
 
 
-def test_the_pm_cycle_holds_the_approval_step(writing, asked):
-    """Approval goes through a question to the people, with the dry run attached; no answer is no."""
-    cycle = asked(writing, "pm_cycle")
-    for step in ("`dry_run`", "`attach_text`", "`Plan approval`", "`hash`", "`ask_human`", "No answer is no"):
-        assert step in cycle, step
-    assert "`pass_to_owner: true`" in cycle
+def test_no_request_asks_twice_for_an_approval(writing, asked):
+    """The server holds a milestone until a person agrees: no question asks for it as well."""
+    for name, given in (("pm_cycle", {}), ("work_cycle", {}), ("plan_project", {"goal": "x"})):
+        assert "Plan approval" not in asked(writing, name, given), name
 
 
 @pytest.mark.parametrize(

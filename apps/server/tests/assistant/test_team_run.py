@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import anyio
 import anyio.to_thread
-from assistant_support import SameDatabase, features_of
+from assistant_support import SameDatabase, executor_of, features_of
 from mcp.client import Client
 from starlette.testclient import TestClient
 
@@ -77,7 +77,7 @@ def run_the_team(tmp_path, transport):
     """The story, over one transport; returns every answer the agents read, in order."""
     clock = Clock()
     db = Database(":memory:")
-    owner = build_services(db, tmp_path / "files", clock=clock)
+    owner = build_services(db, tmp_path / "files", clock=clock, executor=executor_of(db, tmp_path / "files", clock))
     shop = owner.projects.add("Shop", description=BRIEF, code="SH")
     made = {
         name: owner.actors.add_agent(name, {shop.id: role})
@@ -139,8 +139,11 @@ def run_the_team(tmp_path, transport):
         # The PM finds the approval, creates the plan and staffs it.
         answered = pm("my_work")["answered"]
         assert [(a["answer"], a["by"]["kind"]) for a in answered] == [("Approved", "person")]
-        created = pm("create_plan", project="SH", tasks=plan)
-        pay = created["tasks"][0]["id"]
+        held = pm("create_plan", project="SH", tasks=plan, why="The approved plan, with its milestone")
+        assert held["waits_for"] == "a person"
+        assert owner.proposals.approve(held["proposal"]).state == "applied"
+        assert [p["state"] for p in pm("my_work")["proposals"]] == ["applied"]
+        pay = pm("find_tasks", text="Card payment")["tasks"][0]["id"]
 
         # The developer finds its task and asks two questions: they wait for the PM, not for the owner.
         work = dev("my_work")

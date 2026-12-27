@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 
 from orylunex.actors.connection import connection_settings
-from orylunex.actors.models import MAX_SPECIALTY_LENGTH, ROLE_RULE, Actor, ActorKind, Role
+from orylunex.actors.models import GIVEN_ROLES, MAX_SPECIALTY_LENGTH, ROLE_RULE, Actor, ActorKind
 from orylunex.actors.service import ActorService
 from orylunex.core.errors import InvalidError
 
-ROLES = [r.value for r in Role]
+ROLES = [r.value for r in GIVEN_ROLES]
 
 
 def membership(text: str) -> tuple[int, str, str | None]:

@@ -693,6 +693,87 @@
         "title": "BulkUpdate",
         "type": "object"
       },
+      "ChangeOut": {
+        "additionalProperties": false,
+        "description": "One change. `task`: an existing task; `new`: the place of a new one among those the call makes, from 1. The same\nfor the task that blocks it, of a link.",
+        "properties": {
+          "act": {
+            "title": "Act",
+            "type": "string"
+          },
+          "blocked_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked By"
+          },
+          "blocked_by_new": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked By New"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldChangeOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "milestone": {
+            "title": "Milestone",
+            "type": "boolean"
+          },
+          "new": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "act",
+          "task",
+          "new",
+          "title",
+          "milestone",
+          "fields",
+          "blocked_by",
+          "blocked_by_new"
+        ],
+        "title": "ChangeOut",
+        "type": "object"
+      },
       "CommentCreate": {
         "additionalProperties": false,
         "properties": {
@@ -984,6 +1065,44 @@
           "kind"
         ],
         "title": "EventActorOut",
+        "type": "object"
+      },
+      "FieldChangeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "before",
+          "after"
+        ],
+        "title": "FieldChangeOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1873,6 +1992,82 @@
         "title": "PersonUpdate",
         "type": "object"
       },
+      "PlanOutcomeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "conflicts": {
+            "title": "Conflicts",
+            "type": "integer"
+          },
+          "critical_path": {
+            "items": {
+              "$ref": "#/components/schemas/PlanTaskOut"
+            },
+            "title": "Critical Path",
+            "type": "array"
+          },
+          "last_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Due Date"
+          },
+          "without_due_date": {
+            "items": {
+              "$ref": "#/components/schemas/PlanTaskOut"
+            },
+            "title": "Without Due Date",
+            "type": "array"
+          },
+          "working_days": {
+            "title": "Working Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "working_days",
+          "critical_path",
+          "last_due_date",
+          "without_due_date",
+          "conflicts"
+        ],
+        "title": "PlanOutcomeOut",
+        "type": "object"
+      },
+      "PlanTaskOut": {
+        "additionalProperties": false,
+        "properties": {
+          "new": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "title": "PlanTaskOut",
+        "type": "object"
+      },
       "PresenceOut": {
         "additionalProperties": false,
         "description": "An agent's state on the Activity page: `working` (a runner has a session of it, or it called a tool within\n15 minutes), `waiting` (its runner asks), `not_seen`; `seen_at`, its last call of anything, and `seen_minutes`,\nhow long ago by the server's clock (null: never); `has_work`, whether there is work for it in its active\nprojects.",
@@ -2419,6 +2614,281 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
+      "ProposalActorOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ActorKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "title": "ProposalActorOut",
+        "type": "object"
+      },
+      "ProposalDetailOut": {
+        "additionalProperties": false,
+        "description": "With what it would change if it ran now, while it waits. `problem`: what would stop it. `earlier`: the\nproposals of the same act before it.",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeOut"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalActorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalOut"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanOutcomeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "integer"
+          },
+          "proposer": {
+            "$ref": "#/components/schemas/ProposalActorOut"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalTaskOut"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "texts": {
+            "items": {
+              "$ref": "#/components/schemas/TextOut"
+            },
+            "title": "Texts",
+            "type": "array"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "waits_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waits For"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "proposer",
+          "tool",
+          "why",
+          "state",
+          "waits_for",
+          "tasks",
+          "created_at",
+          "decided_by",
+          "decided_at",
+          "reason",
+          "changes",
+          "plan",
+          "texts",
+          "problem",
+          "earlier"
+        ],
+        "title": "ProposalDetailOut",
+        "type": "object"
+      },
+      "ProposalOut": {
+        "additionalProperties": false,
+        "description": "A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once\nits call is no longer kept). `reason`: of one sent back or void.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalActorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "integer"
+          },
+          "proposer": {
+            "$ref": "#/components/schemas/ProposalActorOut"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalTaskOut"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "waits_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waits For"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "proposer",
+          "tool",
+          "why",
+          "state",
+          "waits_for",
+          "tasks",
+          "created_at",
+          "decided_by",
+          "decided_at",
+          "reason"
+        ],
+        "title": "ProposalOut",
+        "type": "object"
+      },
+      "ProposalTaskOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "ProposalTaskOut",
+        "type": "object"
+      },
       "QuestionOut": {
         "additionalProperties": false,
         "description": "A question an agent asked about a task. `asked_by` is null for an assistant without a name; `answer` is null\nwhile it waits. `asked_first`: the agent it was sent to, the PM of the task's project (null: sent to the\npeople); `answered_by`: who answered it (null: no answer yet).",
@@ -2601,9 +3071,11 @@
         "type": "object"
       },
       "Role": {
-        "description": "What an agent may do in one project it is a member of, set by an admin.",
+        "description": "What an agent may do in one project it is a member of. An admin gives those of GIVEN_ROLES; the project's PM\nmakes its teammates (actors/roster.py). No project has a deputy yet.",
         "enum": [
           "pm",
+          "deputy",
+          "teammate",
           "developer",
           "tester",
           "viewer"
@@ -3352,6 +3824,23 @@
         "title": "SeenTask",
         "type": "object"
       },
+      "SendBackIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "What should change",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "SendBackIn",
+        "type": "object"
+      },
       "SessionOut": {
         "additionalProperties": false,
         "properties": {
@@ -3671,6 +4160,20 @@
         ],
         "title": "SignedInOut",
         "type": "object"
+      },
+      "State": {
+        "enum": [
+          "waits_pm",
+          "waits_person",
+          "waits_merge",
+          "applied",
+          "objected",
+          "sent_back",
+          "void",
+          "replaced"
+        ],
+        "title": "State",
+        "type": "string"
       },
       "StatsOut": {
         "additionalProperties": false,
@@ -4849,6 +5352,31 @@
           "last_activity"
         ],
         "title": "TeamMemberOut",
+        "type": "object"
+      },
+      "TextOut": {
+        "additionalProperties": false,
+        "description": "The description of a task it finishes: the one last agreed, and the one of now.",
+        "properties": {
+          "agreed": {
+            "title": "Agreed",
+            "type": "string"
+          },
+          "now": {
+            "title": "Now",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task",
+          "agreed",
+          "now"
+        ],
+        "title": "TextOut",
         "type": "object"
       },
       "TimelineHolidayOut": {
@@ -6762,6 +7290,213 @@
           }
         },
         "summary": "Status Usage"
+      }
+    },
+    "/api/proposals": {
+      "get": {
+        "description": "The proposals that wait, whoever for, the oldest first: of one project, or that name one task, if given.",
+        "operationId": "waiting_proposals_api_proposals_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProposalOut"
+                  },
+                  "title": "Response Waiting Proposals Api Proposals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Waiting Proposals"
+      }
+    },
+    "/api/proposals/{proposal_id}": {
+      "get": {
+        "description": "One proposal, with what it would change now.",
+        "operationId": "one_proposal_api_proposals__proposal_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Proposal Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Proposal"
+      }
+    },
+    "/api/proposals/{proposal_id}/approve": {
+      "post": {
+        "description": "Agree: its changes are made now, as its proposer's. When they no longer can be as proposed, nothing changes\nand its state is `void`, with the reason. 409 if it was already decided, or while the agents are paused.",
+        "operationId": "approve_api_proposals__proposal_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Proposal Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve"
+      }
+    },
+    "/api/proposals/{proposal_id}/send-back": {
+      "post": {
+        "description": "Refuse, with a reason its proposer reads; 409 if it was already decided.",
+        "operationId": "send_back_api_proposals__proposal_id__send_back_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Proposal Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendBackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Back"
       }
     },
     "/api/questions": {

@@ -8,6 +8,11 @@ from orylunex.core.errors import InvalidError
 
 MAX_NAME_LENGTH = 40
 MAX_SPECIALTY_LENGTH = 20
+MAX_ABOUT_LENGTH = 500
+MAX_TEAMMATES = 20
+"""The most teammates a project can be allowed at once."""
+MODELS = ("opus", "sonnet", "haiku", "fable")
+"""What a teammate may run on: the models the runner knows (runner/orbitfile.py)."""
 # A name is one word, so that a search can name it as `@dev-bot` and nothing in it reads as markup; it starts with a
 # letter, so that it is never taken for an id. "none" means nobody in a search (`@none`).
 NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,39}")
@@ -28,15 +33,19 @@ class Access(StrEnum):
 
 
 class Role(StrEnum):
-    """What an agent may do in one project it is a member of, set by an admin."""
+    """What an agent may do in one project it is a member of. An admin gives those of GIVEN_ROLES; the project's PM
+    makes its teammates (actors/roster.py). No project has a deputy yet."""
 
     PM = "pm"
+    DEPUTY = "deputy"
+    TEAMMATE = "teammate"
     DEVELOPER = "developer"
     TESTER = "tester"
     VIEWER = "viewer"
 
 
-ROLE_RULE = "one of: " + ", ".join(r.value for r in Role)
+GIVEN_ROLES = (Role.PM, Role.DEVELOPER, Role.TESTER, Role.VIEWER)
+ROLE_RULE = "one of: " + ", ".join(r.value for r in GIVEN_ROLES)
 # An agent's id: what it connects with (`orylunex mcp --as act_7f3k9q2x`). Random, so that a mistyped id names no
 # other agent.
 PUBLIC_ID_PATTERN = re.compile(r"act_[0-9a-z]{8}")
@@ -57,12 +66,18 @@ class Actor:
     projects: dict[int, str] = field(default_factory=dict)
     specialties: dict[int, str] = field(default_factory=dict)
     """Its specialty in some of its projects (`frontend`, `qa`…), by project id: it changes no permission."""
+    abouts: dict[int, str] = field(default_factory=dict)
+    """What it is for in the projects where it is a teammate, in its PM's words."""
+    models: dict[int, str] = field(default_factory=dict)
+    """The model it runs on in the projects where it is a teammate."""
+    made_by_project: int | None = None
+    """The project whose PM made it: it has no token, and is a member of that project only."""
     disabled_at: datetime | None = None
     version: int = 1
     """Moved on by each change of an agent (memberships, token, disabled), so that an edit of a stale one is
     refused."""
     token_generation: int = 1
-    """Moved on by each new token: an agent's daily count of changes is kept per token (assistant/ledger.py)."""
+    """Moved on by each new token."""
     access: Access | None = None
     """A person's; None for an agent."""
 

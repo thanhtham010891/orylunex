@@ -10,6 +10,7 @@ from pydantic import Field, StrictBool, StrictStr, WithJsonSchema, model_validat
 from orylunex.assistant.access.refs import ActorRef, PlanBlockerRef, ProjectCode, StatusRef, TaskRef
 from orylunex.core.errors import InvalidError
 from orylunex.core.http import TIME_PATTERN, DueDate, Id, StrictBody, TimeOfDay, VersionedBody
+from orylunex.proposals.models import MAX_WHY_LENGTH
 from orylunex.tasks import inputs
 from orylunex.tasks.fields import MAX_TAG_LENGTH, MAX_TAGS
 from orylunex.tasks.inputs import Title, UserStatus, UserType
@@ -31,6 +32,15 @@ Tags = Annotated[
 # JSON Schema's own "time" has seconds and a time zone, which are refused here.
 HourMinute = Annotated[TimeOfDay, WithJsonSchema({"type": "string", "pattern": TIME_PATTERN})]
 Version = Annotated[Id, Field(description="The version of the task you read")]
+Why = Annotated[
+    StrictStr | None,
+    Field(
+        min_length=1,
+        max_length=MAX_WHY_LENGTH,
+        description="Required when somebody has to agree first, as a person does to a milestone made, trashed,"
+        " finished, reopened, or given another date, title or text: your reasons, for whoever decides",
+    ),
+]
 Ref = Annotated[StrictStr, Field(min_length=1, max_length=50)]
 
 
@@ -75,6 +85,7 @@ class CreatePlanInput(StrictBody):
     project: Annotated[ProjectCode, Field(description="The code of one of your projects, where you are a pm")]
     tasks: Annotated[list[PlannedTask], Field(min_length=1, max_length=MAX_PLAN_SIZE)]
     dry_run: Annotated[StrictBool, Field(description="Check the plan and return the outcome without saving it")] = False
+    why: Why = None
 
     @model_validator(mode="after")
     def _check(self) -> "CreatePlanInput":
@@ -89,6 +100,7 @@ class CreatePlanInput(StrictBody):
 class CreateTasksInput(StrictBody):
     project: Annotated[ProjectCode, Field(description="The code of one of your projects")]
     tasks: Annotated[list[NewTask], Field(min_length=1, max_length=MAX_BATCH)]
+    why: Why = None
 
 
 class TaskChange(VersionedBody):
@@ -126,6 +138,7 @@ class TaskChange(VersionedBody):
 
 class UpdateTasksInput(StrictBody):
     tasks: Annotated[list[TaskChange], Field(min_length=1, max_length=MAX_BATCH)]
+    why: Why = None
 
     @model_validator(mode="after")
     def _check(self) -> "UpdateTasksInput":
@@ -141,6 +154,7 @@ class Link(StrictBody):
 class LinkTasksInput(StrictBody):
     add: list[Link] = Field(default_factory=list)
     remove: list[Link] = Field(default_factory=list)
+    why: Why = None
 
     @model_validator(mode="after")
     def _check(self) -> "LinkTasksInput":
@@ -169,6 +183,7 @@ class ShiftFollowersInput(StrictBody):
     plan: Annotated[
         str | None, Field(description="To save: the plan of the dry run's answer", min_length=1, max_length=64)
     ] = None
+    why: Why = None
 
     @model_validator(mode="after")
     def _check(self) -> "ShiftFollowersInput":
@@ -183,6 +198,7 @@ class ShiftFollowersInput(StrictBody):
 
 class TrashTasksInput(StrictBody):
     tasks: Annotated[list[TrashedTask], Field(min_length=1, max_length=MAX_BATCH)]
+    why: Why = None
 
     @model_validator(mode="after")
     def _check(self) -> "TrashTasksInput":

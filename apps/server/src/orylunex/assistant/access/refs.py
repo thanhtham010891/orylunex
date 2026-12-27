@@ -26,6 +26,7 @@ class Kind(StrEnum):
     ACTOR = "Actor"
     PROJECT = "Project"
     QUESTION = "Question"
+    PROPOSAL = "Proposal"
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ AttachmentRef = Annotated[Id, Ref(Kind.ATTACHMENT)]
 ActorRef = Annotated[Id, Ref(Kind.ACTOR)]
 # A question the PM answers or passes on: who may is the tool's check (MemberView.question_for_me), with its own texts.
 QuestionRef = Annotated[Id, Ref(Kind.QUESTION, role=False)]
+ProposalRef = Annotated[Id, Ref(Kind.PROPOSAL)]
 # A blocker of a new task of create_plan: one of another project is refused by the tool with its own text, not by
 # the role there.
 PlanBlockerRef = Annotated[Id, Ref(Kind.TASK, role=False)]
@@ -135,6 +137,7 @@ class Resolved:
     projects: dict[str, int] = field(default_factory=dict)
     actors: set[int] = field(default_factory=set)
     questions: dict[int, int] = field(default_factory=dict)
+    proposals: dict[int, int] = field(default_factory=dict)
 
     def project(self, code: str) -> int:
         return self.projects[code.strip().upper()]
@@ -166,6 +169,7 @@ def check(tool: str, writes: bool, data: BaseModel, membership: Membership, look
         Kind.QUESTION: (
             {q: p for q, (p, _) in lookup.questions(ids[Kind.QUESTION]).items()} if Kind.QUESTION in ids else {}
         ),
+        Kind.PROPOSAL: dict(lookup.proposals(ids.get(Kind.PROPOSAL, ()))),
     }
     # Only the team: an actor outside it fails here, as one that never was, and not later than it.
     actors = lookup.actors(ids[Kind.ACTOR], inside) if Kind.ACTOR in ids else set()
@@ -191,6 +195,7 @@ def check(tool: str, writes: bool, data: BaseModel, membership: Membership, look
                 Kind.STATUS: resolved.statuses,
                 Kind.ATTACHMENT: resolved.attachments,
                 Kind.QUESTION: resolved.questions,
+                Kind.PROPOSAL: resolved.proposals,
             }
             found[kind][value] = project
             if kind != Kind.QUESTION:

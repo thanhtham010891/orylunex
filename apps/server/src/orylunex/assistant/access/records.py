@@ -1,0 +1,99 @@
+"""What a runner tells Orylunex of its work: the sessions it opens, the code they left, the merges. Records of the
+team's PM, whose token the runner holds: they are no change of a task by an agent, so they pass no gate and count for
+nothing. Each checks its caller itself, and what is not the PM's to say is not found."""
+
+from collections.abc import Sequence
+from typing import Any, Literal
+
+from orylunex.actors.callers import LIVES
+from orylunex.actors.models import Role
+from orylunex.assistant.access.view import MemberView
+from orylunex.assistant.errors import not_found
+from orylunex.assistant.features import Features
+from orylunex.assistant.session_texts import text_of
+from orylunex.proposals.models import Proposal
+
+SECONDS = int(LIVES.total_seconds())
+MAX_FILES_SAID = 20
+
+
+class RunnerRecords:
+    def __init__(self, features: Features, view: MemberView):
+        self._f = features
+        self._view = view
+
+    @property
+    def _me(self) -> int:
+        return self._view.membership.agent.id
+
+    def open(
+        self, project_id: int, code: str, kind: Literal["lead", "work"], actor_id: int, task_id: int | None
+    ) -> dict[str, Any]:
+        """A token for one session, and the text it starts with: the PM's own, or a teammate's on an unfinished task
+        it has. The code of that task is not known from now until it is reported."""
+        self._as_pm(project_id, "Project", code)
+        self._view.membership.check_not_paused(project_id)
+        agent = self._f.actors.get(actor_id)
+        role = Role.PM if kind == "lead" else Role.TEAMMATE
+        if agent is None or agent.disabled_at is not None or agent.projects.get(project_id) != role.value:
+            raise not_found("Actor", actor_id)
+        if task_id is not None:
+            task = self._view.task(task_id)
+            if task.project_id != project_id or task.assignee_id != actor_id or not task.is_open:
+                raise not_found("Task", task_id)
+            self._f.work.opened(task_id)
+        session, token = self._f.callers.open(self._me, actor_id, project_id, kind, task_id)
+        text = text_of(agent.name, code, task_id)
+        return {"session": session, "agent": agent.public_id, "token": token, "seconds": SECONDS, "text": text}
+
+    def renew(self, session_id: int) -> dict[str, Any]:
+        if self._f.callers.renew(session_id, self._me) is None:
+            raise not_found("Session", session_id)
+        return {"seconds": SECONDS}
+
+    def end(self, session_id: int) -> dict[str, Any]:
+        if not self._f.callers.end(session_id, self._me):
+            raise not_found("Session", session_id)
+        return {"saved": True}
+
+    def code(self, task_id: int, commit: str | None) -> dict[str, Any]:
+        """The code of a task after a session: the commit at the tip of its branch, None if it has none of its own.
+        Taken while the project is paused too: the work was done before."""
+        task = self._view.task(task_id)
+        self._as_pm(task.project_id, "Task", task_id)
+        self._f.work.reported(task, commit)
+        return {"saved": True}
+
+    def begin_merge(self, proposal_id: int, project_id: int) -> dict[str, Any]:
+        self._as_pm(project_id, "Proposal", proposal_id)
+        self._view.membership.check_not_paused(project_id)
+        merge = self._f.proposals.begin_merge(proposal_id)
+        if merge is None:
+            return {"begun": False, **self._ended(self._f.proposals.get(proposal_id))}
+        return {"begun": True, "task": merge.task, "commit": merge.commit, "milestone": merge.milestone}
+
+    def merged(self, proposal_id: int, project_id: int, commit: str) -> dict[str, Any]:
+        self._as_pm(project_id, "Proposal", proposal_id)
+        self._view.membership.check_not_paused(project_id)  # told again once the project works again
+        if self._f.proposals.get(proposal_id).commit != commit:
+            raise not_found("Proposal", proposal_id)
+        return self._ended(self._f.proposals.merged(proposal_id, commit))
+
+    def not_merged(self, proposal_id: int, project_id: int, files: Sequence[str], *, refused: bool) -> dict[str, Any]:
+        """`refused`: the owner of the machine said no to a change of these files; else they are in conflict."""
+        self._as_pm(project_id, "Proposal", proposal_id)
+        said = ", ".join(files[:MAX_FILES_SAID])
+        if len(files) > MAX_FILES_SAID:
+            said += f" and {len(files) - MAX_FILES_SAID} more"
+        why = (
+            "The owner did not allow the change of" if refused else "Its code conflicts with its milestone's branch in"
+        )
+        return self._ended(self._f.proposals.not_merged(proposal_id, f"{why} {said}"))
+
+    @staticmethod
+    def _ended(proposal: Proposal) -> dict[str, Any]:
+        return {"state": proposal.state.value, "reason": proposal.reason}
+
+    def _as_pm(self, project_id: int | None, kind: str, value: int | str) -> None:
+        if not self._view.membership.is_pm(project_id):
+            raise not_found(kind, value)

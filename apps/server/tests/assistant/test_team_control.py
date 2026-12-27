@@ -203,7 +203,7 @@ def test_release_task_counts_one_change(services, work, add, connect):
     for task in (first, second):
         services.tasks.update(task.id, assignee_id=dev.agent.id)
     dev("release_task", id=first.id, version=first.version + 1, reason="Stuck")
-    with pytest.raises(ToolError, match="may make 1 changes a day, and 0 more today: this call has 1"):
+    with pytest.raises(ToolError, match="WK may make 1 changes a day, and 0 more today: this call has 1"):
         dev("release_task", id=second.id, version=second.version + 1, reason="Stuck")
 
 

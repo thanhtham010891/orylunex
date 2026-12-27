@@ -73,6 +73,10 @@ class CommentService:
         bounds = [(p, -1, week) if e is None else (p, e, "") for p, e in sorted(since.items())]
         return self._mentions.on_assigned(actor_id, bounds, limit), self._mentions.count_on_assigned(actor_id, bounds)
 
+    def said(self, task_id: int, actor_id: int, since: datetime) -> bool:
+        """Whether an actor commented on a task since then."""
+        return self._mentions.said(task_id, actor_id, since)
+
     def newest(self, task_id: int, limit: int) -> tuple[list[TaskEvent], int]:
         """The newest comments of an active task, and how many it has."""
         active_task(self._tasks, task_id)

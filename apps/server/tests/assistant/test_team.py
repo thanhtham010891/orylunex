@@ -222,17 +222,17 @@ def test_wrong_limits_are_refused(org, monkeypatch, capsys, options, message):
 
 def test_the_files_of_an_agent_count_toward_the_limit_of_all_files(org, monkeypatch):
     """ORYLUNEX_MAX_FILES_MB holds for what an agent attaches as for the web UI."""
-    import orylunex.cli
+    import orylunex.agents
 
     seen = []
-    real = orylunex.cli.build_services
+    real = orylunex.agents.build_services
 
     def recording(*args, **kwargs):
         seen.append(kwargs.get("max_files_bytes"))
         return real(*args, **kwargs)
 
     monkeypatch.setenv("ORYLUNEX_MAX_FILES_MB", "3")
-    monkeypatch.setattr(orylunex.cli, "build_services", recording)
+    monkeypatch.setattr(orylunex.agents, "build_services", recording)
     public_id, token = add_agent(org)
     assert mcp(org, monkeypatch, "--as", public_id, token=token) == 0
     assert seen == [3 * 1024 * 1024]

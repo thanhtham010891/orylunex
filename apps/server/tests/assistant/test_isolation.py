@@ -9,13 +9,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
 import pytest
-from assistant_support import SameDatabase, features_of
+from assistant_support import SameDatabase, executor_of, features_of
 
 from orylunex.actors.models import actor_ref
 from orylunex.assistant.errors import ToolError
 from orylunex.assistant.gateway import AgentGateway, Credentials
 from orylunex.core.db import Database
 from orylunex.dependencies.service import OUTSIDE_BLOCKER, OUTSIDE_CYCLE
+from orylunex.proposals.models import Basis
 from orylunex.services import build_services
 
 NEVER = 9999  # an id nothing ever had
@@ -97,12 +98,34 @@ def build_org(tmp_path, role="developer"):
         "att_home": base.attachments.add(home.id, "homeonly.txt", b"homeonly").id,
     }
     base.comments.add(b1.id, "Zulu comment")
+    proposals = []
+    for code, project, by, blocker in (("ZU", b.id, mate, a1.id), ("AA", a.id, alpha_pm, a2.id)):
+        goal = {
+            "ref": "m",
+            "title": f"{project} goal",
+            "type": "milestone",
+            "due": "2026-12-23",
+            "blocked_by": [blocker],
+        }
+        call = {"project": code, "tasks": [goal]}
+        proposals.append(
+            base.proposals.propose(
+                project, by.id, "create_plan", call, "Zulu why" if code == "ZU" else "Alpha why", Basis()
+            )[0].id
+        )
     # The agent leaves ZU: its questions about ZU tasks stay in the database.
     base.actors.set_access(agent.public_id, projects={a.id: role, c.id: "viewer"})
 
     def features(database, actor):
         return features_of(
-            build_services(database, tmp_path / "files", clock=clock, via="assistant", actor=actor_ref(actor))
+            build_services(
+                database,
+                tmp_path / "files",
+                clock=clock,
+                via="assistant",
+                actor=actor_ref(actor),
+                executor=executor_of(database, tmp_path / "files", clock),
+            )
         )
 
     gateway = AgentGateway(SameDatabase(db), 5000, features)
@@ -128,6 +151,7 @@ def build_org(tmp_path, role="developer"):
         "mate": mate.id,
         "q_to_me": q_to_pm if role == "pm" else None,
         "questions": [r[0] for r in db.query("SELECT id FROM questions")],
+        "proposals": proposals,
         **statuses,
         **attachments,
     }
@@ -291,6 +315,7 @@ def sweep_arguments(org, tool_names):
         "answer_question": [{"question_id": q, "answer": "Yes"} for q in [*i["questions"], NEVER]]
         + [{"question_id": q, "pass_to_owner": True} for q in [*i["questions"], NEVER]],
         "my_work": [projects({}, f) for f in filters],
+        "get_proposal": [{"id": p} for p in [*i["proposals"], NEVER]],
         "has_work": [{}],
         "recent_activity": [projects({"hours": 48}, f) for f in filters],
         "read_attachment": [{"task": t, "attachment": a} for t in tasks for a in attachments],
@@ -320,6 +345,10 @@ def sweep_arguments(org, tool_names):
             {"task": t, "old_date": "2026-12-16", "new_date": "2026-12-17", "dry_run": True} for t in tasks
         ],
         "trash_tasks": [{"tasks": [{"id": t, "version": 1}]} for t in tasks],
+        "set_team": [
+            {"project": code, "team": [{"name": "zoe", "about": "Works", "model": "sonnet"}]} for code in codes
+        ]
+        + [{"project": "AA", "team": [{"id": a, "about": "Works", "model": "sonnet"}]} for a in [*assignees, NEVER]],
     }
     missing = set(tool_names) - set(calls)
     assert not missing, f"Add the new tools to the sweep: {sorted(missing)}"
@@ -372,6 +401,16 @@ def test_totals_and_counts_are_of_the_agent_s_projects(org):
 def same_text(first, second, first_id, second_id):
     """The texts are the same but for the number each names."""
     return re.sub(rf"\b{first_id}\b", "N", first) == re.sub(rf"\b{second_id}\b", "N", second)
+
+
+def test_a_proposal_elsewhere_fails_exactly_as_one_that_never_was(tmp_path):
+    org = build_org(tmp_path, "pm")
+    elsewhere, mine = org.ids["proposals"]
+    first, second = (answer_of(org.call, "get_proposal", {"id": p}) for p in (elsewhere, NEVER))
+    assert first.startswith("ERROR") and same_text(first, second, elsewhere, NEVER)
+    assert json.loads(org.call("get_proposal", id=mine))["why"] == "Alpha why"
+    assert [p["proposal"] for p in json.loads(org.call("my_work"))["proposals"]] == [mine]
+    org.db.close()
 
 
 SAME_ERROR = [

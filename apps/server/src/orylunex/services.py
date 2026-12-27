@@ -6,8 +6,12 @@ from pathlib import Path
 from orylunex.accounts.models import DEFAULT_COST, PasswordCost
 from orylunex.accounts.repository import AccountRepository
 from orylunex.accounts.service import AccountService
+from orylunex.actors.callers import CallerService
 from orylunex.actors.repository import ActorRepository
+from orylunex.actors.roster import RosterService
+from orylunex.actors.roster_repository import RosterRepository
 from orylunex.actors.service import ActorService
+from orylunex.actors.session_token_repository import SessionTokenRepository
 from orylunex.attachments.repository import AttachmentRepository
 from orylunex.attachments.service import AttachmentService
 from orylunex.attachments.storage import FileStore
@@ -29,6 +33,9 @@ from orylunex.ordering.service import OrderService
 from orylunex.projects.repository import ProjectRepository
 from orylunex.projects.service import ProjectService
 from orylunex.projects.statuses import clean_default_statuses
+from orylunex.proposals.repository import ProposalRepository, WorkRepository
+from orylunex.proposals.service import Executor, ProposalService
+from orylunex.proposals.work import WorkService
 from orylunex.questions.repository import QuestionRepository
 from orylunex.questions.service import QuestionService
 from orylunex.reports.repository import ReportRepository
@@ -55,6 +62,8 @@ from orylunex.timeline.shift import ShiftService
 @dataclass(frozen=True)
 class Services:
     actors: ActorService
+    callers: CallerService
+    roster: RosterService
     tasks: TaskService
     bulk_tasks: BulkTaskService
     task_queries: TaskQueries
@@ -66,6 +75,8 @@ class Services:
     attachments: AttachmentService
     comments: CommentService
     questions: QuestionService
+    proposals: ProposalService
+    work: WorkService
     reports: ReportService
     mentions: MentionService
     timeline: TimelineService
@@ -86,11 +97,13 @@ def build_services(
     actor: EventActor | None = None,
     max_files_bytes: int | None = None,
     password_cost: PasswordCost = DEFAULT_COST,
+    executor: Executor | None = None,
 ) -> Services:
     """All services over one database. `files_dir` stores attachment files (created on first upload), at most
     `max_files_bytes` of them in all (None: no limit). `via` marks the history entries of every change made through
     these services, and `actor` names who made them; with neither, each is marked with whoever is acting
-    (core/acting.py). `password_cost`: what a password check costs (tests lower it)."""
+    (core/acting.py). `password_cost`: what a password check costs (tests lower it). `executor`
+    runs the proposals that are agreed (agents.py)."""
     tasks_repo, projects_repo, events = TaskRepository(db), ProjectRepository(db), EventRepository(db, via, actor)
     actors_repo = ActorRepository(db)
     dependencies_repo = DependencyRepository(db)
@@ -125,6 +138,8 @@ def build_services(
         week_start=week_start,
     )
     settings.week_start_hooks.append(schedules.on_week_start_changed)
+    proposals_repo = ProposalRepository(db)
+    work = WorkService(WorkRepository(db), proposals_repo, actors_repo, clock=clock)
     tasks = TaskService(
         tasks_repo,
         projects_repo,
@@ -133,11 +148,15 @@ def build_services(
         org_time=org_time,
         trash_retention_days=settings.trash_retention_days,
         completion_guards=[dependencies.check_not_blocked],
-        completion_hooks=[schedules.on_run_closed],
+        completion_hooks=[schedules.on_run_closed, work.on_closed],
+        assignment_hooks=[work.on_assigned],
+        change_guards=[work.check_not_merging],
         trash_emptiers=[schedules.empty_trash],
     )
     return Services(
         actors=actors,
+        callers=CallerService(SessionTokenRepository(db), actors, clock=clock),
+        roster=RosterService(RosterRepository(db), actors_repo, hand_over=tasks.hand_over, clock=clock),
         tasks=tasks,
         bulk_tasks=BulkTaskService(tasks_repo, tasks),
         task_queries=TaskQueries(
@@ -161,6 +180,13 @@ def build_services(
         ),
         comments=CommentService(tasks_repo, events, AgentMentionRepository(db), clock=clock),
         questions=QuestionService(QuestionRepository(db), tasks_repo, events, clock=clock),
+        proposals=ProposalService(
+            proposals_repo,
+            pm_of=lambda i: actors_repo.project_states([i]).get(i, (None, False))[0],
+            executor=executor,
+            clock=clock,
+        ),
+        work=work,
         reports=ReportService(
             ReportRepository(db),
             events,
@@ -213,6 +239,8 @@ def register_jobs(scheduler: Scheduler, services: Services) -> None:
     scheduler.add("schedule runs", _by_scheduler(services.schedules.run_due))
     scheduler.add("resume dates", _by_scheduler(services.tasks.resume_due))
     scheduler.add("expired trash", _by_scheduler(expired_trash))
+    scheduler.add("calls of old proposals", _by_scheduler(services.proposals.forget_calls))
+    scheduler.add("tokens of old sessions", _by_scheduler(services.callers.purge))
     scheduler.add("expired sessions", _by_scheduler(services.accounts.purge_expired))
 
 

@@ -700,7 +700,7 @@ def test_agents_lose_their_role_in_the_organization_and_projects_get_a_code(tmp_
 def test_a_project_keeps_one_pm_and_questions_wait_for_the_person(tmp_path):
     """Migration 14, on a database of version 13: in each project the PM of the lowest actor id stays, the others
     become developers, and a second PM is refused by the index; the questions asked before wait for the person; each
-    project's Brief has its date; every agent's count of changes starts at nothing."""
+    project's Brief has its date; the count of changes starts at nothing."""
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
     add_functions(conn)
@@ -731,7 +731,7 @@ def test_a_project_keeps_one_pm_and_questions_wait_for_the_person(tmp_path):
         with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
             tx.execute("UPDATE actor_projects SET role = 'pm' WHERE actor_id = 4 AND project_id = 2")
         generations = {a.token_generation for a in services.actors.list()}
-        counted = db.query("SELECT COUNT(*) FROM agent_changes")[0][0]
+        counted = db.query("SELECT COUNT(*) FROM project_changes")[0][0]
     finally:
         db.close()
     assert roles == [(2, 1, "pm"), (3, 1, "developer"), (4, 1, "developer"), (3, 2, "pm"), (4, 2, "tester")]
@@ -1141,3 +1141,111 @@ def test_the_runs_of_schedules_are_counted_from_an_index_alone(services, monkeyp
     plan = [row[3] for row in query("EXPLAIN QUERY PLAN " + sql, params)]
     reads = [line for line in plan if "tasks" in line or " t " in line]
     assert reads and all("COVERING INDEX idx_tasks_runs" in line for line in reads), plan
+
+
+def test_migration_29_keeps_the_memberships_and_adds_the_team_of_a_pm(tmp_path, monkeypatch):
+    """Migration 29 rebuilds the table of memberships: every row, its role and specialty stay; the new roles are
+    allowed, with one PM and one deputy per project; nobody was made by a project yet, and a project has its limits."""
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    add_functions(conn)
+    for script in MIGRATIONS[:28]:
+        conn.executescript(script)
+    conn.executescript(
+        "INSERT INTO projects (id, name, code, created_at, updated_at) VALUES"
+        " (1, 'P', 'PP', '', ''), (2, 'Q', 'QQ', '', '');"
+        "INSERT INTO actors (id, name, kind, created_at) VALUES (7, 'lead', 'agent', ''), (8, 'dev', 'agent', ''),"
+        " (9, 'new', 'agent', '');"
+        "INSERT INTO actor_projects (actor_id, project_id, role, specialty) VALUES"
+        " (7, 1, 'pm', NULL), (8, 1, 'developer', 'backend'), (8, 2, 'viewer', NULL), (7, 2, 'tester', 'e2e');"
+        " PRAGMA user_version = 28;"
+    )
+    rows = "SELECT actor_id, project_id, role, specialty FROM actor_projects ORDER BY actor_id, project_id"
+    before = conn.execute(rows).fetchall()
+    conn.close()
+    db = Database(path)
+    try:
+        db.migrate()
+        assert [tuple(r) for r in db.query(rows)] == before
+        assert db.query("PRAGMA foreign_key_check") == []
+        assert {tuple(r) for r in db.query("SELECT about, model FROM actor_projects")} == {("", None)}
+        assert {r[0] for r in db.query("SELECT made_by_project FROM actors")} == {None}
+        limits = "SELECT max_teammates, team_models, teammates_made FROM projects"
+        assert {tuple(r) for r in db.query(limits)} == {(4, '["sonnet","haiku"]', 0)}
+        add = "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (?, ?, ?)"
+        with db.transaction() as tx:
+            tx.execute(add, (9, 1, "deputy"))
+            tx.execute(add, (9, 2, "teammate"))
+            tx.execute("UPDATE actors SET made_by_project = 2 WHERE id = 9")
+        for wrong in (
+            "UPDATE actor_projects SET role = 'pm' WHERE actor_id = 8 AND project_id = 1",
+            "UPDATE actor_projects SET role = 'deputy' WHERE actor_id = 8 AND project_id = 1",
+            "UPDATE actor_projects SET role = 'boss' WHERE actor_id = 8",
+            "UPDATE projects SET max_teammates = 21",
+            "UPDATE projects SET team_models = 'sonnet'",
+        ):
+            with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+                tx.execute(wrong)
+        with db.transaction() as tx:
+            tx.execute("DELETE FROM projects WHERE id = 2")
+        assert db.query("SELECT made_by_project FROM actors WHERE id = 9")[0][0] is None
+    finally:
+        db.close()
+
+
+def test_migration_30_starts_without_proposals_and_checks_them(db):
+    """A proposal waits until it is decided, in one of the states the table knows; it goes with its project."""
+    with db.transaction() as tx:
+        tx.execute("INSERT INTO projects (id, name, code, created_at, updated_at) VALUES (1, 'P', 'PP', '', '')")
+        tx.execute("INSERT INTO actors (id, name, kind, created_at) VALUES (7, 'pm', 'agent', '')")
+    add = (
+        "INSERT INTO proposals (project_id, proposer_id, tool, why, state, created_at, decided_at)"
+        " VALUES (1, 7, 't', ?, ?, '', ?)"
+    )
+    with db.transaction() as tx:
+        tx.execute(add, ("w", "waits_pm", None))
+        tx.execute(add, ("w", "applied", "2026"))
+    for wrong in (("w", "waits_person", "2026"), ("w", "void", None), ("w", "lost", "2026"), ("", "waits_pm", None)):
+        with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+            tx.execute(add, wrong)
+    with db.transaction() as tx:
+        tx.execute("DELETE FROM projects WHERE id = 1")
+    assert db.query("SELECT COUNT(*) FROM proposals")[0][0] == 0
+
+
+def test_migration_31_ties_a_session_to_the_two_memberships_it_needs(db):
+    """The token of a session goes with the membership of its agent, and with that of the PM that opened it."""
+    add = (
+        "INSERT INTO session_tokens (token_hash, actor_id, project_id, kind, task_id, opened_by, created_at,"
+        " expires_at) VALUES (?, ?, 1, ?, ?, 7, '', '')"
+    )
+    with db.transaction() as tx:
+        tx.execute("INSERT INTO projects (id, name, code, created_at, updated_at) VALUES (1, 'P', 'PP', '', '')")
+        for actor, role in ((7, "pm"), (8, "teammate"), (9, "teammate")):
+            tx.execute(
+                "INSERT INTO actors (id, name, kind, created_at) VALUES (?, ?, 'agent', '')", (actor, f"a{actor}")
+            )
+            tx.execute("INSERT INTO actor_projects (actor_id, project_id, role) VALUES (?, 1, ?)", (actor, role))
+    tasks = [build_services(db, "unused").tasks.add(t, project_id=1).id for t in "AB"]
+    with db.transaction() as tx:
+        tx.execute(add, ("a", 7, "lead", None))
+        tx.execute(add, ("b", 8, "work", tasks[0]))
+        tx.execute(add, ("c", 9, "work", tasks[1]))
+    for wrong in (
+        ("d", 7, "lead", tasks[0]),
+        ("d", 8, "work", None),
+        ("d", 1, "lead", None),
+        ("a", 8, "work", tasks[0]),
+    ):
+        with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+            tx.execute(add, wrong)
+
+    def left():
+        return [r[0] for r in db.query("SELECT token_hash FROM session_tokens ORDER BY id")]
+
+    with db.transaction() as tx:
+        tx.execute("DELETE FROM actor_projects WHERE actor_id = 8")
+    assert left() == ["a", "c"]
+    with db.transaction() as tx:
+        tx.execute("DELETE FROM actor_projects WHERE actor_id = 7")
+    assert left() == []

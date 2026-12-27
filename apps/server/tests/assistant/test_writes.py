@@ -11,7 +11,7 @@ from orylunex.tasks.models import Page, TaskSearch
 PLAN = [
     {"ref": "design", "title": "Design", "start_date": "2026-12-14", "due": "2026-12-16", "description": "- [ ] One"},
     {"ref": "build", "title": "Build", "start_date": "2026-12-17", "due": "2026-12-18", "blocked_by": ["design"]},
-    {"ref": "live", "title": "Live", "type": "milestone", "due": "2026-12-21", "blocked_by": ["build"]},
+    {"ref": "live", "title": "Live", "due": "2026-12-21", "blocked_by": ["build"]},
     {"ref": "later", "title": "Later"},
 ]
 
@@ -31,7 +31,7 @@ def test_create_plan_in_a_project_of_the_agent(services, work, do):
     ids = {t["ref"]: t["id"] for t in answer["tasks"]}
     assert list(ids) == ["design", "build", "live", "later"]
     assert [t["version"] for t in answer["tasks"]] == [1, 1, 1, 1]
-    assert answer["critical_path"] == {"working_days": 5, "tasks": ["design", "build"]}  # a milestone lasts 0 days
+    assert answer["critical_path"] == {"working_days": 6, "tasks": ["design", "build", "live"]}
     assert answer["last_due_date"] == "2026-12-21"
     assert answer["without_due_date"] == ["later"]
     assert "conflicts" not in answer

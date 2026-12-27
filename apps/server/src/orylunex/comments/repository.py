@@ -80,6 +80,16 @@ class AgentMentionRepository(Repository):
         condition, params = _mentioned(projects, since, unread)
         return int(self._db.query(f"SELECT COUNT(*){_MENTIONS}{condition}", (actor_id, *params))[0][0])
 
+    def said(self, task_id: int, actor_id: int, since: datetime) -> bool:
+        """Whether an actor commented on a task at `since` or later."""
+        return bool(
+            self._db.query(
+                "SELECT 1 FROM events WHERE task_id = ? AND type = 'commented' AND actor_id = ? AND created_at >= ?"
+                " LIMIT 1",
+                (task_id, actor_id, since.isoformat()),
+            )
+        )
+
     def on_assigned(
         self, actor_id: int, since: builtins.list[tuple[int, int, str]], limit: int
     ) -> builtins.list[tuple[TaskEvent, str]]:

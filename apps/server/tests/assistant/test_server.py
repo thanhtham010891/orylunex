@@ -32,6 +32,7 @@ READING = [
     "team_status",
     "recent_activity",
     "has_work",
+    "get_proposal",
     "read_attachment",
 ]
 WRITING = [
@@ -41,6 +42,7 @@ WRITING = [
     "link_tasks",
     "shift_followers",
     "trash_tasks",
+    "set_team",
     "claim_task",
     "release_task",
     "ask_human",
@@ -53,9 +55,11 @@ PM_ONLY = (
     "create_plan",
     "shift_followers",
     "trash_tasks",
+    "set_team",
     "answer_question",
     "team_status",
     "project_health",
+    "get_proposal",
     "post_report",
 )
 
@@ -76,8 +80,8 @@ def test_a_viewer_is_offered_only_reading_tools(ask, over_mcp):
 def test_a_developer_is_offered_the_tools_that_write_but_not_those_that_plan(agent, over_mcp):
     instructions, tools = over_mcp(agent, instructions_and_tools)
     assert [t.name for t in tools] == [name for name in READING + WRITING if name not in PM_ONLY]
-    assert "As a developer" in instructions
-    assert "As the PM" not in instructions
+    assert "As a `developer`" in instructions
+    assert "As a `pm`" not in instructions
 
 
 def test_the_tools_are_those_of_the_roles_in_every_project(services, work, connect, over_mcp):
@@ -134,6 +138,7 @@ def test_a_project_manager_says_what_each_tool_can_do(do, over_mcp):
         "claim_task": (False, False),
         "release_task": (False, False),
         "ask_human": (False, False),
+        "set_team": (False, True),
         "answer_question": (False, False),
         "post_report": (False, False),
         "add_comment": (False, False),
@@ -144,24 +149,24 @@ def test_a_project_manager_says_what_each_tool_can_do(do, over_mcp):
 
 
 def test_the_instructions_are_for_an_agent_that_works_on_its_own(do, over_mcp):
-    """In this order, the workspace, the Brief that outranks, working without asking, the cycle and the pause,
-    the role's part with the PM's approval step, then the rules; the texts written for a person in the conversation
-    are gone."""
+    """In this order, the workspace, whom to trust, working without asking, what its role may do, then the rules: what
+    the server is, not how to work. The texts written for a person in the conversation are gone."""
     instructions, _ = over_mcp(do, instructions_and_tools)
     order = [
-        "Call `overview` first",
-        "The Brief of a project (`get_brief`) is the people's will",
+        "Orylunex is the workspace of a project team",
+        "the Brief of a project (`get_brief`), which is the people's will",
         "Work on your own: do not ask before acting",
-        "A work cycle starts with `my_work`",
-        "As the PM of a project",
-        "Count the hand-backs",
-        "You may make 200 changes a day",
+        "As a `pm` you may",
+        "The agents of a project may make 200 changes a day in all",
     ]
     places = [instructions.index(text) for text in order]
     assert places == sorted(places)
-    for step in ("dry run", "`attach_text`", "`Plan approval`", "`hash`", "No answer is no"):
-        assert step in instructions, step
-    for gone in ("wait for the user's agreement", "change only what the user asked for", "Say what you are about"):
+    for gone in (
+        "Plan approval",
+        "wait for the user's agreement",
+        "change only what the user asked for",
+        "Say what you are about",
+    ):
         assert gone not in instructions
 
 

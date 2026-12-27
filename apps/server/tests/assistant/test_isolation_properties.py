@@ -20,7 +20,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from assistant_support import SameDatabase, features_of
+from assistant_support import SameDatabase, executor_of, features_of
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from test_isolation import task_ids_in
@@ -37,7 +37,10 @@ NEVER = 1999  # as wide as the ids of the tasks: a text naming it is as long
 UNUSED_CODE = "QQ"
 CODES = ["AA", "BB", "CC", "DD"]
 NAMES = {"AA": "Alder", "BB": "Birch", "CC": "Cedar", "DD": "Dogwood"}
-ROLES = ["none", "viewer", "tester", "developer", "pm"]
+ROLES = ["none", "viewer", "tester", "developer", "teammate", "pm"]
+NEW_TEAMMATE = {"name": "zoe", "about": "Works", "model": "sonnet"}
+
+NEW_MILESTONE = {"title": "Goal", "type": "milestone", "due": "2026-12-23"}
 
 
 class Clock:
@@ -103,7 +106,13 @@ def worlds(draw, files: Path) -> World:
         roles[codes[-1]] = "none"  # something outside, always
     projects = {code: base.projects.add(f"{NAMES[code]} work", color="blue", code=code).id for code in codes}
     members = {code: role for code, role in roles.items() if role != "none"}
-    made = base.actors.add_agent("prop-bot", {projects[c]: r for c, r in members.items()})
+    given_roles = {projects[c]: "developer" if r == "teammate" else r for c, r in members.items()}
+    made = base.actors.add_agent("prop-bot", given_roles)
+    for code in (c for c, r in members.items() if r == "teammate"):  # a role no admin gives
+        db.query(
+            "UPDATE actor_projects SET role = 'teammate' WHERE actor_id = ? AND project_id = ?",
+            (made.actor.id, projects[code]),
+        )
     outside_codes = [c for c in codes if c not in members]
     other = base.actors.add_agent("other-bot", {projects[outside_codes[0]]: "developer"}).actor
     agent = made.actor
@@ -148,7 +157,10 @@ def worlds(draw, files: Path) -> World:
             base.tasks.restore(task)
 
     def features(database, actor):
-        return features_of(build_services(database, files, clock=clock, via="assistant", actor=actor_ref(actor)))
+        executor = executor_of(database, files, clock)
+        return features_of(
+            build_services(database, files, clock=clock, via="assistant", actor=actor_ref(actor), executor=executor)
+        )
 
     gateway = AgentGateway(SameDatabase(db), 1000, features)
     credentials = Credentials(agent.public_id, made.token)
@@ -194,6 +206,10 @@ def calls(world: World):
                 ("my_work", lambda _t, c=c: {"projects": [c]}, None),
                 ("recent_activity", lambda _t, c=c: {"projects": [c], "hours": 48}, None),
                 ("create_tasks", lambda _t, c=c: {"project": c, "tasks": [{"title": "New"}]}, None),
+                ("create_tasks", lambda _t, c=c: {"project": c, "tasks": [NEW_MILESTONE], "why": "A goal"}, None),
+                ("get_proposal", lambda _t: {"id": 1}, None),
+                ("set_team", lambda _t, c=c: {"project": c, "team": [NEW_TEAMMATE]}, None),
+                ("set_team", lambda _t, c=c: {"project": c, "team": []}, None),
                 (
                     "create_plan",
                     lambda _t, c=c: {"project": c, "tasks": [{"ref": "r", "title": "P"}], "dry_run": True},
