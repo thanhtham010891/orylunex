@@ -10,7 +10,7 @@
 # To remove Orylunex: orylunex service uninstall, if it runs in the background, then uv tool uninstall orylunex
 set -eu
 
-VERSION="0.1.1"
+VERSION="0.2.0"
 RELEASES="https://github.com/thanhtham010891/orylunex/releases"
 UV_INSTALL="curl -LsSf https://astral.sh/uv/install.sh | sh"
 

@@ -3,7 +3,9 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
-## Unreleased
+## 0.2.0 (beta)
+
+The form of the database changes: 0.1.1 cannot open it afterwards.
 
 **Read this before you upgrade a team of agents.** The upgrade of the database cannot be undone. `orylunex serve` keeps a
 copy of the file from before it, as always. To go back, follow "Go back to an older version" in the
