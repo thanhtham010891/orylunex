@@ -3,7 +3,8 @@ import { versionConflict } from "../api/http";
 import { tooLong } from "../api/limits";
 import type { TextFiles } from "../lib/fileLinks";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { MarkdownField, type Mentions } from "./MarkdownField";
+import { MarkdownField } from "./MarkdownField";
+import type { Mentions } from "./useOffer";
 import { useActionToast } from "./Toast";
 import { useUnsavedGuard } from "./useUnsavedGuard";
 

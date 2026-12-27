@@ -13,7 +13,7 @@ from queue import Queue
 from orylunex.runner.state import State
 
 HELP = "yes N: agree to question N · no N: refuse it · show N: what it is about · status · help"
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
 
 
 class SaidNoError(Exception):
@@ -23,6 +23,11 @@ class SaidNoError(Exception):
 def plain(text: str) -> str:
     """Without what a terminal obeys: agents and packages wrote some of what is shown."""
     return _CONTROL.sub("?", text.replace("\t", "    "))
+
+
+def in_lines(text: str) -> str:
+    """Of several lines, each but the first is marked: none passes for one the runner says itself."""
+    return text.replace("\n", "\n    | ")
 
 
 def to_terminal(text: str) -> None:
@@ -50,11 +55,11 @@ class Owner:
     _asked: int = 0
     _said: dict[str, str] = field(default_factory=dict)
     _refused: set[str] = field(default_factory=set)  # what a task waited for
-    _to_undo: set[str] = field(default_factory=set)  # of those, what its developer is told to do without
+    _to_undo: set[str] = field(default_factory=set)  # of those, what its teammate is told to do without
     _passed_over: set[str] = field(default_factory=set)  # what the team goes on without
 
     def say(self, text: str) -> None:
-        self.write(f"{datetime.now().astimezone():%H:%M:%S} {text}")
+        self.write(f"{datetime.now().astimezone():%H:%M:%S} {in_lines(text)}")
 
     def once(self, text: str, about: str = "") -> None:
         """Said the first time only; `about` names what it is about, until `over`."""
@@ -85,6 +90,7 @@ class Owner:
             raise SaidNoError(title)
         if digest not in self.questions:
             self._asked += 1
+            title = title.replace("\n", "?")
             self.questions[digest] = Question(self._asked, title, shown, waits)
             self._note()
             self.say(
@@ -109,12 +115,17 @@ class Owner:
         self._to_undo |= self._refused
         self._refused.clear()
 
+    def let_undo(self, digest: str) -> None:
+        """Refused, and the task goes back to a teammate, who goes on without it."""
+        self._refused.discard(digest)
+        self._to_undo.add(digest)
+
     def is_to_undo(self, digest: str) -> bool:
         """Refused before, and the task goes on."""
         return digest in self._to_undo
 
     def told(self, digest: str) -> None:
-        """Its developer goes on without it. Met once more, it is asked about."""
+        """The teammate goes on without it. Met once more, it is asked about."""
         self._to_undo.discard(digest)
 
     def _note(self) -> None:
@@ -130,7 +141,7 @@ class Owner:
                 self.write(f"There is no question {words[1]}")
                 return False
         if found and words[0] == "show":
-            self.write(found[1].shown or found[1].title)
+            self.write(in_lines(f"[{found[1].number}]\n{found[1].shown or found[1].title}"))
         elif found and words[0] in ("yes", "no"):
             digest, question = found
             if words[0] == "yes":

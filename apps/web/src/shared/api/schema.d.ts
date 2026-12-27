@@ -138,8 +138,8 @@ export interface paths {
     get?: never;
     /**
      * Set Access
-     * @description Set the projects an agent is a member of, with its role in each and its specialty in some, which replace the
-     *     ones before. They apply from its next request. 409 `one_pm` if another agent is already the PM of a project
+     * @description Set the projects an agent is a member of, with its role in each, which replace the ones
+     *     before. They apply from its next request. 409 `one_pm` if another agent is already the PM of a project
      *     given the role `pm`.
      */
     put: operations["set_access_api_agents__agent_id__access_put"];
@@ -428,8 +428,8 @@ export interface paths {
     put?: never;
     /**
      * Orbit File
-     * @description Write the orbit file of the project's checked agents, each with a new token; Orylunex runs nothing. 409
-     *     `version_conflict` when one agent changed since, and no token is issued.
+     * @description Write the orbit file of a project, with a new token for its lead; Orylunex runs nothing. 409
+     *     `version_conflict` when the lead changed since, and no token is issued.
      */
     post: operations["orbit_file_api_projects__project_id__orbit_file_post"];
     delete?: never;
@@ -539,6 +539,147 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/team": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Project Team
+     * @description The agents of a project: its PM and the PM's teammates, with what an admin allows.
+     */
+    get: operations["project_team_api_projects__project_id__team_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/team/limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set Limits
+     * @description Set how many teammates the PM may have at once, and on which models.
+     */
+    put: operations["set_limits_api_projects__project_id__team_limits_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/team/{actor_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Dismiss
+     * @description Take a teammate out of the project: its unfinished tasks go to the PM.
+     */
+    delete: operations["dismiss_api_projects__project_id__team__actor_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Waiting Proposals
+     * @description The proposals that wait, whoever for, the oldest first: of one project, or that name one task, if given.
+     */
+    get: operations["waiting_proposals_api_proposals_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One Proposal
+     * @description One proposal, with what it would change now.
+     */
+    get: operations["one_proposal_api_proposals__proposal_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/proposals/{proposal_id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve
+     * @description Agree: its changes are made now, as its proposer's. When they no longer can be as proposed, nothing changes
+     *     and its state is `void`, with the reason. 409 if it was already decided, or while the agents are paused.
+     */
+    post: operations["approve_api_proposals__proposal_id__approve_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/proposals/{proposal_id}/send-back": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Send Back
+     * @description Refuse, with a reason its proposer reads; 409 if it was already decided.
+     */
+    post: operations["send_back_api_proposals__proposal_id__send_back_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/questions": {
     parameters: {
       query?: never;
@@ -572,8 +713,8 @@ export interface paths {
     };
     /**
      * Waiting Counts
-     * @description How many questions wait for the people, as `GET /api/questions` lists them, in each project and in Home;
-     *     those without any are left out.
+     * @description How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, and the
+     *     decisions of `GET /api/proposals?person=true`. Those without any are left out.
      */
     get: operations["waiting_counts_api_questions_counts_get"];
     put?: never;
@@ -1542,26 +1683,6 @@ export interface components {
       /** Version */
       version: number;
     };
-    /**
-     * AgentChoice
-     * @description One checked agent of an orbit file, and what it does there; `version` is the one the dialog read.
-     */
-    AgentChoice: {
-      /**
-       * Does
-       * @enum {string}
-       */
-      does: "develop" | "review" | "test" | "plan";
-      /** Id */
-      id: string;
-      /**
-       * Model
-       * @enum {string}
-       */
-      model: "opus" | "sonnet";
-      /** Version */
-      version: number;
-    };
     /** AgentCreate */
     AgentCreate: {
       /** Name */
@@ -1584,6 +1705,7 @@ export interface components {
     /**
      * AgentOut
      * @description An agent: its id (what it connects with), its memberships, and whether it is disabled. Never its token.
+     *     `made_by_project`: the project whose PM made it, which has no token; null for one an admin added.
      */
     AgentOut: {
       /** Actor Id */
@@ -1594,6 +1716,8 @@ export interface components {
       disabled: boolean;
       /** Id */
       id: string;
+      /** Made By Project */
+      made_by_project: number | null;
       /** Name */
       name: string;
       /** Projects */
@@ -1630,7 +1754,7 @@ export interface components {
        * Step
        * @enum {string}
        */
-      step: "develop" | "review" | "test" | "merge" | "plan";
+      step: "lead" | "work";
       /** Task Id */
       task_id: number | null;
     };
@@ -1735,6 +1859,29 @@ export interface components {
       changes: components["schemas"]["BulkChanges"];
       /** Tasks */
       tasks: components["schemas"]["TaskVersion"][];
+    };
+    /**
+     * ChangeOut
+     * @description One change. `task`: an existing task; `new`: the place of a new one among those the call makes, from 1. The same
+     *     for the task that blocks it, of a link.
+     */
+    ChangeOut: {
+      /** Act */
+      act: string;
+      /** Blocked By */
+      blocked_by: number | null;
+      /** Blocked By New */
+      blocked_by_new: number | null;
+      /** Fields */
+      fields: components["schemas"]["FieldChangeOut"][];
+      /** Milestone */
+      milestone: boolean;
+      /** New */
+      new: number | null;
+      /** Task */
+      task: number | null;
+      /** Title */
+      title: string;
     };
     /** CommentCreate */
     CommentCreate: {
@@ -1858,6 +2005,15 @@ export interface components {
       /** Name */
       name: string;
     };
+    /** FieldChangeOut */
+    FieldChangeOut: {
+      /** After */
+      after: string | null;
+      /** Before */
+      before: string | null;
+      /** Name */
+      name: string;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -1916,6 +2072,33 @@ export interface components {
     LatestOut: {
       /** Id */
       id: number;
+    };
+    /**
+     * LeadChoice
+     * @description The project manager an orbit file is for, and its model; `version` is the one the dialog read.
+     */
+    LeadChoice: {
+      /** Id */
+      id: string;
+      /**
+       * Model
+       * @enum {string}
+       */
+      model: "opus" | "sonnet";
+      /** Version */
+      version: number;
+    };
+    /**
+     * LeadOut
+     * @description The project's PM.
+     */
+    LeadOut: {
+      /** Disabled */
+      disabled: boolean;
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
     };
     /** LinkCheck */
     LinkCheck: {
@@ -2049,8 +2232,8 @@ export interface components {
     };
     /**
      * OrbitFile
-     * @description The orbit file `orylunex orbit` reads on the owner's machine. It holds new tokens. `other_projects`: the codes of
-     *     the other projects its agents work in, whose files stop.
+     * @description The orbit file `orylunex orbit` reads on the owner's machine. It holds the new token of the lead.
+     *     `other_projects`: the codes of the other projects the lead works in, whose files stop.
      */
     OrbitFile: {
       /** Filename */
@@ -2062,8 +2245,6 @@ export interface components {
     };
     /** OrbitFileRequest */
     OrbitFileRequest: {
-      /** Agents */
-      agents: components["schemas"]["AgentChoice"][];
       /** Base Branch */
       base_branch: string;
       /**
@@ -2071,13 +2252,14 @@ export interface components {
        * @default
        */
       check_command: string;
+      /**
+       * Claude Config Dir
+       * @default
+       */
+      claude_config_dir: string;
+      lead: components["schemas"]["LeadChoice"];
       /** Mcp Url */
       mcp_url: string;
-      /**
-       * Merge Status
-       * @default Ready to merge
-       */
-      merge_status: string;
       /** Repository */
       repository: string;
       /**
@@ -2203,6 +2385,40 @@ export interface components {
       version: number;
     };
     /**
+     * PlanConflictOut
+     * @description A task planned to start (`of`, `starts`) before one it waits for ends. It stops nothing.
+     */
+    PlanConflictOut: {
+      /** Blocker Due */
+      blocker_due: string;
+      of: components["schemas"]["PlanTaskOut"];
+      /** Starts */
+      starts: string;
+      waits_for: components["schemas"]["PlanTaskOut"];
+    };
+    /** PlanOutcomeOut */
+    PlanOutcomeOut: {
+      /** Conflicts */
+      conflicts: components["schemas"]["PlanConflictOut"][];
+      /** Conflicts Left Out */
+      conflicts_left_out: number;
+      /** Critical Path */
+      critical_path: components["schemas"]["PlanTaskOut"][];
+      /** Last Due Date */
+      last_due_date: string | null;
+      /** Without Due Date */
+      without_due_date: components["schemas"]["PlanTaskOut"][];
+      /** Working Days */
+      working_days: number;
+    };
+    /** PlanTaskOut */
+    PlanTaskOut: {
+      /** New */
+      new?: number | null;
+      /** Task */
+      task?: number | null;
+    };
+    /**
      * PresenceOut
      * @description An agent's state on the Activity page: `working` (a runner has a session of it, or it called a tool within
      *     15 minutes), `waiting` (its runner asks), `not_seen`; `seen_at`, its last call of anything, and `seen_minutes`,
@@ -2324,18 +2540,19 @@ export interface components {
       /** Version */
       version: number;
     };
-    /** ProjectRole */
+    /**
+     * ProjectRole
+     * @description `role`: `pm`; or `teammate`, where it is one already.
+     */
     ProjectRole: {
       /** Project Id */
       project_id: number;
       role: components["schemas"]["Role"];
-      /**
-       * Specialty
-       * @description What it does there (frontend, qa…); empty: nothing said
-       */
-      specialty?: string | null;
     };
-    /** ProjectRoleOut */
+    /**
+     * ProjectRoleOut
+     * @description `specialty`: of a teammate, what it does there; null when nothing was said.
+     */
     ProjectRoleOut: {
       /** Project Id */
       project_id: number;
@@ -2386,6 +2603,97 @@ export interface components {
       name?: string | null;
       /** Version */
       version: number;
+    };
+    /** ProposalActorOut */
+    ProposalActorOut: {
+      /** Id */
+      id: number;
+      kind: components["schemas"]["ActorKind"];
+      /** Name */
+      name: string;
+    };
+    /**
+     * ProposalDetailOut
+     * @description With what it would change if it ran now, while it waits. `problem`: what would stop it. `earlier`: the
+     *     proposals of the same act before it.
+     */
+    ProposalDetailOut: {
+      /** Changes */
+      changes: components["schemas"]["ChangeOut"][];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Decided At */
+      decided_at: string | null;
+      decided_by: components["schemas"]["ProposalActorOut"] | null;
+      /** Earlier */
+      earlier: components["schemas"]["ProposalOut"][];
+      /** Id */
+      id: number;
+      /** Not Tried */
+      not_tried: string | null;
+      plan: components["schemas"]["PlanOutcomeOut"] | null;
+      /** Problem */
+      problem: string | null;
+      /** Project Id */
+      project_id: number;
+      proposer: components["schemas"]["ProposalActorOut"];
+      /** Reason */
+      reason: string;
+      state: components["schemas"]["State"];
+      /** Tasks */
+      tasks: components["schemas"]["ProposalTaskOut"][];
+      /** Texts */
+      texts: components["schemas"]["TextOut"][];
+      /** Tool */
+      tool: string;
+      /** Waits For */
+      waits_for: string | null;
+      /** Why */
+      why: string;
+    };
+    /**
+     * ProposalOut
+     * @description A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
+     *     its call is no longer kept). `reason`: of one sent back or void.
+     *     `not_tried`: what its proposer says nobody ran or looked at, if anything.
+     */
+    ProposalOut: {
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Decided At */
+      decided_at: string | null;
+      decided_by: components["schemas"]["ProposalActorOut"] | null;
+      /** Id */
+      id: number;
+      /** Not Tried */
+      not_tried: string | null;
+      /** Project Id */
+      project_id: number;
+      proposer: components["schemas"]["ProposalActorOut"];
+      /** Reason */
+      reason: string;
+      state: components["schemas"]["State"];
+      /** Tasks */
+      tasks: components["schemas"]["ProposalTaskOut"][];
+      /** Tool */
+      tool: string;
+      /** Waits For */
+      waits_for: string | null;
+      /** Why */
+      why: string;
+    };
+    /** ProposalTaskOut */
+    ProposalTaskOut: {
+      /** Id */
+      id: number;
+      /** Title */
+      title: string;
     };
     /**
      * QuestionOut
@@ -2451,10 +2759,11 @@ export interface components {
     };
     /**
      * Role
-     * @description What an agent may do in one project it is a member of, set by an admin.
+     * @description What an agent may do in one project it is a member of. An admin makes it the PM; the project's PM makes its
+     *     teammates (actors/roster.py). No project has a deputy.
      * @enum {string}
      */
-    Role: "pm" | "developer" | "tester" | "viewer";
+    Role: "pm" | "deputy" | "teammate";
     /**
      * RuleIn
      * @description When runs are created.
@@ -2694,6 +3003,14 @@ export interface components {
       /** Version */
       version: number;
     };
+    /** SendBackIn */
+    SendBackIn: {
+      /**
+       * Reason
+       * @description What should change
+       */
+      reason: string;
+    };
     /** SessionOut */
     SessionOut: {
       /** Expires At */
@@ -2809,6 +3126,11 @@ export interface components {
       key: string;
       person: components["schemas"]["PersonOut"];
     };
+    /**
+     * State
+     * @enum {string}
+     */
+    State: "waits_pm" | "waits_person" | "waits_merge" | "applied" | "objected" | "sent_back" | "void" | "replaced";
     /**
      * StatsOut
      * @description Task counts per status; `by_status` (project status id -> count) only with a project filter.
@@ -3143,6 +3465,19 @@ export interface components {
       tasks: components["schemas"]["TaskVersion"][];
     };
     /**
+     * TeamLimitsIn
+     * @description 409 `version_conflict`, with the team as it is now, if `version` is not the project's current one. Teammates
+     *     over a new limit stay: it holds when the PM next changes its team.
+     */
+    TeamLimitsIn: {
+      /** Max Teammates */
+      max_teammates: number;
+      /** Models */
+      models: ("opus" | "sonnet" | "haiku" | "fable")[];
+      /** Version */
+      version: number;
+    };
+    /**
      * TeamMemberOut
      * @description An actor and its work. `working_on`: up to 3 of its tasks in progress, the latest changed first; `done_today`:
      *     its tasks done since the start of the org's day; `last_activity`: its newest event of a task, null if none.
@@ -3160,6 +3495,59 @@ export interface components {
       waiting_questions: number;
       /** Working On */
       working_on: components["schemas"]["TaskRefOut"][];
+    };
+    /**
+     * TeamOut
+     * @description `max_teammates` at once, on these `models`: what the PM may choose from. `made` of `max_made`: how many were
+     *     ever made in the project. `version`: the project's.
+     */
+    TeamOut: {
+      lead: components["schemas"]["LeadOut"] | null;
+      /** Made */
+      made: number;
+      /** Max Made */
+      max_made: number;
+      /** Max Teammates */
+      max_teammates: number;
+      /** Models */
+      models: ("opus" | "sonnet" | "haiku" | "fable")[];
+      /** Teammates */
+      teammates: components["schemas"]["TeammateOut"][];
+      /** Version */
+      version: number;
+    };
+    /**
+     * TeammateOut
+     * @description `about`: what it is for, in its PM's words. `unfinished`: how many unfinished tasks it has. `disabled`: by an
+     *     admin; it does not work and counts for no limit.
+     */
+    TeammateOut: {
+      /** About */
+      about: string;
+      /** Disabled */
+      disabled: boolean;
+      /** Id */
+      id: number;
+      /** Model */
+      model: string | null;
+      /** Name */
+      name: string;
+      /** Specialty */
+      specialty: string | null;
+      /** Unfinished */
+      unfinished: number;
+    };
+    /**
+     * TextOut
+     * @description The description of a task it finishes: the one last agreed, and the one of now.
+     */
+    TextOut: {
+      /** Agreed */
+      agreed: string;
+      /** Now */
+      now: string;
+      /** Task */
+      task: number;
     };
     /** TimelineHolidayOut */
     TimelineHolidayOut: {
@@ -3306,7 +3694,7 @@ export interface components {
     };
     /**
      * WaitingCountOut
-     * @description How many questions wait for the people about the tasks of one project, or of Home (`project` null).
+     * @description How much waits for the people in one project, or in Home (`project` null).
      */
     WaitingCountOut: {
       /** Project */
@@ -4295,6 +4683,233 @@ export interface operations {
           "application/json": {
             [key: string]: number;
           };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  project_team_api_projects__project_id__team_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TeamOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  set_limits_api_projects__project_id__team_limits_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TeamLimitsIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TeamOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  dismiss_api_projects__project_id__team__actor_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+        actor_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  waiting_proposals_api_proposals_get: {
+    parameters: {
+      query?: {
+        project?: number | null;
+        task?: number | null;
+        /** @description Only those that wait for a person */
+        person?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProposalOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  one_proposal_api_proposals__proposal_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProposalDetailOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  approve_api_proposals__proposal_id__approve_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProposalOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  send_back_api_proposals__proposal_id__send_back_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SendBackIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProposalOut"];
         };
       };
       /** @description Validation Error */

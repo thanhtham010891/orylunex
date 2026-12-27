@@ -153,7 +153,7 @@ def test_ticking_a_step_is_an_edit_of_the_description(service, queries):
     task = service.add("A", description="- [ ] One")
     ticked = service.update(task.id, expected_version=1, description="- [x] One")
     assert ticked.version == 2
-    assert events(queries, task.id)[-1] == ("updated", {"description": {"from": 9, "to": 9}})
+    assert events(queries, task.id)[-1] == ("updated", {"description": {"from": 9, "to": 9, "ticked": True}})
     with pytest.raises(VersionConflictError):
         service.update(task.id, expected_version=1, description="- [ ] One")
 

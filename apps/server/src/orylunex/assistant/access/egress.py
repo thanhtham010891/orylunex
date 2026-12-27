@@ -44,6 +44,11 @@ TASK_ROW = [
 ]
 BRIEF = ("id", "title", "status", "due")
 
+PROPOSAL = (
+    *("tool", "why", "not_tried", "state", "waits_for", "proposed_at", "decided_at", "reason"),
+    *("decided_by.name", "decided_by.kind"),
+)
+
 REFERENCES: dict[str, str] = {
     # Tasks: a task of a member project (in the trash too: a dry run's or the history's).
     **dict.fromkeys(("*.id", "*.task.id", "*.task", "*.blocker", "critical_path.task_ids[]"), "task"),
@@ -62,15 +67,22 @@ REFERENCES: dict[str, str] = {
     # ready: the milestones, and those waiting for their PM, are tasks.
     "tasks[].milestone": "task",
     "pm.handover[]": "task",
+    # ready, for the whole team; begin_merge
+    **dict.fromkeys(("team.waits_to_end[]", "team.unreported[]", "team.merges[].milestone", "milestone"), "task"),
+    "team.teammates[].tasks[].milestone": "task",
+    "team.merges[].proposal": "proposal",
+    "team.teammates[].id": "actor",
     # A question waiting for this agent, as its PM (my_work.questions_for_you).
     "*.question_id": "question",
+    **dict.fromkeys(("proposal", "replaces[]", "proposals[].proposal", "earlier[].proposal"), "proposal"),
+    **dict.fromkeys(("changes[].blocked_by", "named[].id"), "task"),
     # Actors the agent sees: the people, and the agents of its projects.
     **dict.fromkeys(
         (
             "projects[].pm.id",
             "pm.id",
             "members[].id",
-            "updated_by.id",  # get_brief: the person who last changed the Brief
+            "updated_by.id",  # get_brief: the person who last changed the Brief, or agreed to its change
         ),
         "actor",
     ),
@@ -85,6 +97,7 @@ EXEMPT = {
     "questions[].answered_by.id",
     "team[].id",
     "you.id",
+    *("decided_by.id", "proposals[].decided_by.id", "earlier[].decided_by.id"),  # the people who decide
     "*.changes.assignee.from.id",
     "*.changes.assignee.to.id",
     # ready: whoever has a task of the project, by id only.
@@ -105,6 +118,7 @@ _HISTORY_CHANGES = [
     *(f"{f}.{s}" for f in ("title", "priority", "due", "due_time", "start_date") for s in ("from", "to")),
     *(f"{f}.{s}" for f in ("start_time", "status") for s in ("from", "to")),
     *(f"{f}.{s}" for f in ("description", "resume_on") for s in ("from", "to")),
+    "description.ticked",
     "tags.from[]",
     "tags.to[]",
     "resumed",
@@ -184,6 +198,8 @@ PLAIN = {
     "statuses[].category",
     "team[].role",
     "team[].specialty",
+    "team[].about",
+    "team[].model",
     "team[].specialties[].specialty",
     "pm",  # null in get_brief when the project has no active PM
     "pm.name",
@@ -195,7 +211,6 @@ PLAIN = {
     *(f"{kind}[].{k}" for kind in ("waiting_for_answer", "answered") for k in ("answer", "answered_at")),
     *(f"questions_for_you[].{k}" for k in ("question", "asked_at", "escalates_at", "asker.name", "task.title")),
     *(f"mentioned_you[].{k}" for k in ("task.title", "by.name", "comment", "at")),
-    *(f"comments_on_yours[].{k}" for k in ("task.title", "by.name", "comment", "at")),
     # has_work: reasons and counts only
     "work",
     "new[]",
@@ -205,9 +220,14 @@ PLAIN = {
     *(f"events[].changes.{k}" for k in _HISTORY_CHANGES),
     # ready: ids, counts and the names of the project's statuses
     *["cursor", "paused", "statuses[]", "tasks[].turn", "changes_left"],
-    *(f"milestones[].{k}" for k in ("tasks", "open[].status_name", "open[].waits")),
+    *(f"milestones[].{k}" for k in ("tasks", "open[].status_name", "open[].waits", "open[].person")),
     "loose[].waits",
+    "loose[].person",
     *(f"pm.{k}" for k in ("turn", "activity", "brief", "held")),
+    *("team.decided", "team.waits_person", "team.merges[].commit", "team.teammates[].tasks[].turn"),
+    *(f"team.teammates[].{k}" for k in ("agent", "name", "model")),
+    # open_session, renew_session, begin_merge, end_merge: only the runner's routes ask them
+    *("session", "agent", "token", "seconds", "begun", "commit", "state", "reason"),
     *(f"notes[].{k}" for k in ("event", "who", "by_a_person", "text")),
     # get_task in a session; update_tasks
     "comments_next_offset",
@@ -245,6 +265,23 @@ PLAIN = {
     *(f"tasks[].{k}.{s}" for k in ("start_date", "due") for s in ("from", "to")),
     "last_due.from",
     "last_due.to",
+    # proposals: a call that waits, my_work, get_proposal
+    "waits_for",
+    *(f"{at}{k}" for at in ("", "proposals[].", "earlier[].") for k in PROPOSAL),
+    *(f"changes[].{k}" for k in ("act", "new", "title", "milestone", "blocked_by_new")),
+    *(f"changes[].fields[].{k}" for k in ("name", "before", "after")),
+    "problem",
+    *(f"texts[].{k}" for k in ("agreed", "now")),
+    *(f"plan_outcome.{k}" for k in ("working_days", "last_due_date", "conflicts_left_out")),
+    *(f"plan_outcome.{k}[].new" for k in ("critical_path", "without_due_date")),
+    *(f"plan_outcome.conflicts[].{k}" for k in ("of.new", "waits_for.new", "starts", "blocker_due")),
+    # get_brief: the tasks the Brief names
+    *(f"named[].{k}" for k in ("title", "finished", "only_people_wrote")),
+    # set_team
+    "changed[]",
+    "dismissed[].name",
+    "dismissed[].tasks_to_you",
+    "made[]",
 }
 
 
@@ -317,6 +354,7 @@ class EgressGuard:
             "attachment": {},
             "code": {},
             "question": {},
+            "proposal": {},
             "actor": {},
         }
         for path, value in leaves(result):
@@ -334,6 +372,7 @@ class EgressGuard:
             ("task", self._lookup.any_tasks),
             ("status", self._lookup.statuses),
             ("attachment", self._lookup.attachments),
+            ("proposal", self._lookup.proposals),
         )
         for kind, where in checks:
             values = wanted[kind]

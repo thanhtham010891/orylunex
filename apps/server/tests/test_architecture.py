@@ -33,6 +33,7 @@ ALLOWED = {
     "mentions": {"core", "tasks"},
     "comments": {"core", "history", "tasks"},
     "questions": {"core", "history", "tasks"},
+    "proposals": {"core", "tasks", "actors"},
     "reports": {"core", "history", "actors"},
     "timeline": {"core", "tasks", "dependencies"},
     "schedules.rules": set(),
@@ -58,6 +59,7 @@ ALLOWED = {
         "mentions",
         "comments",
         "questions",
+        "proposals",
         "timeline",
         "settings",
         "team",
@@ -235,7 +237,7 @@ def test_the_check_of_routes_finds_an_answer_built_there(tmp_path):
 # The tools of the assistant reach the data through assistant.access only (MemberView, MemberWrites), which keeps
 # every read and write to the agent's projects: never through the
 # services or the repositories of the features.
-TOOL_MODULES = ("reads", "ready", "writes", "team", "files")
+TOOL_MODULES = ("reads", "ready", "writes", "team", "files", "proposals")
 
 
 @pytest.mark.parametrize("name", TOOL_MODULES)

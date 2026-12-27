@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from teammates import add_teammate
 
 from orylunex.actors.models import actor_ref
 from orylunex.core.db import Database
@@ -16,7 +17,7 @@ def test_the_team_cards_count_only_what_waits_for_the_person(services, db, tmp_p
     """A question that waits for the PM is not the person's yet."""
     project = services.projects.add("Web", code="WEB")
     pm = services.actors.add_agent("pm-bot", {project.id: "pm"}).actor
-    dev = services.actors.add_agent("dev-bot", {project.id: "developer"}).actor
+    dev = add_teammate(db, services, "dev-bot", project.id)
     as_dev = build_services(db, tmp_path / "files", clock=clock, via="assistant", actor=actor_ref(dev))
     task = services.tasks.add("Build", project_id=project.id)
     as_dev.questions.ask(task.id, "To the PM?", recipient_id=pm.id)
@@ -102,7 +103,7 @@ STATES = st.tuples(
     st.integers(min_value=0, max_value=8 * 60),  # minutes between asking and reading
     st.sampled_from(["owner", "pm", "other"]),  # the recipient
     st.booleans(),  # passed on
-    st.sampled_from(["pm", "developer", "gone", "disabled"]),  # what the recipient is now
+    st.sampled_from(["pm", "teammate", "gone", "disabled"]),  # what the recipient is now
 )
 
 
@@ -125,8 +126,12 @@ def test_a_waiting_question_waits_for_exactly_one_recipient(tmp_path_factory, cl
             question = base.questions.ask(task.id, "Q?", recipient_id=to)
             if passed and to is not None:
                 base.questions.pass_on(question.id)
-            if now == "developer":
-                base.actors.set_access(pm.public_id, projects={project.id: "developer"})
+            if now == "teammate":
+                base.actors.set_access(pm.public_id, projects={})
+                db.query(
+                    "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (?, ?, 'teammate')",
+                    (pm.id, project.id),
+                )
             elif now == "gone":
                 base.actors.set_access(pm.public_id, projects={})
             elif now == "disabled":

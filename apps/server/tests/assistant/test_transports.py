@@ -151,7 +151,8 @@ def test_one_conversation_gives_the_same_bytes_over_stdio_and_over_http(tmp_path
 
 def test_agents_calling_at_once_over_http_each_get_their_own_answers(tmp_path):
     org = build_org(tmp_path, "pm")
-    zulu = org.services.actors.add_agent("zulu-two", {org.ids["b"]: "developer"})
+    org.services.actors.set_access(org.services.actors.get(org.ids["mate"]).public_id, projects={})  # its PM
+    zulu = org.services.actors.add_agent("zulu-two", {org.ids["b"]: "pm"})
     agents = {
         "AA": org.call.credentials,
         "ZU": type(org.call.credentials)(zulu.actor.public_id, zulu.token),

@@ -34,15 +34,15 @@ _OURS = "mcp__orylunex__"
 
 
 class Steps:
-    """The last steps of one session. Its reader's thread writes them, the loop reads them."""
+    """The last steps of one session, which works with `token`. Its reader's thread writes them, the loop reads them."""
 
-    def __init__(self, team: Team, tree: Path):
+    def __init__(self, team: Team, tree: Path, token: str = ""):
         self.changes = 0
         self._found: deque[dict[str, Any]] = deque(maxlen=KEPT)
         self._lock = threading.Lock()
         folders = [(f"{tree}/", ""), (str(tree), "."), (f"{team.repository}/", ""), (f"{Path.home()}/", "~/")]
         self._folders = folders
-        known = [a.token for a in team.agents] + [os.environ.get(name, "") for name in team.env]
+        known = [team.lead.token, token] + [os.environ.get(name, "") for name in team.env]
         self._known = sorted((v for v in known if len(v) >= 6), key=len, reverse=True)
 
     def read(self, line: str) -> None:

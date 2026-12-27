@@ -137,6 +137,14 @@ class TaskQueries:
             result["overdue"] = found["overdue"]
         return result
 
+    def times_back(self, task_id: int) -> int:
+        """How often a task was given back as it just was, by the same one to the same one."""
+        return self._events.times_back(task_id)
+
+    def text_writers(self, task_ids: Iterable[int]) -> dict[int, tuple[bool, bool]]:
+        """{task id: (whether an agent wrote its description last, whether one ever did)}."""
+        return self._events.text_writers(list(task_ids))
+
     def history(
         self,
         task_id: int,

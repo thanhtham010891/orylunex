@@ -53,9 +53,10 @@ export interface ProjectRef {
   name: string;
 }
 
-/** One entry of a project's own history; a change of its description by its lengths in characters (0: none). */
+/** One entry of a project's own history; a change of its description by its lengths in characters (0: none), with
+ * the person who agreed to it when an agent proposed it. */
 export type ProjectEvent = Omit<Schemas["ProjectEventOut"], "type" | "changes"> &
   (
-    | { type: "brief_changed"; changes: { description: { from: number; to: number } } }
+    | { type: "brief_changed"; changes: { description: { from: number; to: number }; agreed_by?: { name: string } } }
     | { type: "agents_paused" | "agents_resumed"; changes: Record<string, never> }
   );

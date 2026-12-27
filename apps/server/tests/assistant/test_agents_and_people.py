@@ -12,12 +12,13 @@ from orylunex.actors.models import actor_ref
 from orylunex.assistant import errors
 from orylunex.assistant.errors import ToolError
 from orylunex.assistant.gateway import AgentGateway, Credentials
+from orylunex.assistant.session_texts import text_of
 from orylunex.core.acting import acting
 from orylunex.services import build_services
 
 
 @pytest.fixture
-def bob(db, services, clock):
+def bob(db, services, clock, join):
     """A second person, a member."""
     accounts = accounts_of(db, clock)
     _, secret = accounts.make_link(accounts.first_admin(), LinkKind.INVITE)
@@ -63,27 +64,27 @@ def test_an_agent_assigns_to_an_active_person_only(services, do, add, bob):
     assert do("get_task", id=made["id"])["assignee"]["name"] == "bob"
 
 
-def test_what_a_person_did_names_them_as_a_person(services, agent, add, bob):
+def test_what_a_person_did_names_them_as_a_person(services, do, add, bob):
     """An answer, a comment, a change; an agent's own has no `kind`."""
-    task = add("Build", assignee_id=agent.agent.id)
-    agent("ask_human", id=task.id, question="Which?")
+    task = add("Build", assignee_id=do.agent.id)
+    do("ask_human", id=task.id, question="Which?")
     question = services.questions.waiting_of_task(task.stored_id)[0]
     by = {"id": bob.id, "name": "bob", "kind": "person"}
     with acting(actor_ref(bob)):  # as a request of the web UI
-        services.comments.add(task.stored_id, "Hurry")
+        services.comments.add(task.stored_id, f"@{do.agent.id} hurry")
         services.questions.answer(question.id, "This one")
         services.tasks.update(task.stored_id, title="Build it")
-    work = agent("my_work")
+    work = do("my_work")
     assert [(a["answer"], a["by"]) for a in work["answered"]] == [("This one", by)]
-    assert [(c["comment"], c["by"]) for c in work["comments_on_yours"]] == [("Hurry", by)]
-    seen = agent("get_task", id=task.id)
+    assert [(c["comment"], c["by"]) for c in work["mentioned_you"]] == [(f"@{do.agent.id} hurry", by)]
+    seen = do("get_task", id=task.id)
     assert [q["answered_by"] for q in seen["questions"]] == [by]
     assert next(e for e in seen["history"] if e["type"] == "updated")["by"] == by
-    agent("add_comment", id=task.id, body="On it")
-    assert agent("get_task", id=task.id)["comments"][0]["by"] == {"id": agent.agent.id, "name": "dev-bot"}
+    do("add_comment", id=task.id, body="On it")
+    assert do("get_task", id=task.id)["comments"][0]["by"] == {"id": do.agent.id, "name": "pm-bot"}
 
 
-def test_a_member_approves_a_plan_and_an_agent_does_not(services, do, connect, add, bob):
+def test_a_member_approves_a_plan_and_an_agent_does_not(services, do, agent, add, bob):
     """The PM reads a person's answer as one, whichever person."""
     task = add("Plan approval")
     do("ask_human", id=task.id, question="Approve?")
@@ -91,10 +92,10 @@ def test_a_member_approves_a_plan_and_an_agent_does_not(services, do, connect, a
     with acting(actor_ref(bob)):
         services.questions.answer(question.id, "Approved")
     assert [a["by"]["kind"] for a in do("my_work")["answered"]] == ["person"]
-    dev = connect("developer", name="dev-bot")
-    dev("ask_human", id=task.id, question="Which?")
+    agent("ask_human", id=task.id, question="Which?")
     do("answer_question", question_id=do("my_work")["questions_for_you"][0]["question_id"], answer="This")
-    assert ["kind" in a["by"] for a in dev("my_work")["answered"]] == [False]
+    asked = next(q for q in agent("get_task", id=task.id)["questions"] if q["question"] == "Which?")
+    assert "kind" not in asked["answered_by"]
 
 
 def test_the_admin_approves_a_plan_in_the_web_ui_and_the_pm_reads_it_as_a_person_s(tmp_path, static_dir, clock):
@@ -129,9 +130,17 @@ def test_the_admin_approves_a_plan_in_the_web_ui_and_the_pm_reads_it_as_a_person
         ]
 
 
-@pytest.mark.parametrize("call", ["ask", "do", "agent"])
-def test_no_text_an_agent_reads_speaks_of_one_person(request, call, over_mcp):
-    """The instructions, the prompts, and the description of every tool and field."""
+GONE = re.compile(r"\b(developers?|testers?|viewers?|merge_status|developer_cycle|tester_cycle)\b", re.IGNORECASE)
+"""The roles before a PM formed its team, and what came with them."""
+
+
+@pytest.mark.parametrize("who", ["pm", "teammate", "in no project"])
+def test_no_text_an_agent_reads_speaks_of_one_person_or_of_a_role_that_is_gone(who, do, agent, add, connect, over_mcp):
+    """The instructions, the prompts, the description of every tool and field, the refusals, and what a session
+    starts with."""
+    if who == "teammate":
+        agent.credentials = agent.credentials_on(add("Build").id)
+    call = {"pm": do, "teammate": agent}.get(who) or connect(projects=[], name="no-bot")
 
     async def talk(client):
         texts = [client.instructions]
@@ -143,9 +152,11 @@ def test_no_text_an_agent_reads_speaks_of_one_person(request, call, over_mcp):
             texts += [tool.description, json.dumps(tool.input_schema)]
         return texts
 
-    texts = over_mcp(request.getfixturevalue(call), talk)
+    texts = over_mcp(call, talk)
     assert len(texts) > 20
     refusals = [v for k, v in vars(errors).items() if k.isupper() and isinstance(v, str)]
     assert len(refusals) > 10
-    for text in [*texts, *refusals]:
+    starts = [text_of("ann.wk", "WK", None), text_of("ann.wk", "WK", 7)]
+    for text in [*texts, *refusals, *starts]:
+        assert not GONE.search(text), text
         assert not re.search(r"\bthe (owner|person)\b(?! who)", text, re.IGNORECASE), text

@@ -96,13 +96,26 @@ PROJECTS = (
                 "Mock-ups: https://example.com/design/home\n\n- [x] Desktop layout\n- [x] Phone layout\n"
                 "- [x] Dark theme",
             ),
+            # A decision is a task too: its text is the document, and finished means agreed.
+            Plan(
+                "Decision: guests pay without an account",
+                -14,
+                -10,
+                HIGH,
+                done=-10,
+                after=("Interview five customers",),
+                tags=("dec",),
+                description="**Decided:** guests can pay without an account.\n\n"
+                "**Why:** three of five customers left when the shop asked them to sign up.\n\n"
+                "**Rejected:** an account made silently, as people would get emails they did not ask for.",
+            ),
             Plan(
                 "Design the checkout",
                 -8,
                 -1,
                 HIGH,
                 status="Review",
-                after=("Agree on the sitemap",),
+                after=("Agree on the sitemap", "Decision: guests pay without an account"),
                 tags=("design",),
                 description="**Two steps at most.** Guests can pay without an account.\n\n"
                 "| Step | Asks for |\n|---|---|\n| 1 | address and delivery |\n| 2 | payment |\n\n"

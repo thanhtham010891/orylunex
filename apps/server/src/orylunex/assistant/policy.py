@@ -62,8 +62,8 @@ class StdioPolicy:
 
 
 class SharedPolicy:
-    """Many agents per process: one connection that writes, used by one call at a time (assistant/server.py); a viewer
-    is stopped by the checks of its role. Another, read-only, checks tokens while a call runs."""
+    """Many agents per process: one connection that writes, used by one call at a time (assistant/server.py).
+    Another, read-only, checks tokens while a call runs."""
 
     def __init__(self, path: Path):
         self._path = path

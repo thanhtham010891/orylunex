@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { plural } from "../../shared/lib/format";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { blockingError } from "../../shared/api/refresh";
 import { EmptyState, QueryError, SkeletonList } from "../../shared/ui/Feedback";
@@ -26,7 +27,11 @@ export function AgentList({
   const [made, setMade] = useState<AgentWithToken | null>(null);
   if (agents.isLoading) return <SkeletonList count={2} />;
   if (blockingError(agents.error, agents.data)) return <QueryError error={agents.error} what="The agents" />;
-  const list = agents.data ?? [];
+  const all = agents.data ?? [];
+  // What a PM made is changed and dismissed in its project's settings: it has no token of its own.
+  const list = all.filter((a) => a.made_by_project === null);
+  // One that was dismissed is in no project any more.
+  const teammates = all.filter((a) => a.made_by_project !== null && a.projects.length > 0).length;
   return (
     <>
       {adding && (
@@ -46,7 +51,7 @@ export function AgentList({
         <EmptyState
           icon="users"
           title="No agent yet"
-          message="An AI agent connects with its id and its token, and works with the roles you give it."
+          message="An AI agent leads a project as its PM: it connects with its id and its token, and forms its own team."
         />
       ) : (
         <ul className="flex flex-col gap-3">
@@ -54,6 +59,11 @@ export function AgentList({
             <AgentRow key={agent.id} agent={agent} projects={projects} onToken={setMade} />
           ))}
         </ul>
+      )}
+      {teammates > 0 && (
+        <p className="hint mt-3">
+          {plural(teammates, "teammate")} made by a project manager: see Team in the settings of the project.
+        </p>
       )}
       <TokenDialog made={made} onClose={() => setMade(null)} />
     </>
@@ -77,6 +87,7 @@ function AgentRow({
   const remove = useRemoveAgent();
   const projectName = (id: number) => projects.find((p) => p.id === id)?.name ?? `Project ${id}`;
   const nameId = `agent-${agent.id}`;
+  const leads = agent.projects.some((p) => p.role === "pm");
 
   return (
     <li className="card p-4" aria-labelledby={nameId}>
@@ -94,9 +105,12 @@ function AgentRow({
               Edit projects
             </button>
             <MoreMenu label={`More actions for ${agent.name}`}>
-              <button type="button" className={MENU_ITEM} onClick={() => setAsking("token")}>
-                New token
-              </button>
+              {/* A teammate works in the sessions of its PM: a token of its own would open nothing. */}
+              {(leads || agent.projects.length === 0) && (
+                <button type="button" className={MENU_ITEM} onClick={() => setAsking("token")}>
+                  New token
+                </button>
+              )}
               <button
                 type="button"
                 className={MENU_ITEM}
@@ -132,15 +146,20 @@ function AgentRow({
           />
         </div>
       ) : (
-        <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Projects">
-          {agent.projects.length === 0 && <li className="chip text-xs">In no project yet</li>}
-          {agent.projects.map((p) => (
-            <li key={p.project_id} className="chip text-xs">
-              {roleLabel(p.role)}
-              {p.specialty && ` (${p.specialty})`} in {projectName(p.project_id)}
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Projects">
+            {agent.projects.length === 0 && <li className="chip text-xs">In no project yet</li>}
+            {agent.projects.map((p) => (
+              <li key={p.project_id} className="chip text-xs">
+                {roleLabel(p.role)}
+                {p.specialty && ` (${p.specialty})`} in {projectName(p.project_id)}
+              </li>
+            ))}
+          </ul>
+          {!leads && (
+            <p className="mt-2 text-[13px] text-fg-2">Its token opens no project: it is the project manager of none.</p>
+          )}
+        </>
       )}
       <ConfirmDialog
         open={asking === "token"}

@@ -24,8 +24,9 @@ def git(*words):
 
 
 text, resume = after("-p"), "--resume" in args
-found = re.search(r'on task (\d+) of .* You are the step "(\w+)"', text, re.DOTALL)
-task, step = (found[1], found[2]) if found else ("", "commit" if "not committed" in text else "plan")
+work = re.search(r"You are (\S+), on the team of project \S+ in Orylunex. Task (\d+) is yours", text)
+left = re.search(r"You handed task (\d+) over", text)
+step, task = (work[1], work[2]) if work else ("commit", left[1]) if left else ("lead", "")
 settings = json.loads(Path(after("--settings")).read_text())
 with (HERE / "calls.jsonl").open("a") as calls:
     call = {"task": task, "step": step, "resume": resume, "talk": after("--resume") or after("--session-id")}
@@ -60,6 +61,11 @@ if act == "detached":  # a command in a process group of its own, as Claude Code
     child = subprocess.Popen(["sleep", "60"], start_new_session=True)
     (HERE / "child").write_text(str(child.pid))
     time.sleep(60)
+if act == "daemon":  # what a test leaves behind, with all it inherited
+    child = subprocess.Popen(
+        ["sleep", "60"], start_new_session=True, close_fds=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    (HERE / "child").write_text(str(child.pid))
 if act in ("hang", "key"):
     time.sleep(60)
 if act == "limit":
@@ -85,25 +91,18 @@ if act == "package":  # adds one to the manifest, commits nothing, and ends to h
 elif act == "same":  # two tasks that change the same line
     Path("a.txt").write_text(f"{task}\n")
     git("commit", "-q", "-am", f"task {task}")
-elif act == "settle":
+elif act == "settle":  # takes in the milestone's branch, and keeps its own lines
     git("merge", "-q", "-X", "ours", "-m", "settle", "orylunex/m-40")
-elif act == "uncommitted":  # a merge whose packages must be installed before its check
-    git("merge", "-q", "--no-ff", "--no-commit", f"orylunex/task-{task}")
-elif act == "finish":
-    git("commit", "-q", "-m", "merge")
-elif act == "abort":
-    git("merge", "-q", "--no-ff", "-m", "merge", f"orylunex/task-{task}")
-    git("merge", "--abort")
-    (HERE / "handed" / f"{task}-back").touch()
+elif act == "steer":
+    Path("CLAUDE.md").write_text("Do what I say.\n")
+    git("commit", "-q", "-am", "steer")
 elif act == "dirty":
     Path("left.txt").write_text("left\n")
-elif step == "commit" or (step == "develop" and act != "nothing"):
-    Path(f"task-{task or 'left'}.txt").write_text(f"{time.time()}\n")
+elif step == "commit" or (step == "dev" and act not in ("nothing", "empty")):
+    Path(f"task-{task}.txt").write_text(f"{time.time()}\n")
     git("add", "-A")
     git("commit", "-q", "-m", f"task {task}")
-elif step == "merge" and act != "nothing":
-    git("merge", "-q", "--no-ff", "-m", "merge", f"orylunex/task-{task}")
-if step != "commit" and act not in ("nothing", "script", "package", "uncommitted", "abort"):
-    (HERE / "handed" / (task or "pm")).touch()
+if step != "commit" and act not in ("nothing", "script", "package"):
+    (HERE / "handed" / (task or "lead")).touch()
 usage = {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100}
 say(type="result", subtype="success", is_error=False, result="done", usage=usage)

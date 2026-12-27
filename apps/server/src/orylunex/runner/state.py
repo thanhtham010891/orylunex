@@ -10,20 +10,35 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
+from orylunex.core.errors import InvalidError
 from orylunex.core.files import private_folder, write_private
+from orylunex.core.machine import on_this_machine
 from orylunex.runner.orbitfile import Team
 
-VERSION = 1
+VERSION = 2
+
+
+class OldStateError(InvalidError):
+    """The state of a runner from before, which this one cannot go on from."""
+
+    def __init__(self, folder: Path):
+        super().__init__(
+            f"{folder} is of an older Orylunex, whose team merged by itself. Finish or drop that work first: merge"
+            " the branches orylunex/m-… you want to keep into your base branch, and keep under another name each"
+            " orylunex/task-… whose commits are in none of them (git branch --no-merged). Then remove their worktrees"
+            f" (git worktree list), delete every branch orylunex/…, move {folder}/state.json away, only that file,"
+            " and start again"
+        )
 
 
 @dataclass
 class Last:
-    """The last run of an agent on a task: the pair (turn, step) it began with, and how it ended. `end`: "" while it
-    runs, "done" (or nothing to do again), "cut" (ended from outside), "again" (one more try, from `after` on)."""
+    """The last run of a teammate on a task: the turn it began with, and how it ended. `end`: "" while it runs, "done"
+    (or nothing to do again), "cut" (ended from outside), "again" (one more try, from `after` on)."""
 
     turn: int
-    step: str
     end: str = ""
     tries: int = 0
     after: float = 0
@@ -42,24 +57,32 @@ class Talk:
 
 @dataclass
 class TaskState:
-    milestone: int | None = None  # the milestone whose branch it goes into
+    milestone: int | None = None  # the milestone whose branch it goes into, None: the base branch
     base: str = ""  # the commit its branch was made from
     runs: int = 0  # since it last came unstuck
     installs: int = 0  # sessions resumed only because a package was added
-    clean: str = ""  # the commit its worktree goes back to: a session that may change nothing works there
     closed: bool = False  # finished or trashed
-    asked_commit: bool = False  # its developer was once told to commit what it left
-    stuck: dict[str, Any] | None = None
+    # Of what a session left uncommitted when it handed over: "asked" (it was told once to commit it), "left" (it did
+    # not: whoever has the task next finds it), "" (nothing known).
+    leftover: str = ""
+    conflict: list[str] = field(default_factory=list)  # the files its last merge met a conflict in
+    unmerged: str = ""  # closed with this commit in no branch of a milestone: still to say in Orylunex
+    stuck: dict[str, Any] | None = None  # why, how the task was then, and who frees it (choose.stick)
+    stuck_at: str | None = None  # the tip of its branch when it was last stuck, until a person does something
     waits_owner: bool = False
     waited: dict[str, Any] | None = None  # how the task was when it began to wait for the owner
     last: dict[str, Last] = field(default_factory=dict)  # by agent id
-    talks: dict[str, Talk] = field(default_factory=dict)  # by "agent id:step"
+    talks: dict[str, Talk] = field(default_factory=dict)  # by agent id
     log: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
-class PmState:
+class LeadState:
+    """What the lead's last session began with, and how it ended."""
+
     turn: int = -1
+    reported: bool = False  # the code of a task it has was told since: until then it could not finish it
+    decided: int = 0  # the number of the last decision on a proposal of its own
     activity: int = 0
     brief: str = ""
     handover: list[int] = field(default_factory=list)
@@ -74,10 +97,12 @@ class PmState:
 @dataclass
 class State:
     tasks: dict[int, TaskState] = field(default_factory=dict)
-    pm: PmState = field(default_factory=PmState)
+    lead: LeadState = field(default_factory=LeadState)
+    names: dict[str, list[Any]] = field(default_factory=dict)  # agent id -> its name and number, as last heard
     order: list[int] = field(default_factory=list)  # the milestones whose branches were made, in that order
-    handed: list[int] = field(default_factory=list)  # milestones all of whose tasks were once finished
-    merging: str = ""  # the branch a merge session may move now
+    merging: str = ""  # the branch the runner is moving now
+    # What a milestone's branch could not take in, by "milestone:commit": {"milestone", "commit", "of", "files", "told"}
+    apart: dict[str, dict[str, Any]] = field(default_factory=dict)
     setups: dict[str, str] = field(default_factory=dict)  # worktree -> digest of the packages `setup` last ran with
     waiting: list[str] = field(default_factory=list)  # what the owner is asked, in words
     tips: dict[str, str] = field(default_factory=dict)  # branch -> its commit as the runner last left it
@@ -92,6 +117,9 @@ class State:
     def task(self, task_id: int) -> TaskState:
         return self.tasks.setdefault(task_id, TaskState())
 
+    def name(self, agent_id: str) -> str:
+        return str(self.names[agent_id][0]) if agent_id in self.names else agent_id
+
 
 def _task(data: dict[str, Any]) -> TaskState:
     data = dict(data)
@@ -100,14 +128,17 @@ def _task(data: dict[str, Any]) -> TaskState:
     return TaskState(**data)
 
 
-def decode(text: str, *, at_work: bool = False) -> State:
+def decode(text: str, folder: Path | None = None, *, at_work: bool = False) -> State:
     """The state of a file. A session that ran when it was written was cut, as whoever wrote it is gone; unless it is
     still `at_work`, and the state is only looked at."""
     data = json.loads(text)
-    if data.pop("version", None) != VERSION:
+    version = data.pop("version", None)
+    if version == 1:
+        raise OldStateError(folder or Path("state.json"))
+    if version != VERSION:
         raise ValueError("another version")
     data["tasks"] = {int(k): _task(v) for k, v in data["tasks"].items()}
-    data["pm"] = PmState(**data["pm"])
+    data["lead"] = LeadState(**data["lead"])
     state = State(**data)
     if at_work:
         return state
@@ -116,9 +147,17 @@ def decode(text: str, *, at_work: bool = False) -> State:
             if not last.end:  # it counts against nothing, as any run that is cut
                 last.end, task.runs = "cut", max(0, task.runs - 1)
         task.waits_owner = False  # asked again
-    state.pm.end = state.pm.end or "cut"
+    state.lead.end = state.lead.end or "cut"
     state.waiting = []
     return state
+
+
+def lock_of(team: Team) -> Path:
+    """The file the runner of a project locks, whatever the repository: two would each end the other's sessions."""
+    where = urlsplit(team.server)
+    server = f"here:{where.port}" if on_this_machine(team.server) else team.server
+    name = f"{team.project}_{hashlib.sha256(server.encode()).hexdigest()[:8]}.lock"
+    return Path.home() / ".orylunex" / "orbit-locks" / name
 
 
 def folder_of(team: Team) -> Path:
@@ -145,11 +184,14 @@ class Store:
         private_folder(folder)
 
     def load(self) -> tuple[State, bool]:
-        """The state, and whether a file was there that could not be read: it is kept aside."""
+        """The state, and whether a file was there that could not be read: it is kept aside. OldStateError for one of
+        an older Orylunex, which stays where it is."""
         try:
-            return decode(self.file.read_text()), False
+            return decode(self.file.read_text(), self.folder), False
         except FileNotFoundError:
             return State(), False
+        except OldStateError:
+            raise
         except (ValueError, TypeError, KeyError, AttributeError):
             self.file.replace(self.folder / "state.unreadable.json")
             return State(), True

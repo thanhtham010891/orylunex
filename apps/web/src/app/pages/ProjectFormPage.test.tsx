@@ -7,6 +7,16 @@ import { keys } from "../../shared/api/keys";
 import { fakeApi, renderApp } from "../../shared/test/render";
 import { EditProjectPage, NewProjectPage } from "./ProjectFormPage";
 
+const TEAM = {
+  lead: { id: 9, name: "lead-bot", disabled: false },
+  teammates: [],
+  max_teammates: 6,
+  models: ["opus", "sonnet"],
+  made: 0,
+  max_made: 50,
+  version: 3,
+};
+
 describe("ProjectFormPage", () => {
   it("creates a project and opens it", async () => {
     const calls = fakeApi({
@@ -170,6 +180,9 @@ describe("ProjectFormPage", () => {
         "GET /api/projects/3": () => projects[0],
         "GET /api/projects/4": () => projects[1],
         "GET /api/agents": () => [],
+        "GET /api/projects/3/team": () => TEAM,
+        "GET /api/projects/4/team": () => TEAM,
+        "GET /api/proposals": () => [],
         "GET /api/agents/settings": () => ({ mcp_url: null }),
       });
       const page = (
@@ -181,7 +194,7 @@ describe("ProjectFormPage", () => {
         </>
       );
       renderApp(page, { route: "/projects/3/edit", path: "*", data: [[keys.session, makeSession({ access })]] });
-      return screen.findByRole("button", { name: "Pause agents" });
+      return screen.findByText(/is the project manager/);
     };
 
     it("writes the file of the project's agents, for an admin, and closes when another project is shown", async () => {

@@ -3,6 +3,7 @@
 import http.client
 import logging
 import socket
+import sqlite3
 import threading
 import time
 
@@ -10,10 +11,13 @@ import anyio
 import pytest
 from signing import KEY_HEADER, make_app, signed_in
 
+from orylunex.agents import proposal_executor
 from orylunex.core import live as module
 from orylunex.core import serving
 from orylunex.core.db import Database
 from orylunex.core.live import RING, Live, TooManyStreamsError
+from orylunex.proposals.models import Basis
+from orylunex.services import build_services
 
 
 @pytest.fixture
@@ -63,6 +67,25 @@ def test_a_stream_rings_at_once_then_after_a_write_and_says_it_is_there_meanwhil
 
     follow(path, talk)
     db.close()
+
+
+def test_a_proposal_that_is_shown_rings_nobody(path):
+    """Each page rung asks for it again: they would go round for ever."""
+    db = Database(path)
+    try:
+        files = path.with_name("files")
+        app = build_services(db, files, executor=proposal_executor(db, files))
+        project = app.projects.add("Work", code="WK")
+        pm = app.actors.add_agent("pm", {project.id: "pm"}).actor
+        call = {"project": "WK", "tasks": [{"title": "Beta", "type": "milestone", "due": "2026-12-21"}]}
+        held, _ = app.proposals.propose(project.id, pm.id, "create_tasks", call, "Agreed", Basis())
+        with sqlite3.connect(path) as other:
+            before = other.execute("PRAGMA data_version").fetchone()
+            shown = app.proposals.show(held.id)[1]
+            assert [c["title"] for c in shown.changes] == ["Beta"]
+            assert other.execute("PRAGMA data_version").fetchone() == before
+    finally:
+        db.close()
 
 
 def test_a_stream_ends_when_its_session_does(path, fast):

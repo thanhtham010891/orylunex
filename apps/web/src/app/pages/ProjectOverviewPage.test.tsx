@@ -65,6 +65,15 @@ describe("ProjectOverviewPage", () => {
     expect(screen.queryByRole("button", { name: "Edit description" })).toBeNull();
   });
 
+  it("names the person who agreed to a description an agent proposed", async () => {
+    const by = change(1, 7, 12, "pm-bot");
+    const agreed = { ...by, changes: { ...by.changes, agreed_by: { id: 1, name: "Lan", kind: "human" } } };
+    open("Sell", "/projects/3", [agreed]);
+    fireEvent.click(await screen.findByRole("tab", { name: /^History/ }));
+    expect(await screen.findByText("Changed the description, agreed to by Lan")).toBeTruthy();
+    expect(screen.getByText(/pm-bot/)).toBeTruthy();
+  });
+
   it("says who paused the agents and who let them work again, among the changes of the description", async () => {
     open("Sell", "/projects/3", [
       pause(4, "agents_resumed", "Lan"),

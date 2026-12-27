@@ -14,88 +14,81 @@ ME = 1
 ANY_TOKEN = "oryl_x"  # where the token is not what is tested
 
 
-def test_overview_shows_the_team_and_who_you_are(agent):
-    seen = agent("overview")
-    assert seen["you"] == {"id": agent.agent.id, "name": "dev-bot", "kind": "agent"}
-    assert [a["name"] for a in seen["team"]] == ["Me", "dev-bot"]
+def test_overview_shows_the_team_and_who_you_are(do):
+    seen = do("overview")
+    assert seen["you"] == {"id": do.agent.id, "name": "pm-bot", "kind": "agent"}
+    assert [a["name"] for a in seen["team"]] == ["Me", "pm-bot"]
     assert all("role" not in a for a in seen["team"])
 
 
-def test_the_team_holds_the_person_and_the_agents_of_the_agent_s_projects(services, work, agent, connect):
+def test_the_team_holds_the_person_and_the_agents_of_the_agent_s_projects(services, work, do, join, connect):
     other = services.projects.add("Secret")
-    connect("viewer", name="neighbour")
-    connect(projects={other.id: "pm"}, name="stranger")
-    assert [a["name"] for a in agent("overview")["team"]] == ["Me", "dev-bot", "neighbour"]
+    join(do, "neighbour")
+    connect(projects=[other.id], name="stranger")
+    assert [a["name"] for a in do("overview")["team"]] == ["Me", "neighbour", "pm-bot"]
 
 
-def test_claiming_takes_an_open_task_and_starts_it(services, add, agent):
+def test_claiming_takes_an_open_task_and_starts_it(services, add, do):
     task = add("Build")
-    answer = agent("claim_task", id=task.id, version=task.version)
-    assert answer["task"]["assignee"] == {"id": agent.agent.id, "name": "dev-bot"}
+    answer = do("claim_task", id=task.id, version=task.version)
+    assert answer["task"]["assignee"] == {"id": do.agent.id, "name": "pm-bot"}
     assert answer["task"]["status"] == "in_progress"
     [event, _created], _ = services.task_queries.history(task.stored_id)
-    assert event.actor == {"id": agent.agent.id, "name": "dev-bot", "kind": "agent"}
+    assert event.actor == {"id": do.agent.id, "name": "pm-bot", "kind": "agent"}
     assert event.via == "assistant"
 
 
-def test_a_task_of_someone_else_is_not_taken(add, agent):
+def test_a_task_of_someone_else_is_not_taken(add, do):
     task = add("Build", assignee_id=ME)
     with pytest.raises(ToolError, match=r"Nothing was changed\. Task \d+ is assigned to Me"):
-        agent("claim_task", id=task.id, version=task.version)
+        do("claim_task", id=task.id, version=task.version)
 
 
-def test_claiming_a_task_changed_since_it_was_read_is_refused(services, add, agent):
+def test_claiming_a_task_changed_since_it_was_read_is_refused(services, add, do):
     task = add("Build")
     services.tasks.update(task.stored_id, title="Build it")
     with pytest.raises(ToolError, match="changed"):
-        agent("claim_task", id=task.id, version=task.version)
+        do("claim_task", id=task.id, version=task.version)
     assert services.tasks.get(task.stored_id).assignee_id is None
 
 
-def test_claiming_its_own_task_in_progress_keeps_it(services, add, agent):
-    task = add("Build", assignee_id=agent.agent.id)
+def test_claiming_its_own_task_in_progress_keeps_it(services, add, do):
+    task = add("Build", assignee_id=do.agent.id)
     done = services.tasks.update(task.stored_id, status="done")
-    answer = agent("claim_task", id=task.id, version=done.version)
+    answer = do("claim_task", id=task.id, version=done.version)
     assert answer["task"]["status"] == "done"  # only an open task is started
 
 
-def test_a_viewer_neither_claims_nor_comments(add, ask):
-    task = add("Build")
-    for tool, arguments in (("claim_task", {"version": 1}), ("add_comment", {"body": "hi"})):
-        with pytest.raises(ToolError, match="There is no tool named"):
-            ask(tool, id=task.id, **arguments)
-
-
-def test_find_tasks_by_assignee(services, add, agent):
-    mine = add("Mine", assignee_id=agent.agent.id)
+def test_find_tasks_by_assignee(services, add, do):
+    mine = add("Mine", assignee_id=do.agent.id)
     add("The person's", assignee_id=ME)
     nobodys = add("Nobody's")
-    services.tasks.add("Mine elsewhere", assignee_id=agent.agent.id)  # Home: outside
-    assert [t["id"] for t in agent("find_tasks", assignee="me")["tasks"]] == [mine.id]
-    assert [t["id"] for t in agent("find_tasks", assignee="none")["tasks"]] == [nobodys.id]
-    assert agent("find_tasks", assignee=ME)["total"] == 1
-    assert agent("find_tasks", assignee=999)["total"] == 0  # a filter, never a reference
+    services.tasks.add("Mine elsewhere", assignee_id=do.agent.id)  # Home: outside
+    assert [t["id"] for t in do("find_tasks", assignee="me")["tasks"]] == [mine.id]
+    assert [t["id"] for t in do("find_tasks", assignee="none")["tasks"]] == [nobodys.id]
+    assert do("find_tasks", assignee=ME)["total"] == 1
+    assert do("find_tasks", assignee=999)["total"] == 0  # a filter, never a reference
 
 
-def test_update_and_create_assign_tasks(services, work, agent, connect):
+def test_update_and_create_assign_tasks(services, work, do, connect):
     other = services.projects.add("Secret")
-    stranger = connect(projects={other.id: "pm"}, name="stranger")
-    made = agent("create_tasks", project="WK", tasks=[{"title": "T", "assignee_id": agent.agent.id}])["tasks"][0]
-    assert services.tasks.get(made["id"]).assignee_id == agent.agent.id
-    changed = agent("update_tasks", tasks=[{"id": made["id"], "version": made["version"], "assignee_id": None}])
+    stranger = connect(projects=[other.id], name="stranger")
+    made = do("create_tasks", project="WK", tasks=[{"title": "T", "assignee_id": do.agent.id}])["tasks"][0]
+    assert services.tasks.get(made["id"]).assignee_id == do.agent.id
+    changed = do("update_tasks", tasks=[{"id": made["id"], "version": made["version"], "assignee_id": None}])
     assert "assignee" not in changed["tasks"][0]
     for nobody in (77, stranger.agent.id):  # an agent of other projects is not there for this one
         with pytest.raises(ToolError, match=f"Actor {nobody} not found"):
-            agent("update_tasks", tasks=[{"id": made["id"], "version": 2, "assignee_id": nobody}])
+            do("update_tasks", tasks=[{"id": made["id"], "version": 2, "assignee_id": nobody}])
 
 
-def test_comments_are_read_whole_and_apart_from_the_history(services, add, agent):
+def test_comments_are_read_whole_and_apart_from_the_history(services, add, do):
     task = add("Build")
     services.comments.add(task.stored_id, "From the person")
-    assert agent("add_comment", id=task.id, body="x" * 2500) == {"commented": True}
-    seen = agent("get_task", id=task.id)
+    assert do("add_comment", id=task.id, body="x" * 2500) == {"commented": True}
+    seen = do("get_task", id=task.id)
     assert [c.get("by") for c in seen["comments"]] == [
-        {"id": agent.agent.id, "name": "dev-bot"},
+        {"id": do.agent.id, "name": "pm-bot"},
         {"id": 1, "name": "Me", "kind": "person"},
     ]
     assert seen["comments"][0]["body"] == "x" * 2000 + "…"
@@ -103,25 +96,25 @@ def test_comments_are_read_whole_and_apart_from_the_history(services, add, agent
     assert services.tasks.get(task.stored_id).version == 1
 
 
-def test_a_comment_needs_an_active_task(services, add, agent):
+def test_a_comment_needs_an_active_task(services, add, do):
     task = add("Build")
     services.tasks.delete(task.stored_id)
     with pytest.raises(ToolError, match=f"Task {task.id} not found"):
-        agent("add_comment", id=task.id, body="late")
+        do("add_comment", id=task.id, body="late")
 
 
-def test_the_history_says_which_agent_made_a_change(add, agent):
+def test_the_history_says_which_agent_made_a_change(add, do):
     task = add("Build")
-    agent("update_tasks", tasks=[{"id": task.id, "version": 1, "title": "Build it"}])
-    assert agent("get_task", id=task.id)["history"][0]["by"] == {"id": agent.agent.id, "name": "dev-bot"}
+    do("update_tasks", tasks=[{"id": task.id, "version": 1, "title": "Build it"}])
+    assert do("get_task", id=task.id)["history"][0]["by"] == {"id": do.agent.id, "name": "pm-bot"}
 
 
-def test_many_comments_never_hide_the_last_changes(services, add, agent):
+def test_many_comments_never_hide_the_last_changes(services, add, do):
     task = add("Build")
     services.tasks.update(task.stored_id, title="Build it")
     for i in range(12):
-        agent("add_comment", id=task.id, body=f"note {i}")
-    seen = agent("get_task", id=task.id)
+        do("add_comment", id=task.id, body=f"note {i}")
+    seen = do("get_task", id=task.id)
     assert [e["type"] for e in seen["history"]] == ["updated", "created"]
     assert "history_left_out" not in seen
     assert (len(seen["comments"]), seen["comments_left_out"]) == (5, 7)
@@ -138,12 +131,12 @@ def org(tmp_path):
 
 
 def add_agent(path, name="dev-bot", projects=None):
-    """An agent added by the person (`orylunex actor add`), a developer of a project P: its id and its token."""
+    """An agent added by the person (`orylunex actor add`), the PM of a project P: its id and its token."""
     db = Database(path)
     try:
         base = build_services(db, path.parent / "files")
         if projects is None:
-            projects = {base.projects.add(f"P {name}").id: "developer"}
+            projects = {base.projects.add(f"P {name}").id: "pm"}
         added = base.actors.add_agent(name, projects)
     finally:
         db.close()
@@ -222,23 +215,23 @@ def test_wrong_limits_are_refused(org, monkeypatch, capsys, options, message):
 
 def test_the_files_of_an_agent_count_toward_the_limit_of_all_files(org, monkeypatch):
     """ORYLUNEX_MAX_FILES_MB holds for what an agent attaches as for the web UI."""
-    import orylunex.cli
+    import orylunex.agents
 
     seen = []
-    real = orylunex.cli.build_services
+    real = orylunex.agents.build_services
 
     def recording(*args, **kwargs):
         seen.append(kwargs.get("max_files_bytes"))
         return real(*args, **kwargs)
 
     monkeypatch.setenv("ORYLUNEX_MAX_FILES_MB", "3")
-    monkeypatch.setattr(orylunex.cli, "build_services", recording)
+    monkeypatch.setattr(orylunex.agents, "build_services", recording)
     public_id, token = add_agent(org)
     assert mcp(org, monkeypatch, "--as", public_id, token=token) == 0
     assert seen == [3 * 1024 * 1024]
 
 
-@pytest.mark.parametrize("change", ["disable", "new token", "no project", "viewer", "project deleted"])
+@pytest.mark.parametrize("change", ["disable", "new token", "no project", "project deleted"])
 def test_an_open_connection_follows_the_agent_s_access_at_each_call(org, monkeypatch, change):
     """Over stdio, each request authenticates again and reads the memberships again: a change by the person holds
     at the next call, without a restart."""
@@ -247,7 +240,7 @@ def test_an_open_connection_follows_the_agent_s_access_at_each_call(org, monkeyp
     db = Database(org)
     project = build_services(db, org.parent / "files").projects.add("P", code="PP")
     db.close()
-    public_id, token = add_agent(org, projects={project.id: "developer"})
+    public_id, token = add_agent(org, projects={project.id: "pm"})
     seen = []
 
     def change_it():
@@ -260,8 +253,6 @@ def test_an_open_connection_follows_the_agent_s_access_at_each_call(org, monkeyp
                 base.actors.new_token(public_id)
             elif change == "no project":
                 base.actors.set_access(public_id, projects={})
-            elif change == "viewer":
-                base.actors.set_access(public_id, projects={project.id: "viewer"})
             else:
                 base.projects.delete(project.id)
         finally:
@@ -288,7 +279,7 @@ def test_an_open_connection_follows_the_agent_s_access_at_each_call(org, monkeyp
     if change in ("disable", "new token"):
         assert seen[2] == "Something went wrong in Orylunex, and nothing was changed."
     else:
-        assert "create_tasks" not in seen[2]  # a viewer, or in no project: reading tools only
+        assert "create_tasks" not in seen[2]  # in no project: reading tools only
         assert seen[3] == "There is no tool named create_tasks"
 
 
@@ -299,4 +290,4 @@ def test_an_agent_in_no_project_connects_and_sees_nothing(org, monkeypatch):
     seen = []
     monkeypatch.setattr(server, "serve_stdio", lambda gateway, credentials, first: seen.append(first.instructions))
     assert mcp(org, monkeypatch, "--as", public_id, token=token) == 0
-    assert "You can only read" in seen[0]
+    assert "You are in no project" in seen[0]

@@ -23,9 +23,9 @@ AGENT = Actor(
     kind=ActorKind.AGENT,
     created_at=datetime(2026, 12, 1, tzinfo=UTC),
     public_id="act_00000005",
-    projects={1: "pm", 3: "viewer"},
+    projects={1: "pm", 3: "teammate"},
 )
-# Project 1 (AA, pm), 2 (ZU, outside), 3 (CC, viewer); Home is None.
+# Project 1 (AA, pm), 2 (ZU, outside), 3 (CC, teammate); Home is None.
 TASKS = {10: 1, 11: 1, 20: 2, 30: 3, 40: None}
 STATUSES = {100: 1, 200: 2, 300: 3}
 ATTACHMENTS = {1000: 1, 2000: 2}
@@ -44,13 +44,16 @@ class FakeLookup:
     def attachments(self, ids):
         return {i: ATTACHMENTS[i] for i in ids if i in ATTACHMENTS}
 
+    def proposals(self, ids):
+        return {}
+
     def actors(self, ids, projects):
         return set(ids) & ACTORS
 
 
 @pytest.fixture
 def membership():
-    return Membership.of(AGENT, [(1, "pm", "AA"), (3, "viewer", "cc")])
+    return Membership.of(AGENT, [(1, "pm", "AA"), (3, "teammate", "cc")])
 
 
 # ---------------- Membership ----------------
@@ -64,38 +67,41 @@ def test_a_membership_answers_by_project_and_by_code(membership):
         None,
     )
     assert [membership.resolve_code(c) for c in ("aa", " AA ", "Cc")] == [1, 1, 3]
-    assert (membership.code_of(3), membership.writes_anywhere(), membership.plans_anywhere()) == ("CC", True, True)
+    assert (membership.code_of(3), membership.leads()) == ("CC", True)
     for code in ("ZU", "home", "zz"):
         with pytest.raises(ToolError, match=f"^Project {code.upper()} not found$"):
             membership.resolve_code(code)
 
 
 def test_the_key_changes_with_any_membership_role_code_or_version(membership):
-    same = Membership.of(AGENT, [(3, "viewer", "CC"), (1, "pm", "AA")])
+    same = Membership.of(AGENT, [(3, "teammate", "CC"), (1, "pm", "AA")])
     assert same.key == membership.key
     for other in (
         Membership.of(AGENT, [(1, "pm", "AA")]),
-        Membership.of(AGENT, [(1, "developer", "AA"), (3, "viewer", "CC")]),
-        Membership.of(AGENT, [(1, "pm", "AB"), (3, "viewer", "CC")]),
-        Membership.of(Actor(**{**AGENT.__dict__, "version": 2}), [(1, "pm", "AA"), (3, "viewer", "CC")]),
+        Membership.of(AGENT, [(1, "deputy", "AA"), (3, "teammate", "CC")]),
+        Membership.of(AGENT, [(1, "pm", "AB"), (3, "teammate", "CC")]),
+        Membership.of(Actor(**{**AGENT.__dict__, "version": 2}), [(1, "pm", "AA"), (3, "teammate", "CC")]),
     ):
         assert other.key != membership.key
 
 
-def test_no_project_reaches_nothing_and_writes_nowhere():
+def test_no_project_reaches_nothing_and_leads_nowhere():
     alone = Membership.of(AGENT, [])
-    assert (alone.projects, alone.writes_anywhere(), alone.plans_anywhere()) == (frozenset(), False, False)
+    assert (alone.projects, alone.leads()) == (frozenset(), False)
 
 
 def test_a_role_allows_what_it_allows(membership):
     membership.check_role("trash_tasks", True, 1)
     membership.check_role("find_tasks", False, 3)
-    with pytest.raises(ToolError, match=r"^You are a viewer in project CC: create_tasks is not allowed there$"):
+    with pytest.raises(ToolError, match=r"^You are a teammate in project CC: create_tasks is not allowed there$"):
         membership.check_role("create_tasks", True, 3)
-    developer = Membership.of(AGENT, [(1, "developer", "AA")])
-    developer.check_role("update_tasks", True, 1)
-    with pytest.raises(ToolError, match="You are a developer in project AA: create_plan"):
-        developer.check_role("create_plan", True, 1)
+    teammate = Membership.of(AGENT, [(1, "teammate", "AA")])
+    assert not teammate.leads()
+    teammate.check_role("update_tasks", True, 1)
+    with pytest.raises(ToolError, match="You are a teammate in project AA: create_plan"):
+        teammate.check_role("create_plan", True, 1)
+    with pytest.raises(ToolError, match="You are a teammate in project AA: team_status"):
+        teammate.check_role("team_status", False, 1)
 
 
 # ---------------- the input guard ----------------
@@ -177,9 +183,9 @@ def test_an_outside_reference_fails_as_one_that_does_not_exist(membership, data,
 
 
 def test_the_role_is_checked_where_each_reference_is(membership):
-    check(membership, "update_tasks", True, changes=[{"id": 10}])
-    with pytest.raises(ToolError, match="You are a viewer in project CC: update_tasks"):
-        check(membership, "update_tasks", True, changes=[{"id": 10}, {"id": 30}])
+    check(membership, "trash_tasks", True, changes=[{"id": 10}])
+    with pytest.raises(ToolError, match="You are a teammate in project CC: trash_tasks"):
+        check(membership, "trash_tasks", True, changes=[{"id": 10}, {"id": 30}])
 
 
 # ---------------- the redaction of the history ----------------
@@ -287,11 +293,11 @@ def test_a_member_view_never_reads_outside_the_agent_s_projects(services):
 
     mine = services.projects.add("Mine", code="MI")
     other = services.projects.add("Other", code="OT")
-    agent = services.actors.add_agent("viewer-bot", {mine.id: "viewer"}).actor
+    agent = services.actors.add_agent("lead-bot", {mine.id: "pm"}).actor
     outside = services.tasks.add("Outside", project_id=other.id)
     inside = services.tasks.add("Inside", project_id=mine.id)
     attached = services.attachments.add(outside.id, "o.txt", b"o")
-    view = MemberView(features_of(services), Membership.of(agent, [(mine.id, "viewer", "MI")]))
+    view = MemberView(features_of(services), Membership.of(agent, [(mine.id, "pm", "MI")]))
     for project in (ProjectsIn(frozenset({other.id})), None, other.id):
         with pytest.raises(RuntimeError, match="agent's projects only"):
             view.find(TaskSearch(project=project), Page(limit=10))

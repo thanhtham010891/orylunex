@@ -4,8 +4,12 @@ to the references the input guard resolved; outside a call, a tool reaches nothi
 import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import Any
 
+from orylunex.actors.session_token_repository import SessionToken
+from orylunex.assistant.access.gate import Held
 from orylunex.assistant.access.membership import Membership
+from orylunex.assistant.access.records import RunnerRecords
 from orylunex.assistant.access.refs import Resolved
 from orylunex.assistant.access.view import MemberView
 from orylunex.assistant.access.writes_view import FileShelf, MemberWrites
@@ -20,13 +24,19 @@ class Access:
     one binding is live at a time."""
 
     def __init__(
-        self, features: Features, seen: SeenMarks | None = None, left: Callable[[Membership], int] | None = None
+        self,
+        features: Features,
+        seen: SeenMarks | None = None,
+        left: Callable[[int], int] | None = None,
+        session: SessionToken | None = None,
     ):
-        """`left`: how many changes the agent may still make today."""
+        """`left`: how many changes the agents of a project may still make today. `session`: the one all its calls are
+        of, when a runner opened it."""
         self._f = features
         self.files = FileShelf(features)
         self._seen = seen
         self._left = left
+        self._since = session.created_at if session is not None and session.kind == "work" else None
         self._scope: int | None = None
         self._bound: tuple[MemberView, MemberWrites, Resolved] | None = None
         self._later: list[Later] | None = None
@@ -35,19 +45,38 @@ class Access:
         return MemberView(self._f, membership)
 
     @contextmanager
-    def bound(self, view: MemberView, resolved: Resolved, scope: int | None = None) -> Iterator[list[Later]]:
+    def bound(
+        self, view: MemberView, resolved: Resolved, scope: int | None = None, *, replaying: bool = False
+    ) -> Iterator[list[Later]]:
         """Within it, the tools reach the agent's projects through `view` and `writes`. Refusals of the services
         name only the tasks of those projects (DependencyService.visible_to). It gives the list of the writes the
         call left for after its answer (`later`). `scope`: the one task the call may write on, if its session has
-        one."""
+        one. `replaying`: the call of a proposal runs (writes_view.py)."""
         with self._f.dependencies.visible_to(view.membership.projects):
             later: list[Later] = []
-            self._bound, self._later = (view, MemberWrites(self._f, view, scope), resolved), later
+            writes = MemberWrites(self._f, view, scope, replaying=replaying, since=self._since)
+            self._bound = (view, writes, resolved)
+            self._later = later
             self._scope = scope
             try:
                 yield later
             finally:
                 self._bound, self._later, self._scope = None, None, None
+
+    def propose(self, tool: str, call: dict[str, Any], held: Held) -> dict[str, Any]:
+        """Keeps a call that has to be agreed first, and what its agent is answered."""
+        made, replaced = self._f.proposals.propose(
+            held.project_id,
+            self.membership.agent.id,
+            tool,
+            call,
+            held.why,
+            held.basis,
+            state=held.state,
+            commit=held.commit,
+        )
+        answer: dict[str, Any] = {"saved": False, "proposal": made.id, "waits_for": made.waits_for}
+        return answer | ({"replaces": replaced} if replaced else {})
 
     def later(self, write: Later) -> None:
         """Run `write` once the call's answer is built and checked, in a short write of its own (Database.try_write);
@@ -67,10 +96,10 @@ class Access:
         """The one task the calling session works on; None: a session of the whole agent."""
         return self._scope
 
-    def changes_left(self) -> int:
+    def changes_left(self, project_id: int) -> int:
         if self._left is None:
             raise RuntimeError("This access counts no changes")
-        return self._left(self.membership)
+        return self._left(project_id)
 
     def _get(self) -> tuple[MemberView, MemberWrites, Resolved]:
         if self._bound is None:
@@ -84,6 +113,11 @@ class Access:
     @property
     def writes(self) -> MemberWrites:
         return self._get()[1]
+
+    @property
+    def records(self) -> RunnerRecords:
+        """What a runner says of its work: for the internal tools that keep records."""
+        return RunnerRecords(self._f, self.view)
 
     @property
     def resolved(self) -> Resolved:

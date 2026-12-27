@@ -27,12 +27,12 @@ def test_overview(services, work, add, ask):
     assert answer["working_days"] == ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
     assert answer["holidays"] == [{"date": "2027-01-01", "name": "New Year"}]
     [shown] = answer["projects"]
-    assert (shown["code"], shown["name"], shown["description"], shown["role"]) == ("WK", "Work", "New site", "viewer")
+    assert (shown["code"], shown["name"], shown["description"], shown["role"]) == ("WK", "Work", "New site", "pm")
     assert (shown["tasks"], shown["unfinished"]) == (2, 1)
     assert "id" not in shown
     assert [s["category"] for s in shown["statuses"]] == ["open", "in_progress", "pending", "done"]
     assert "home" not in answer
-    assert answer["you"] == {"id": ask.agent.id, "name": "viewer-bot", "kind": "agent"}
+    assert answer["you"] == {"id": ask.agent.id, "name": "pm-bot", "kind": "agent"}
     assert answer["overdue"] == 1
     assert titles({"tasks": answer["most_overdue"]}) == ["Late"]
 
@@ -40,7 +40,7 @@ def test_overview(services, work, add, ask):
 def test_an_agent_in_no_project_sees_an_empty_organization(services, connect):
     services.tasks.add("Loose")
     services.tasks.add("Elsewhere", project_id=services.projects.add("Other").id)
-    alone = connect(projects={})
+    alone = connect(projects=[])
     answer = alone("overview")
     assert ("projects" not in answer, answer["overdue"]) == (True, 0)
     assert alone("find_tasks") == {"total": 0, "tasks": []}
@@ -64,7 +64,7 @@ def test_find_tasks_in_some_projects_by_code(services, work, add, connect):
     add("Back")
     services.tasks.add("Front", project_id=other.id)
     services.tasks.add("Hidden", project_id=outside.id)
-    agent = connect(projects={work.id: "viewer", other.id: "developer"})
+    agent = connect(projects=[work.id, other.id])
     assert titles(agent("find_tasks")) == ["Back", "Front"]
     assert titles(agent("find_tasks", projects=["fe"])) == ["Front"]
     assert titles(agent("find_tasks", projects=["WK", "FE"])) == ["Back", "Front"]

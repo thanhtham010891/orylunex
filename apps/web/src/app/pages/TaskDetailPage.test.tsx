@@ -23,6 +23,8 @@ describe("TaskDetailPage", () => {
     renderApp(<TaskDetailPage />, { route: "/tasks/3", path: "/tasks/:taskId" });
     // Nothing was answered yet.
     expect(calls.map((c) => c.path).sort()).toEqual([
+      "/api/projects",
+      "/api/proposals",
       "/api/questions",
       "/api/tasks/3",
       "/api/tasks/3/attachments",
@@ -30,6 +32,53 @@ describe("TaskDetailPage", () => {
       "/api/tasks/3/history",
       "/api/tasks/3/mentions",
     ]);
+  });
+
+  it("offers the agents of the project's team only, as nobody runs another one there", async () => {
+    fakeApi({
+      ...quiet,
+      "GET /api/tasks/3": () => ({
+        body: makeTask({
+          id: 3,
+          project_id: 1,
+          project: { id: 1, name: "Web", color: "red" },
+          assignee: { id: 3, name: "web-1", kind: "agent" },
+        }),
+      }),
+      "GET /api/actors": () => [
+        { id: 1, name: "alice", kind: "human", disabled: false },
+        ...["lead-bot", "web-1", "off-1", "dismissed-1", "web-2"].map((name, i) => ({
+          id: i + 2,
+          name,
+          kind: "agent",
+        })),
+      ],
+      "GET /api/projects/1/team": () => ({
+        lead: { id: 2, name: "lead-bot", disabled: false },
+        teammates: [
+          { id: 3, name: "web-1", disabled: false },
+          { id: 4, name: "off-1", disabled: true },
+          { id: 6, name: "web-2", disabled: false },
+        ],
+      }),
+    });
+    renderApp(<TaskDetailPage />, { route: "/tasks/3", path: "/tasks/:taskId" });
+    const select = await screen.findByLabelText("Assignee");
+    await waitFor(() =>
+      expect(
+        within(select)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual(["Nobody", "alice", "lead-bot", "web-1", "web-2"]),
+    );
+    // In a comment: those a call reaches, the PM and the teammate at work on the task.
+    fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "@", selectionStart: 1 } });
+    const called = screen.getByRole("listbox", { name: "Agents to call" });
+    expect(
+      within(called)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["@2lead-bot", "@3web-1"]);
   });
 
   it("shows the description as markdown", async () => {

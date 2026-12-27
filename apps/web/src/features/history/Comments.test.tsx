@@ -30,6 +30,36 @@ describe("Comments", () => {
     expect(box.value).toBe("After #12 ");
   });
 
+  it("offers the agents of the project by name once @ is typed, and writes the number of the one chosen", async () => {
+    fakeApi({
+      "GET /api/tasks/1/history": () => ({ total: 0, body: [] }),
+      "GET /api/actors": () => [
+        { id: 1, name: "You", kind: "human" },
+        { id: 2, name: "site-pm", kind: "agent" },
+        { id: 3, name: "Site-dev", kind: "agent" },
+        { id: 4, name: "site-other", kind: "agent" },
+        { id: 12, name: "site-3", kind: "agent" },
+      ],
+    });
+    renderApp(<Comments task={{ id: 1 }} agents={[2, 12, 3]} />);
+    const box = screen.getByLabelText<HTMLTextAreaElement>("Comment");
+    const type = (value: string) => fireEvent.change(box, { target: { value, selectionStart: value.length } });
+    const offered = () => screen.queryAllByRole("option").map((o) => o.textContent);
+    type("Hi @");
+    await waitFor(() => expect(offered()).toEqual(["@2site-pm", "@12site-3", "@3Site-dev"]));
+    expect(screen.getByRole("listbox", { name: "Agents to call" })).toBeTruthy();
+    type("Hi @3"); // the agent of that number before one named so
+    expect(offered()).toEqual(["@3Site-dev", "@12site-3"]);
+    type("me@site");
+    expect(offered()).toEqual([]);
+    type("Hi @site-d");
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 }); // it ends a word being composed
+    expect(box.value).toBe("Hi @site-d");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box.value).toBe("Hi @3 ");
+    expect(offered()).toEqual([]);
+  });
+
   it("asks before leaving with a comment that is not sent", async () => {
     fakeApi({ "GET /api/tasks/1/history": () => ({ total: 0, body: [] }) });
     const page = (

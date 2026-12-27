@@ -42,6 +42,13 @@ def presence_state(row: Presence | None, now: datetime) -> PresenceState:
     return "not_seen"
 
 
+def teammate_state(leads: list[Presence | None], now: datetime) -> PresenceState:
+    """Of a teammate no runner says is at work. It works in the sessions of a runner only, so it waits as long as the
+    runner of its PM asks: `leads`, the rows of the PMs of its projects."""
+    asked = [row.asked_at for row in leads if row is not None and row.asked_at is not None]
+    return "waiting" if any(now - at <= GONE_AFTER for at in asked) else "not_seen"
+
+
 @dataclass
 class Health:
     """What a PM reads of how one project goes, beyond its counts: task ids, the most urgent first, and totals."""
@@ -115,25 +122,33 @@ class TeamQueries:
 
     def presence(self, project: int | None = None) -> list[AgentPresence]:
         """Every agent (of `project`, when given) as its card shows it: its state, when it was last seen, and
-        whether `has_work` would find work for it now, counted over its active projects (not paused, its role not
-        viewer; only `project`, when given): never for a disabled agent, which cannot connect. The same number of
-        statements for any number of agents."""
+        whether `has_work` would find work for it now, counted over its active projects (not paused;
+        only `project`, when given): never for a disabled agent, which cannot connect. The same number of statements for
+        any number of agents."""
         now = self._clock()
         agents = [
             a for a in self._actors.list() if a.kind == ActorKind.AGENT and (project is None or project in a.projects)
         ]
-        rows = self._presence.of(a.id for a in agents)
-        paused = {
-            p
-            for p, (_, stopped) in self._actors.project_states({p for a in agents for p in a.projects}).items()
-            if stopped
-        }
+        states = self._actors.project_states({p for a in agents for p in a.projects})
+        paused = {p for p, (_, stopped) in states.items() if stopped}
+        pms = {p: pm for p, (pm, _) in states.items() if pm is not None}
+        rows = self._presence.of({a.id for a in agents} | set(pms.values()))
+
+        def state(agent: Actor) -> PresenceState:
+            if agent.id in at_work:
+                return "working"
+            if agent.disabled_at is not None:
+                return "not_seen"
+            if agent.projects and all(role == Role.TEAMMATE.value for role in agent.projects.values()):
+                return teammate_state([rows.get(pms[p]) for p in agent.projects if p in pms], now)
+            return presence_state(rows.get(agent.id), now)
+
         active = [
             (a.id, p, role)
             for a in agents
             if a.disabled_at is None
             for p, role in a.projects.items()
-            if role != Role.VIEWER.value and p not in paused and (project is None or p == project)
+            if p not in paused and (project is None or p == project)
         ]
         counts = self._team.actionable_counts([(a, p) for a, p, _ in active])
         waiting = self._team.pm_waiting(cutoff(now), [(a, p) for a, p, role in active if role == Role.PM.value])
@@ -142,7 +157,7 @@ class TeamQueries:
         return [
             AgentPresence(
                 a.id,
-                "working" if a.id in at_work else presence_state(rows.get(a.id), now),
+                state(a),
                 seen.get(a.id),
                 max(0, (now - seen[a.id]) // timedelta(minutes=1)) if a.id in seen else None,
                 counts.get(a.id, 0) + waiting.get(a.id, 0) > 0,

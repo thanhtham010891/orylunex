@@ -3,8 +3,9 @@
 import subprocess
 
 STEERING = "CLAUDE.md"
-PM, DEV, LEAD, TESTER = "act_pm000000", "act_dev00000", "act_lead0000", "act_test0000"
-NEXT = {"To do": "Review", "In progress": "Review", "Review": "Testing", "Testing": "Ready to merge"}
+PM, DEV, REVIEWER = "act_pm000000", "act_dev00000", "act_rev00000"
+NUMBERS = {PM: 1, DEV: 2, REVIEWER: 3}
+TODO, DOING, REVIEW, ACCEPTANCE = "To do", "In progress", "Review", "Acceptance"
 
 
 def git(folder, *args):
@@ -28,95 +29,141 @@ def commit(folder, name, text, message="work"):
 
 
 class World:
+    """A lead, a coder and a reviewer: the first hands to the second, who hands to the lead, who closes the task;
+    a closing waits for its merge when the task has code. Refusals are those of the server."""
+
     def __init__(self, team, milestones):
         self.team = team
-        self.does = {a.does: a.id for a in team.agents}
-        self.numbers = {a.id: n for n, a in enumerate(team.agents, 1)}
+        self.mates = {DEV: ["dev", "sonnet"], REVIEWER: ["reviewer", "sonnet"]}
+        self.next = {TODO: (REVIEW, REVIEWER), DOING: (REVIEW, REVIEWER), REVIEW: (ACCEPTANCE, PM)}
         self.tasks, self.event = {}, 100
         self.milestones = list(milestones)
-        self.approved: set[int] = set()
-        self.next = NEXT
-        self.statuses = ["To do", "In progress", "Review", "Testing", "Ready to merge", "Ready for acceptance"]
         self.paused, self.hidden = False, set()
-        self.pm = {"turn": 1, "activity": 1, "brief": "b", "handover": [], "held": 0}
+        self.pm = {"turn": 1, "activity": 1, "brief": "b", "held": 0}
+        self.decided, self.proposals, self.waits_person = 0, 0, 0
+        self.closing = {}  # by task: its proposal, and the commit that is to be merged
+        self.codes, self.unreported = {}, set()
+        self.given_back, self.finished, self.failed = [], [], set()
         for milestone, tasks in milestones.items():
             for task in tasks:
-                self.add(task, milestone, "To do", self.does["develop"])
+                self.add(task, milestone, TODO, DEV)
 
     def add(self, task, milestone, status, agent):
         self.event += 1
-        self.tasks[task] = {
-            "id": task,
-            "milestone": milestone,
-            "status_name": status,
-            "agent": agent,
-            "turn": self.event,
-            "waits": None,
-        }
+        row = {"id": task, "milestone": milestone, "status_name": status, "agent": agent}
+        self.tasks[task] = row | {"turn": self.event, "person": 0, "waits": None}
 
     def move(self, task, status, agent):
         self.event += 1
         self.tasks[task] |= {"status_name": status, "agent": agent, "turn": self.event}
+        if agent == PM:
+            self.pm["turn"] = self.event
 
     def comment(self, task):
+        """By a person."""
         self.event += 1
-        self.tasks[task]["turn"] = self.event
+        self.tasks[task] |= {"turn": self.event, "person": self.event}
 
     def finish(self, task):
+        self.finished.append(task)
         self.tasks.pop(task)
+        self.closing.pop(task, None)
+        self.unreported.discard(task)
 
     def pass_on(self, task, *, back=False):
-        """What a session that did its step does."""
+        """What a session that did its part does."""
         row = self.tasks.get(task)
-        if row is None:
+        if row is None or row["agent"] == PM:
             return
-        if back and row["status_name"] not in ("To do", "In progress"):
-            self.move(task, "In progress", self.does["develop"])
-        elif row["status_name"] in self.next:
-            status = self.next[row["status_name"]]
-            self.move(task, status, self.does["test" if status == "Testing" else "review"])
+        if back and row["status_name"] == REVIEW:
+            self.move(task, DOING, DEV)
         else:
-            self.move(task, "Ready for acceptance", self.does["plan"])
-            self.pm["turn"] = self.event
+            self.move(task, *self.next[row["status_name"]])
 
     def pm_works(self):
         for task, row in list(self.tasks.items()):
-            # Not one on hold: it may have come while this session, begun before, was still at work.
-            if row["agent"] == self.does["plan"] and row["status_name"] == "Ready for acceptance":
-                self.finish(task)
+            if row["agent"] != PM or row["status_name"] != ACCEPTANCE or task in self.closing:
+                continue
+            if task in self.failed:  # its merge: back to who can settle it
+                self.failed.discard(task)
+                self.move(task, DOING, DEV)
+            elif task not in self.unreported:  # Orylunex refuses it before
+                self.close(task)
         self.milestones = [m for m in self.milestones if self.left(m)]  # approved at once
+
+    def close(self, task):
+        """By the lead: at once without code, else once it is merged."""
+        self.proposals += 1
+        self.closing[task] = [self.proposals, None if task in self.unreported else self.codes.get(task)]
+        self._settle(task)
+
+    def _settle(self, task):
+        if task in self.closing and task not in self.unreported:
+            if self.codes.get(task) is None:
+                self.finish(task)
+            else:
+                self.closing[task][1] = self.closing[task][1] or self.codes[task]
+
+    def report(self, task, commit):
+        self.unreported.discard(task)
+        self.codes[task] = commit
+        if task in self.closing and self.closing[task][1] not in (None, commit):  # not what was proposed
+            del self.closing[task]
+            self.decided += 1
+        self._settle(task)
+
+    def end_merge(self, proposal, **how):
+        task = next((t for t, (p, _) in self.closing.items() if p == proposal), None)
+        if task is None:
+            return {"state": "sent_back", "reason": "Not this way"}
+        if "commit" in how:
+            self.finish(task)
+            return {"state": "applied"}
+        del self.closing[task]
+        self.decided += 1
+        self.failed.add(task)
+        self.given_back.append((task, how))
+        return {"state": "void", "reason": "its merge failed"}
 
     def left(self, milestone):
         return [t for t in self.tasks.values() if t["milestone"] == milestone]
 
-    def answers(self):
+    def view(self):
         def shown(row):
-            keys = ("id", "status_name", "waits")
-            return {k: row[k] for k in keys} | {"assignee": self.numbers[row["agent"]]}
+            keys = ("id", "status_name", "waits", "person")
+            return {k: row[k] for k in keys} | {"assignee": NUMBERS.get(row["agent"])}
 
-        milestones = [
-            {"id": m, "tasks": 1, "open": [shown(t) for t in self.tasks.values() if t["milestone"] == m]}
-            for m in self.milestones
-        ]
-        loose = [shown(t) for t in self.tasks.values() if t["milestone"] is None]
-        found = {}
-        for agent in self.team.agents:
-            mine = [t for t in self.tasks.values() if t["agent"] == agent.id and t["id"] not in self.hidden]
-            found[agent.id] = {
-                "cursor": str(self.event),
-                "actor": self.numbers[agent.id],
-                "paused": self.paused,
-                "statuses": list(self.statuses),
-                "milestones": milestones,
-                "loose": loose,
-                "loose_left_out": 0,
-                "changes_left": 100,
-                "tasks": []
-                if agent.does == "plan"
-                else [
-                    {k: t[k] for k in ("id", "status_name", "milestone", "turn")} | {"priority": "high"} for t in mine
+        def mine(agent):
+            found = [t for t in self.tasks.values() if t["agent"] == agent and t["id"] not in self.hidden]
+            keys = ("id", "status_name", "milestone", "turn")
+            return [{k: t[k] for k in keys} | {"priority": "high"} for t in found if t["waits"] is None]
+
+        later = {*self.closing, *self.unreported}
+        held = self.pm["held"] + sum(t["agent"] == PM and t["id"] not in later for t in self.tasks.values())
+        agreed = [(t, p, c) for t, (p, c) in self.closing.items() if c and t not in self.unreported]
+        return {
+            "cursor": str(self.event),
+            "actor": NUMBERS[PM],
+            "paused": self.paused,
+            "statuses": [DOING, REVIEW, ACCEPTANCE],
+            "milestones": [{"id": m, "tasks": 1, "open": [shown(t) for t in self.left(m)]} for m in self.milestones],
+            "loose": [shown(t) for t in self.left(None)],
+            "loose_left_out": 0,
+            "changes_left": 100,
+            "tasks": [],
+            "pm": self.pm | {"held": held, "handover": [m for m in self.milestones if not self.left(m)]},
+            "team": {
+                "decided": self.decided,
+                "waits_person": self.waits_person,
+                "waits_to_end": sorted(self.closing),
+                "unreported": sorted(self.unreported),
+                "merges": [
+                    {"proposal": p, "task": t, "commit": c, "milestone": self.tasks[t]["milestone"]}
+                    for t, p, c in agreed
                 ],
-            }
-            if agent.does == "plan":
-                found[agent.id]["pm"] = self.pm | {"handover": [m for m in self.milestones if not self.left(m)]}
-        return found
+                "teammates": [
+                    {"id": NUMBERS[a], "agent": a, "name": name, "model": model, "tasks": mine(a)}
+                    for a, (name, model) in self.mates.items()
+                ],
+            },
+        }

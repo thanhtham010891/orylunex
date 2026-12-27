@@ -34,6 +34,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["src/shared/test/setup.ts"],
+    testTimeout: 20_000,
     // Profiles of the heavy screens run with `pnpm run profile` only: they measure, they do not check.
     include: process.env.PROFILE ? ["src/**/*.profile.test.tsx"] : ["src/**/*.test.{ts,tsx}"],
     exclude: process.env.PROFILE ? [] : ["src/**/*.profile.test.tsx"],

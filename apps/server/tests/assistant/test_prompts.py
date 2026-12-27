@@ -38,8 +38,9 @@ def asked(over_mcp):
 
 
 @pytest.fixture
-def reading(ask):
-    return ask
+def reading(connect):
+    """An agent that is the PM of no project."""
+    return connect(projects=[], name="no-bot")
 
 
 @pytest.fixture
@@ -51,13 +52,8 @@ def tools_of(call):
     return {tool.name for tool in call.gateway.session(call.credentials).tools()}
 
 
-def test_each_role_is_offered_its_work_cycle(reading, writing, agent, connect, offered, asked):
-    """One work cycle per role, offered when the agent holds that role in a project; `work_cycle` to every
-    agent with a role that writes."""
+def test_a_pm_is_offered_its_work_cycle_and_an_agent_in_no_project_is_not(reading, writing, offered, asked):
     assert [p.name for p in offered(reading)] == ["whats_blocking", "review_week"]
-    assert [p.name for p in offered(agent)] == ["work_cycle", "developer_cycle", "whats_blocking", "review_week"]
-    tester = connect("tester", name="test-bot")
-    assert [p.name for p in offered(tester)] == ["work_cycle", "tester_cycle", "whats_blocking", "review_week"]
     prompts = offered(writing)
     assert [(p.name, p.title) for p in prompts] == [
         ("work_cycle", "Work cycle"),
@@ -71,17 +67,15 @@ def test_each_role_is_offered_its_work_cycle(reading, writing, agent, connect, o
     with pytest.raises(MCPError, match="no request named plan_project"):
         asked(reading, "plan_project", {"goal": "A website"})
     with pytest.raises(MCPError, match="no request named pm_cycle"):
-        asked(agent, "pm_cycle")
+        asked(reading, "pm_cycle")
 
 
-def test_a_request_names_only_tools_the_connection_has(reading, writing, agent, connect):
+def test_a_request_names_only_tools_the_connection_has(reading, writing):
     """A request that sends the assistant to a missing tool would fail in the middle of the work."""
-    tester = connect("tester", name="test-bot")
-    by_role = {"pm": writing, "developer": agent, "tester": tester, None: reading}
     for prompt in PROMPTS:
         arguments = {a.name: "WEB" for a in prompt.arguments}
         text = prompt.message(arguments)
-        tools = tools_of(by_role[prompt.role])
+        tools = tools_of(writing if prompt.of_a_pm else reading)
         named = {name for name in tools_of(writing) | tools if f"`{name}`" in text}
         assert named, prompt.name
         assert named <= tools, prompt.name
@@ -90,19 +84,17 @@ def test_a_request_names_only_tools_the_connection_has(reading, writing, agent, 
 def test_the_arguments_go_into_the_message(writing, asked):
     goal = "Launch the new website, live on March 1"
     assert goal in asked(writing, "plan_project", {"goal": f"  {goal} "})
-    assert "Only an answer by a person" in asked(writing, "plan_project", {"goal": goal})
+    assert "a plan with a milestone waits until a person agreed" in asked(writing, "plan_project", {"goal": goal})
     assert "the project APP" in asked(writing, "whats_blocking", {"project": "app"})
     every = asked(writing, "whats_blocking")
     assert ("our work" in every, "change nothing" in every) == (True, True)
     assert "next 7 days" in asked(writing, "review_week", {})
 
 
-def test_the_pm_cycle_holds_the_approval_step(writing, asked):
-    """Approval goes through a question to the people, with the dry run attached; no answer is no."""
-    cycle = asked(writing, "pm_cycle")
-    for step in ("`dry_run`", "`attach_text`", "`Plan approval`", "`hash`", "`ask_human`", "No answer is no"):
-        assert step in cycle, step
-    assert "`pass_to_owner: true`" in cycle
+def test_no_request_asks_twice_for_an_approval(writing, asked):
+    """The server holds a milestone until a person agrees: no question asks for it as well."""
+    for name, given in (("pm_cycle", {}), ("work_cycle", {}), ("plan_project", {"goal": "x"})):
+        assert "Plan approval" not in asked(writing, name, given), name
 
 
 @pytest.mark.parametrize(
@@ -120,8 +112,6 @@ def test_wrong_arguments_are_refused(writing, asked, name, arguments, wrong):
     assert refused.value.code == INVALID_PARAMS
 
 
-@pytest.mark.parametrize("role", ["pm", "developer", "tester"])
-def test_each_work_cycle_is_the_text_people_copied(role):
+def test_the_work_cycle_is_the_text_people_copied():
     """A scheduled client often sends the text itself, copied: a change of it must show in review, to the byte."""
-    cycle = getattr(prompts, f"{role}_cycle")
-    assert cycle({}) + "\n" == (SNAPSHOTS / f"{role}_cycle.txt").read_text()
+    assert prompts.pm_cycle({}) + "\n" == (SNAPSHOTS / "pm_cycle.txt").read_text()

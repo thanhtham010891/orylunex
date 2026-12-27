@@ -1,8 +1,11 @@
 import { type DragEvent, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { AttachmentPanel, filesOf, useTextFiles } from "../../features/attachments";
+import { useAgentsToCall, useTeamAgents } from "../../features/agents";
 import { LinksPanel, ShiftFollowers } from "../../features/dependencies";
 import { ActivityList, Comments } from "../../features/history";
+import { useProjects } from "../../features/projects";
+import { TaskProposalLine, TaskProposals } from "../../features/proposals";
 import { TaskQuestions } from "../../features/questions";
 import { SessionSteps } from "../../features/sessions";
 import {
@@ -30,6 +33,9 @@ export function TaskDetailPage() {
 function TaskDetail({ id }: { id: number }) {
   const { data: task, isLoading, error } = useTask(id);
   useTaskPanels(id);
+  const agents = useTeamAgents(task?.project?.id);
+  const called = useAgentsToCall(task?.project?.id, task && isOpen(task) ? task.assignee?.id : undefined);
+  const project = useProjects().data?.find((p) => p.id === task?.project?.id);
   // Apart, so that each text says and waits for its own uploads only.
   const describing = useTextFiles(id);
   const commenting = useTextFiles(id);
@@ -93,11 +99,18 @@ function TaskDetail({ id }: { id: number }) {
           {task.assignee?.kind === "agent" && isOpen(task) && (
             <SessionSteps task={task.id} assignee={task.assignee.id} />
           )}
+          <TaskProposals task={task.id} of={project} />
           <TaskQuestions task={task.id} />
-          <Comments task={task} files={commenting} />
+          <Comments task={task} files={commenting} agents={called} />
         </div>
         {/* Below the large screen, one column: the properties come first, not under every comment. */}
-        <TaskProperties task={task} onDueMoved={setDueMoved} className="max-lg:order-first" />
+        <TaskProperties
+          task={task}
+          onDueMoved={setDueMoved}
+          waiting={<TaskProposalLine task={task.id} />}
+          agents={task.project ? agents : []}
+          className="max-lg:order-first"
+        />
       </div>
       <ShiftFollowers
         task={task}

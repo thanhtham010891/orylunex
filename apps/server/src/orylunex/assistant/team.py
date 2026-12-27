@@ -6,11 +6,11 @@ from typing import Annotated, Any
 
 from pydantic import Field, StrictBool, StrictInt, StrictStr, model_validator
 
-from orylunex.actors.models import Role
 from orylunex.assistant.access.binding import Access
 from orylunex.assistant.access.refs import ProjectCode, QuestionRef, TaskRef
 from orylunex.assistant.errors import EITHER_ANSWER
 from orylunex.assistant.inputs import Version
+from orylunex.assistant.proposals import proposal_view
 from orylunex.assistant.reads import Projects, brief_hash, chosen
 from orylunex.assistant.repository import Mark
 from orylunex.assistant.toolbox import Tool, ToolError, about
@@ -24,6 +24,7 @@ from orylunex.tasks.models import Page, ProjectsIn, TaskPatch, TaskSearch, TaskS
 
 MAX_MY_TASKS = 50
 MAX_MY_QUESTIONS = 20
+MAX_MY_PROPOSALS = 60
 MAX_ACTIVITY = 50
 MAX_ACTIVITY_HOURS = 24 * 30
 MAX_COMMENT_LENGTH = 10_000  # as comments/service.py
@@ -110,8 +111,7 @@ class Team:
         answered, answered_count = view.answered(projects, MAX_MY_QUESTIONS, read_at)
         for_me, for_me_count = view.questions_for_me(projects, MAX_MY_QUESTIONS)
         mentions, mentions_count = view.mentions_of_me(projects, MAX_MY_QUESTIONS, read_at)
-        bounds = {p: before[p].event_id if p in before else None for p in projects.ids}
-        comments, comments_count = view.comments_on_mine(projects, bounds, MAX_MY_QUESTIONS)
+        proposals = view.proposals_of_mine(projects, read_at)
         self._mark(projects, top, now)
         return compact(
             {
@@ -136,6 +136,10 @@ class Team:
                     )
                     for q in for_me
                 ],
+                "proposals": [
+                    proposal_view(p, view.membership.code_of(p.project_id), zone) for p in proposals[:MAX_MY_PROPOSALS]
+                ],
+                "proposals_left_out": max(0, len(proposals) - MAX_MY_PROPOSALS) or None,
                 "questions_for_you_left_out": for_me_count - len(for_me) or None,
                 "mentioned_you": [
                     compact(
@@ -149,31 +153,15 @@ class Team:
                     for event, title in mentions
                 ],
                 "mentioned_you_left_out": mentions_count - len(mentions) or None,
-                "comments_on_yours": [
-                    compact(
-                        {
-                            "task": {"id": event.task_id, "title": title},
-                            "by": actor_view(event.actor),
-                            "comment": _cut(str(event.changes.get("body", "")), MAX_MENTION_SHOWN),
-                            "at": local_time(event.created_at, zone) if event.created_at else None,
-                        }
-                    )
-                    for event, title in comments
-                ],
-                "comments_on_yours_left_out": comments_count - len(comments) or None,
             }
         )
 
     def _mark(self, projects: ProjectsIn, top: int, now: datetime) -> None:
         """Leaves the seen marks of the covered projects to be written after the answer (Access.later): those not
-        paused, where the agent is not a viewer, with `top` and `now`, the newest event id and the time
+        paused, with `top` and `now`, the newest event id and the time
         read before the data."""
         membership, seen = self._a.membership, self._a.seen
-        covered = {
-            p: r
-            for p, r in membership.roles.items()
-            if p in projects.ids and p not in membership.paused and r != Role.VIEWER.value
-        }
+        covered = {p: r for p, r in membership.roles.items() if p in projects.ids and p not in membership.paused}
         if not covered:
             return
         briefs = {p.id: p.description for p in self._a.view.projects() if p.id in covered}
@@ -277,9 +265,9 @@ class Team:
                 " yours of the last 7 days, or since your last `my_work` (`answered`: `by` is the PM that answered, or"
                 ' a person: `kind: "person"`). As a PM, the questions your team asked you (`questions_for_you`, the'
                 " oldest first, with the `question_id` that `answer_question` takes, and `escalates_at`, when it goes"
-                " to the people if you have not answered)."
-                " The comments that call you (`mentioned_you`), and the comments by others on your unfinished tasks"
-                " since your last `my_work` (`comments_on_yours`).",
+                " to the people if you have not answered), and your proposals that wait or were decided lately"
+                " (`proposals`, with the `reason` of one sent back or void; `get_proposal` shows one in full)."
+                " The comments that call you (`mentioned_you`): any other comment is not a request to you.",
                 MyWorkInput,
                 self.my_work,
             ),
@@ -306,9 +294,8 @@ class Team:
         return [
             Tool(
                 "claim_task",
-                "Take a task to work on: it is assigned to you and, if it is open, set in progress. Take an unassigned"
-                " one only when nothing is assigned to you, and one of your specialty. Refused if it is assigned to"
-                " someone else, or if it changed since you read it (read it again).",
+                "Take a task to work on: it is assigned to you and, if it is open, set in progress. Refused if it is"
+                " assigned to someone else, or if it changed since you read it (read it again).",
                 ClaimTaskInput,
                 self.claim_task,
                 writes=True,
@@ -317,8 +304,8 @@ class Team:
             Tool(
                 "release_task",
                 "Give back a task assigned to you that you cannot finish: it is assigned to nobody, goes back to the"
-                " project's first Open status if it was in progress, and `reason` is added as a comment, for the PM"
-                " and whoever takes it next. One change. Refused if it is not assigned to you, is finished, or changed"
+                " project's first Open status if it was in progress, and `reason` is added as a comment, for"
+                " whoever has it next. One change. Refused if it is not assigned to you, is finished, or changed"
                 " since you read it.",
                 ReleaseTaskInput,
                 self.release_task,
@@ -327,7 +314,8 @@ class Team:
             ),
             Tool(
                 "ask_human",
-                "Ask a question about a task, when the Brief, the tasks and their history do not answer. It goes to the"
+                "Ask a question about a task, when the Brief, the tasks and their history do not answer. As a PM"
+                " without a plan yet, make a task for what you need to know, and ask about it. The question goes to the"
                 " PM of the task's project (`to`: \"pm\"); the PM's own questions, and those of a project without an"
                 ' active PM, go to the people (`to`: "owner"). A question to the PM goes to the people if it is not'
                 " answered within 4 hours. Never ask again what waits or was answered (`my_work`). Do not wait for the"
@@ -362,7 +350,8 @@ class Team:
             Tool(
                 "add_comment",
                 "Comment on a task, in markdown: what you did, found or need, for the people and the other agents. The"
-                " task itself does not change. Never put secrets in a comment.",
+                " task itself does not change. To call someone, write `@` and their id (`get_brief.team`)."
+                " Never put secrets in a comment.",
                 AddCommentInput,
                 self.add_comment,
                 writes=True,

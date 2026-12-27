@@ -178,7 +178,7 @@ describe("the sidebar", () => {
   });
 });
 
-describe("the questions that wait", () => {
+describe("what waits for the people", () => {
   afterEach(() => vi.useRealTimers());
 
   const sidebar = (folded = false) => (
@@ -200,12 +200,12 @@ describe("the questions that wait", () => {
   it("are marked beside each scope that is not open, with a link to them, and counted in the tab's title", async () => {
     waiting(() => WAITING);
     renderApp(sidebar(), { route: "/projects/4" });
-    const mark = await screen.findByRole("link", { name: "3 questions waiting in Website relaunch" });
+    const mark = await screen.findByRole("link", { name: "3 waiting in Website relaunch" });
     expect(mark.getAttribute("href")).toBe("/waiting?project=3");
-    expect(screen.getByRole("link", { name: "1 question waiting in Home" }).getAttribute("href")).toBe("/waiting");
+    expect(screen.getByRole("link", { name: "1 waiting in Home" }).getAttribute("href")).toBe("/waiting");
     expect(screen.queryByRole("link", { name: /waiting in Shop/ })).toBeNull();
     expect(document.title).toMatch(/^\(4\) /);
-    expect(screen.getByRole("button", { name: "Open menu, 4 questions waiting" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open menu, 4 waiting" })).toBeTruthy();
   });
 
   it("of the open project, are counted at its Waiting for you only", async () => {
@@ -213,17 +213,17 @@ describe("the questions that wait", () => {
     renderApp(sidebar(), { route: "/projects/3" });
     expect(await screen.findByRole("link", { name: "Waiting for you, 3 waiting" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /waiting in Website/ })).toBeNull();
-    expect(screen.getByRole("link", { name: "1 question waiting in Home" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "1 waiting in Home" })).toBeTruthy();
   });
 
   it("folded, are in the name and the tooltip of the project's icon", async () => {
     waiting(() => WAITING);
     renderApp(sidebar(true));
     const project = await screen.findByRole("link", { name: "Website relaunch, 11 open, 3 waiting" });
-    expect(project.title).toBe("Website relaunch · 3 questions waiting");
-    expect(screen.getByTitle("Waiting for you: 1 question waiting")).toBeTruthy();
+    expect(project.title).toBe("Website relaunch · 3 waiting");
+    expect(screen.getByTitle("Waiting for you: 1 waiting")).toBeTruthy();
     expect(screen.getByTitle("Shop · agents paused")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: /questions? waiting in/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /waiting in/ })).toBeNull();
   });
 
   it("show nothing while there are none", async () => {
@@ -236,7 +236,7 @@ describe("the questions that wait", () => {
     expect(document.title).not.toMatch(/^\(/);
   });
 
-  it("are asked for once every 30 seconds, and the lists of questions load again only when a count changed", async () => {
+  it("are asked for once every 30 seconds, and what is listed loads again only when a count changed", async () => {
     vi.useFakeTimers();
     let counts = [{ project: 3, waiting: 1 }];
     const calls = waiting(() => counts);
@@ -254,7 +254,7 @@ describe("the questions that wait", () => {
     counts = [{ project: 3, waiting: 2 }];
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect([asked("/api/questions/counts"), asked("/api/questions")]).toEqual([3, 2]);
-    expect(screen.getByRole("link", { name: "2 questions waiting in Website relaunch" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "2 waiting in Website relaunch" })).toBeTruthy();
   });
 });
 

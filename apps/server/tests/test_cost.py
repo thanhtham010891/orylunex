@@ -148,6 +148,27 @@ def seed(path: Path, n: int) -> dict[str, int]:
     return ids
 
 
+def propose(org: Org) -> int:
+    """A milestone after a small task, which waits for a person: seen by a trial of its call."""
+    from orylunex.agents import agent_features
+    from orylunex.assistant.gateway import AgentGateway, Credentials
+    from orylunex.assistant.policy import StdioPolicy
+
+    gateway = AgentGateway(StdioPolicy(org.path), 200, agent_features(org.path.parent / "files"))
+    goal = {
+        "ref": "m",
+        "title": "Goal",
+        "type": "milestone",
+        "due": "2027-01-15",
+        "blocked_by": [org.ids["small_task"]],
+    }
+    call = {"project": "SMALL", "tasks": [goal], "why": "The Brief asks for it"}
+    try:
+        return json.loads(gateway.session(Credentials(*org.agent)).call("create_plan", call))["proposal"]
+    finally:
+        gateway.close()
+
+
 class Records(logging.Handler):
     def __init__(self):
         super().__init__()
@@ -178,6 +199,7 @@ def orgs(tmp_path_factory):
             json={"name": "cost-bot", "projects": [{"project_id": ids["small_project"], "role": "pm"}]},
         ).json()
         opened[n] = Org(client, ids, folder / "org.db", (made["agent"]["id"], made["token"]))
+        ids["proposal"] = propose(opened[n])
     if saved is None:
         del os.environ["ORYLUNEX_SLOW_REQUEST_MS"]
     else:
@@ -240,6 +262,9 @@ FLAT = [
     pytest.param("/api/tasks/{small_task}/mentions", id="mentions"),
     pytest.param("/api/mentions?id={small_task}&id=999999", id="mentioned-tasks"),
     pytest.param("/api/questions/{question}", id="question"),
+    pytest.param("/api/proposals", id="waiting-proposals"),  # 50 per project at most
+    pytest.param("/api/proposals?project={small_project}", id="proposals-of-small-project"),
+    pytest.param("/api/proposals/{proposal}", id="proposal"),
     pytest.param("/api/settings", id="settings"),
     pytest.param("/api/session", id="session"),
     pytest.param("/api/people/links", id="open-links"),
@@ -247,6 +272,7 @@ FLAT = [
     pytest.param("/api/agents", id="agents"),  # 200 actors at most
     pytest.param("/api/agents/settings", id="agents-settings"),
     pytest.param("/api/projects/{small_project}", id="small-project"),
+    pytest.param("/api/projects/{small_project}/team", id="agents-of-small-project"),
     pytest.param("/api/projects/{small_project}/reports", id="reports-of-small-project"),
     pytest.param("/api/projects/{small_project}/history", id="history-of-small-project"),
     pytest.param("/api/activity?limit=50", id="newest-activity"),
@@ -361,6 +387,7 @@ AGENT_CALLS = [
     pytest.param("find_tasks", {"text": "report", "status": "all"}, id="find-tasks-by-text"),
     pytest.param("get_task", {"id": "{small_task}"}, id="get-task"),
     pytest.param("get_plan", {"project": "SMALL"}, id="get-plan"),
+    pytest.param("get_proposal", {"id": "{proposal}"}, id="get-proposal"),
     pytest.param("my_work", {}, id="my-work"),
     pytest.param("has_work", {}, id="has-work"),
     pytest.param("ready", {"project": "SMALL"}, id="ready"),

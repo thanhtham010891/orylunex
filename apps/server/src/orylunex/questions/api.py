@@ -1,5 +1,7 @@
 """HTTP routes of questions."""
 
+from collections import Counter
+from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Response
@@ -37,7 +39,7 @@ class QuestionOut(ResponseModel):
 
 
 class WaitingCountOut(ResponseModel):
-    """How many questions wait for the people about the tasks of one project, or of Home (`project` null)."""
+    """How much waits for the people in one project, or in Home (`project` null)."""
 
     project: int | None
     waiting: int
@@ -47,7 +49,8 @@ class AnswerIn(StrictBody):
     answer: Annotated[StrictStr, Field(max_length=MAX_ANSWER_LENGTH, description="Markdown")]
 
 
-def router(questions: QuestionService, guarded: Guard) -> APIRouter:
+def router(questions: QuestionService, guarded: Guard, decisions: Callable[[], dict[int, int]]) -> APIRouter:
+    """`decisions`: {project id: how many decisions of its PM wait for a person}, counted with the questions."""
     api = APIRouter(prefix="/api")
 
     @api.get(
@@ -79,9 +82,15 @@ def router(questions: QuestionService, guarded: Guard) -> APIRouter:
 
     @api.get("/questions/counts", response_model=list[WaitingCountOut], dependencies=allow_query())
     def waiting_counts() -> list[dict[str, Any]]:
-        """How many questions wait for the people, as `GET /api/questions` lists them, in each project and in Home;
-        those without any are left out."""
-        return guarded(lambda: [{"project": p, "waiting": n} for p, n in questions.waiting_by_project()])
+        """How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, and the
+        decisions of `GET /api/proposals?person=true`. Those without any are left out."""
+
+        def run() -> list[dict[str, Any]]:
+            found = Counter(dict(questions.waiting_by_project()))
+            found.update(decisions())
+            return [{"project": p, "waiting": found[p]} for p in sorted(found, key=lambda p: p or 0)]
+
+        return guarded(run)
 
     @api.get("/questions/{question_id}", response_model=QuestionOut, dependencies=allow_query())
     def one_question(question_id: PathId) -> dict[str, Any]:

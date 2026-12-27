@@ -2,6 +2,7 @@
 
 import logging
 import sqlite3
+from dataclasses import replace
 
 import pytest
 from assistant_support import features_of
@@ -76,16 +77,27 @@ def box(db, services, work):
         if not pm:
             pm.append(services.actors.add_agent("box-bot", {work.id: "pm"}))
         made = pm[0]
-        features = features_of(services)
+        access = Access(features_of(services))
+
+        def noting(run):
+            """As every write of a tool does: it says which project it changes."""
+
+            def noted(data):
+                access.writes.effects.said(work.id)
+                return run(data)
+
+            return noted
+
         return Toolbox(
             db,
             lambda: None,
-            tools,
-            access=Access(features),
+            [replace(t, run=noting(t.run)) if t.writes else t for t in tools],
+            access=access,
             membership_now=lambda: Membership.of(
                 services.actors.get(made.actor.id), services.actors.memberships(made.actor.id)
             ),
             ledger=ChangeLedger(db, max_changes, services.settings.today),
+            gate=None,
         )
 
     return make
@@ -208,12 +220,12 @@ def test_a_database_error_that_is_not_a_lock_is_unexpected(failing):
 
 
 LIMIT_TEXT = (
-    r"^Nothing was changed\. This agent may make {max} changes a day, and {left} more today: this call has {n}\. It"
-    r" may go on tomorrow, or an admin may give it a new token\.$"
+    r"^Nothing was changed\. The agents of WK may make {max} changes a day, and {left} more today: this call has {n}\."
+    r" They may go on tomorrow\.$"
 )
 
 
-def test_an_agent_makes_a_limited_number_of_changes_a_day(services, box):
+def test_the_agents_of_a_project_make_a_limited_number_of_changes_a_day(services, box):
     """Dry runs and refused calls do not count; the PM can still dry-run at its limit."""
 
     def run(data: Trial):
@@ -268,27 +280,27 @@ def test_the_count_starts_again_on_the_next_org_day(services, box, clock):
     changing.call("change", {})
 
 
-def test_the_limit_is_kept_per_agent_and_token_across_connections(services, add, connect):
-    """One count per (agent, token) and day: a new session or a new connection does not reset it; a new token starts
-    a new count; another agent has its own."""
+def test_the_agents_of_a_project_share_one_count(services, add, connect, join):
+    """Neither a new token nor another agent starts a new one."""
     tasks = [add(f"T{i}") for i in range(4)]
-    first = connect("pm", max_changes=2)
+    first = connect(max_changes=2)
     first("update_tasks", tasks=[{"id": tasks[0].id, "version": 1, "title": "x"}])
     first("update_tasks", tasks=[{"id": tasks[1].id, "version": 1, "title": "x"}])
     with pytest.raises(ToolError, match="and 0 more today"):
         first("update_tasks", tasks=[{"id": tasks[2].id, "version": 1, "title": "x"}])
     token = services.actors.new_token(first.agent.public_id)
     again = connect(gateway=first.gateway, token=token)
-    again("update_tasks", tasks=[{"id": tasks[2].id, "version": 1, "title": "x"}])
-    other = connect("developer", name="other", gateway=first.gateway)
-    other("update_tasks", tasks=[{"id": tasks[3].id, "version": 1, "title": "x"}])
+    other = join(first, "other")
+    for call, task in ((again, tasks[2]), (other, tasks[3])):
+        with pytest.raises(ToolError, match="and 0 more today"):
+            call("update_tasks", tasks=[{"id": task.id, "version": 1, "status": "in_progress"}])
 
 
 def test_two_processes_in_a_row_share_one_count(add, connect, gateway_of):
     """The count is in the database. Over stdio a scheduled agent starts a process each cycle: the second
     process (another gateway) goes on from the first's count."""
     tasks = [add(f"T{i}") for i in range(3)]
-    first = connect("pm", max_changes=2)
+    first = connect(max_changes=2)
     first("update_tasks", tasks=[{"id": tasks[0].id, "version": 1, "title": "x"}])
     first.gateway.close()
     process = gateway_of(max_changes=2)
@@ -299,15 +311,18 @@ def test_two_processes_in_a_row_share_one_count(add, connect, gateway_of):
         second("update_tasks", tasks=[{"id": tasks[2].id, "version": 1, "title": "x"}])
 
 
-def test_the_limit_is_one_count_across_the_agent_s_projects(services, work, add, connect):
-    """Changes in two projects share one count."""
+def test_each_project_has_its_own_count(services, work, add, connect):
+    """A call that changes two counts in each what it changes there."""
     other = services.projects.add("Frontend", code="FE")
     back, front, more = add("Back"), services.tasks.add("Front", project_id=other.id), add("More")
-    agent = connect(projects={work.id: "pm", other.id: "pm"}, max_changes=2)
+    agent = connect(projects=[work.id, other.id], max_changes=2)
     agent("update_tasks", tasks=[{"id": back.id, "version": 1, "title": "x"}])
-    agent("update_tasks", tasks=[{"id": front.id, "version": 1, "title": "x"}])
-    with pytest.raises(ToolError, match="and 0 more today"):
-        agent("trash_tasks", tasks=[{"id": more.id, "version": 1}])
+    agent("update_tasks", tasks=[{"id": task.id, "version": 1, "title": "x"} for task in (front, more)])
+    with pytest.raises(ToolError, match="agents of WK may make 2 changes a day, and 0 more today"):
+        agent("trash_tasks", tasks=[{"id": more.id, "version": 2}])
+    agent("update_tasks", tasks=[{"id": front.id, "version": 2, "title": "y"}])
+    with pytest.raises(ToolError, match="agents of FE may make 2 changes a day, and 0 more today"):
+        agent("trash_tasks", tasks=[{"id": front.id, "version": 3}])
 
 
 @pytest.mark.parametrize(
@@ -323,20 +338,20 @@ def test_the_limit_is_one_count_across_the_agent_s_projects(services, work, add,
 def test_every_write_counts(add, connect, tool, arguments):
     """Not only the tools that overwrite or remove: creating, commenting, asking and attaching count too."""
     task, other = add("T"), add("Other")
-    agent = connect("pm", max_changes=1)
+    agent = connect(max_changes=1)
     agent(tool, **arguments(task))
     with pytest.raises(ToolError, match=LIMIT_TEXT.format(max=1, left=0, n=1)):
         agent("add_comment", id=other.id, body="One more")
 
 
-def test_answering_a_question_counts(services, add, connect):
+def test_answering_a_question_counts(services, add, connect, join):
     task = add("T")
-    pm = connect("pm", name="pm-bot", max_changes=1)
-    dev = connect("developer", name="dev-bot", gateway=pm.gateway)
+    pm = connect(name="pm-bot", max_changes=2)
+    dev = join(pm, "dev-bot")
     dev("ask_human", id=task.id, question="Which?")
     question = services.questions.waiting_of_task(task.id)[0]
     pm("answer_question", question_id=question.id, answer="This one")
-    with pytest.raises(ToolError, match=LIMIT_TEXT.format(max=1, left=0, n=1)):
+    with pytest.raises(ToolError, match=LIMIT_TEXT.format(max=2, left=0, n=1)):
         pm("add_comment", id=task.id, body="One more")
 
 
@@ -345,7 +360,7 @@ def test_a_request_authenticated_before_the_agent_was_stopped_does_nothing(servi
     """The session was made (HTTP: the middleware authenticated it) before the person disabled the agent or gave
     it a new token; the call runs after. It neither writes nor reads: the agent is checked again inside the call."""
     add("Seen")
-    call = connect("developer")
+    call = connect()
     session = call.gateway.session(call.credentials)
     if change == "disabled":
         services.actors.set_disabled(call.agent.public_id, True)

@@ -32,18 +32,18 @@ function useKeptQuestions(waiting: Question[]) {
 }
 
 /** The questions agents asked the people (about one project, or Home), the oldest first, each with a box to answer
- * it. */
-export function WaitingQuestions({ project }: { project?: number | "none" }) {
+ * it. `others`: something else waits on the page, or may: then no question is nothing to say. */
+export function WaitingQuestions({ project, others = false }: { project?: number | "none"; others?: boolean }) {
   const questions = useWaitingQuestions(project);
   const { shown, left, draft } = useKeptQuestions(questions.items);
   if (questions.isLoading) return <SkeletonList count={2} />;
   if (questions.error) return <QueryError error={questions.error} what="Questions" />;
   if (shown.length === 0)
-    return (
+    return others ? null : (
       <EmptyState
         icon="message"
         title="Nothing waits for you"
-        message="When an agent needs a decision about a task, its question shows here."
+        message="When an agent needs a decision, its question or its proposal shows here."
       />
     );
   return (

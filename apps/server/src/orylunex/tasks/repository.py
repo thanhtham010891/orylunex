@@ -269,6 +269,15 @@ class TaskRepository(Repository):
         found = self._select("t.id = ?", (task_id,))
         return found[0] if found else None
 
+    def unfinished_of(self, project_id: int, assignee_id: int) -> builtins.list[int]:
+        """The ids of the active unfinished tasks of a project assigned to one actor, in id order."""
+        rows = self._db.query(
+            "SELECT id FROM tasks WHERE assignee_id = ? AND deleted_at IS NULL AND project_id = ?"
+            f" AND status IN {UNFINISHED_SQL} ORDER BY id",
+            (assignee_id, project_id),
+        )
+        return [r[0] for r in rows]
+
     def many(self, task_ids: Iterable[int]) -> builtins.list[Task]:
         """The active tasks among `task_ids`, in id order."""
         result: builtins.list[Task] = []

@@ -18,6 +18,8 @@ const LONGEST_WAIT_MS = 30_000;
  * keep this many, and the others ask at an interval, or no request would get through. */
 const MOST_STREAMS = 3;
 
+const TRIED = keys.proposal(0)[1];
+
 /** What a write can change with or without an event in the history: asked at every ring, if on screen. The rest is loaded
  * again only when the newest event changed. */
 const rung = ({ queryKey: [name, part] }: Query) =>
@@ -25,12 +27,17 @@ const rung = ({ queryKey: [name, part] }: Query) =>
   name === keys.agentSessions[0] ||
   name === keys.sessionSteps("")[0] ||
   name === keys.presence()[0] ||
+  (name === keys.proposals[0] && part !== TRIED) ||
   // Not the lists of questions, which follow the counts.
   (name === keys.questionCounts[0] && part === keys.questionCounts[1]);
 
+/** What an opened proposal would change: that it no longer can, or can again, may have no event. Asked apart, as the
+ * server tries the change to say so: the rest does not wait for it. */
+const tried = ({ queryKey: [name, part] }: Query) => name === keys.proposals[0] && part === TRIED;
+
 /** What was asked at the ring that brought the news, or just after, is not to be asked again by the news. */
 const justAsked = (client: QueryClient) => (query: Query) =>
-  rung(query) &&
+  (rung(query) || tried(query)) &&
   (query.state.fetchStatus === "fetching" ||
     query.state.dataUpdatedAt > (client.getQueryState(keys.latestEvent)?.dataUpdatedAt ?? 0) - JUST_MS);
 
@@ -65,9 +72,9 @@ function putOff(client: QueryClient): (query: Query) => boolean {
   };
 }
 
-/** Asks for what a ring may be about. One round at a time: a ring during it starts another after it, and none cancels an
+/** Asks for `which`, what a ring may be about. One round at a time: a ring during it starts another after it, and none cancels an
  * answer on its way. */
-function asker(client: QueryClient, signal: AbortSignal): () => Promise<void> {
+function asker(client: QueryClient, signal: AbortSignal, which: (query: Query) => boolean): () => Promise<void> {
   let asking = false;
   let again = false;
   return async () => {
@@ -76,7 +83,7 @@ function asker(client: QueryClient, signal: AbortSignal): () => Promise<void> {
     asking = true;
     while (again && !signal.aborted) {
       again = false;
-      await client.invalidateQueries({ predicate: rung });
+      await client.invalidateQueries({ predicate: which });
     }
     asking = false;
   };
@@ -89,7 +96,8 @@ export async function followChanges(
   onListening: (loaded: ((query: Query) => boolean) | undefined) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const ask = asker(client, signal);
+  const ask = asker(client, signal, rung);
+  const askTried = asker(client, signal, tried);
   const asked = justAsked(client);
   const later = putOff(client);
   const loaded = (query: Query) => asked(query) || later(query);
@@ -99,7 +107,10 @@ export async function followChanges(
       try {
         await listen(
           held,
-          () => void ask(),
+          () => {
+            void ask();
+            void askTried();
+          },
           () => {
             wait = FIRST_WAIT_MS;
             onListening(loaded);

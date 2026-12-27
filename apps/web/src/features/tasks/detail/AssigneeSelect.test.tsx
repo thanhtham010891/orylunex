@@ -21,4 +21,13 @@ describe("AssigneeSelect", () => {
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Nobody", "alice", "bob", "dev-bot"]);
     expect(screen.getByLabelText<HTMLSelectElement>("Assignee").value).toBe("2");
   });
+
+  it("offers of the agents only those that can work on the task, and the one who has it", () => {
+    fakeApi({});
+    const agent = (id: number, name: string) => ({ id, name, kind: "agent" });
+    const actors = [...ACTORS, agent(5, "dismissed-bot"), agent(6, "had-it")];
+    const task = { id: 1, version: 1, assignee: { id: 6, name: "had-it", kind: "agent" as const } };
+    renderApp(<AssigneeSelect task={task} agents={[4]} />, { data: [[keys.actors, actors]] });
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Nobody", "alice", "dev-bot", "had-it"]);
+  });
 });

@@ -74,7 +74,7 @@ class PresenceNotes:
             if self._quiet_until is not None and now < self._quiet_until:
                 return
         db = session.database
-        if not db.writes:  # a read-only connection (a viewer over stdio): nothing is ever written
+        if not db.writes:  # a read-only connection (an agent in no project, over stdio): nothing is ever written
             return
         try:
             with db.try_write(WAIT_MS) as conn:

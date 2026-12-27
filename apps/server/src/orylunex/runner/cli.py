@@ -11,15 +11,19 @@ import time
 from pathlib import Path
 
 from orylunex.core.errors import InvalidError
-from orylunex.runner.git import GitError, Repo
+from orylunex.core.files import private_folder
+from orylunex.runner import git
+from orylunex.runner.choose import View, members
+from orylunex.runner.git import GitError, Repo, can_merge
 from orylunex.runner.loop import Runner
 from orylunex.runner.orbitfile import Team, load
-from orylunex.runner.owner import HELP, Owner, listen, plain
+from orylunex.runner.owner import HELP, Owner, in_lines, listen, plain
 from orylunex.runner.places import StuckError
 from orylunex.runner.probe import tried_with, try_sandbox, version_of
 from orylunex.runner.server import NotFoundError, RefusedError, UnavailableError
-from orylunex.runner.state import Lock, Store, decode, folder_of, held
+from orylunex.runner.state import Lock, OldStateError, Store, decode, folder_of, held, lock_of
 from orylunex.runner.status import status_lines
+from orylunex.runner.supported import refuse_unsupported
 
 OLDEST = (2, 1, 314)
 """The first Claude Code with every setting a session is held by."""
@@ -33,12 +37,10 @@ FILE = Path("orbit.toml")
 def add_orbit_command(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     orbit = sub.add_parser(
         "orbit",
-        help="Keep a project's agents working on this machine: one Claude Code session and one branch per task, on your"
-        " subscription, until Ctrl-C",
+        help="Keep the team of a project working on this machine: one Claude Code session and one branch per task, on"
+        " your subscription, until Ctrl-C",
     )
-    orbit.add_argument(
-        "-f", "--file", type=Path, help=f"The orbit file: agents, repository, limits (default: ./{FILE})"
-    )
+    orbit.add_argument("-f", "--file", type=Path, help=f"The orbit file: lead, repository, limits (default: ./{FILE})")
     orbit.add_argument("--status", action="store_true", help="Say what the team did and what waits, and start nothing")
 
 
@@ -66,13 +68,15 @@ def show_status(team: Team) -> int:
     folder = folder_of(team)
     try:
         with held(folder / LOCK) as alone:  # held by the team while it works
-            state = decode((folder / "state.json").read_text(), at_work=not alone)
+            state = decode((folder / "state.json").read_text(), folder, at_work=not alone)
+    except OldStateError:
+        raise
     except (OSError, ValueError, TypeError, KeyError):
         print("This team has not run here yet")
         return 0
     print("The team works now" if not alone else "The team does not run now")
     for line in status_lines(state, team, time.time()):
-        print(plain(line))
+        print(plain(in_lines(line)))
     return 0
 
 
@@ -83,7 +87,10 @@ def work(team: Team) -> int:
     version = version_of(claude)
     if (found := re.match(r"(\d+)\.(\d+)\.(\d+)", version)) and tuple(map(int, found.groups())) < OLDEST:
         raise InvalidError(f"Claude Code {version} is too old: {'.'.join(map(str, OLDEST))} or later")
+    if not can_merge():
+        raise InvalidError(f"git {'.'.join(map(str, git.OLDEST))} or later is needed: the team merges with it")
     repo = Repo(team.repository)
+    refuse_unsupported(repo, team.base_branch, sandbox=team.sandbox)
     lock = Lock(repo.common / "orylunex-team.lock")
     if not lock.take():
         raise InvalidError(f"Another team already works on {team.repository}")
@@ -98,7 +105,11 @@ def _work(team: Team, repo: Repo, claude: str, version: str) -> int:
     with held(store.folder / LOCK) as alone:
         if not alone:
             raise InvalidError(f"Another team already works with {store.folder}")
-        return _work_alone(team, repo, store, claude, version)
+        private_folder(lock_of(team).parent)
+        with held(lock_of(team)) as only:
+            if not only:
+                raise InvalidError(f"Another team already works for {team.project}, in another repository")
+            return _work_alone(team, repo, store, claude, version)
 
 
 def _work_alone(team: Team, repo: Repo, store: Store, claude: str, version: str) -> int:
@@ -114,22 +125,24 @@ def _work_alone(team: Team, repo: Repo, store: Store, claude: str, version: str)
     if state.server not in ("", team.server):
         owner.say(
             f"{store.folder} was made with {state.server}: if {team.server} is another Orylunex, not the same one at"
-            " a new address, stop now and move that folder away"
+            " a new address, stop now and move state.json in that folder away"
         )
     if not state.repository and store.folder.name != team.project:
         owner.say(
             f"the folder of {team.project} belongs to another repository: this one has its own, {store.folder}."
-            " If it is the same repository, moved, stop now and write its new path in the state.json of the first"
+            " If it is the same repository, moved, stop now, write its new path in the state.json of the first,"
+            " and move the state.json of this one away"
         )
-    state.repository, state.server = str(team.repository), team.server
     repo.ignore_private_folder()
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, signal.default_int_handler)
     runner = Runner(repo, team, store, state, owner, claude=claude)
-    _check_project(runner)
-    runner.runs.recover()
+    runner.runs.recover()  # first: it asks Orylunex nothing, and what a killed runner left works unwatched
     store.save(state)
-    _introduce(team, repo, owner)
+    view = _check_project(runner)
+    state.repository, state.server = str(team.repository), team.server  # not before it answered: it may be a mistake
+    store.save(state)
+    _introduce(team, view, repo, owner)
     if team.sandbox:
         wanted = tried_with(team, version)
         if state.probe != wanted:
@@ -150,33 +163,27 @@ def _work_alone(team: Team, repo: Repo, store: Store, claude: str, version: str)
     return 0
 
 
-def _check_project(runner: Runner) -> None:
-    """The project is there, and `merge_status` is one of its statuses: tasks would go round otherwise."""
+def _check_project(runner: Runner) -> View:
+    """The project is there, and the lead of the file is its PM."""
     team = runner.team
     try:
-        answer = runner.clients[team.pm.id].ready(team.project)
+        answer = runner.client.ready(team.project)
     except RefusedError:
-        raise InvalidError(f"Orylunex refuses the token of {team.pm.name}") from None
+        raise InvalidError("Orylunex refuses the token of the lead: write a new orbit file") from None
     except NotFoundError:
-        raise InvalidError(f"{team.pm.name} has no project {team.project}, or only looks at it") from None
+        raise InvalidError(f"The lead has no project {team.project}: is it still its PM?") from None
     except UnavailableError as exc:
         raise InvalidError(f"{team.server}: {exc}. Is `orylunex mcp --transport http` running?") from None
-    if "pm" not in answer:
-        raise InvalidError(f"{team.pm.name} is not the PM of {team.project} any more: give it that role there")
-    statuses = answer["statuses"]
-    if team.merge_status not in statuses:
-        raise InvalidError(
-            f"merge_status: {team.project} has no status {team.merge_status!r} in progress, only {', '.join(statuses)}"
-        )
+    if "pm" not in answer or "team" not in answer:
+        raise InvalidError(f"The lead of {team.path} is not the PM of {team.project} any more: give it that role there")
+    return answer
 
 
-def _introduce(team: Team, repo: Repo, owner: Owner) -> None:
-    for agent in team.agents:
-        does = f"{agent.does} and merge" if team.merges(agent) else agent.does
-        owner.say(f"{agent.name}: {does} ({agent.model})")
-    for does, words in (("review", "reviews"), ("test", "tests")):
-        if all(a.does != does for a in team.agents):
-            owner.say(f"nobody {words}: tasks skip that status")
+def _introduce(team: Team, view: View, repo: Repo, owner: Owner) -> None:
+    there = members(view, team).values()
+    owner.say(f"the team of {team.project}: {', '.join(f'{m.name} ({m.model})' for m in there)}")
+    if len(there) == 1:
+        owner.say("nobody is in it yet: the lead forms it")
     old = [
         b for b, tip in repo.branches("agent/*").items() if not repo.has(tip, repo.commit_of(team.base_branch) or "")
     ]

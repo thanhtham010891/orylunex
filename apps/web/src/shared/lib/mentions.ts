@@ -30,10 +30,14 @@ export function taskNumber(search: string): number | null {
 }
 
 /**
- * The mention being typed before the caret: `#` at the start of a word, then what follows it up to the caret (letters,
- * digits, `-` or `_`), so `#chec` while writing `#checkout`. Null when the caret is not in one.
+ * The mention being typed before the caret: `#` (a task) or `@` (an agent) at the start of a word, then what follows it
+ * up to the caret (letters, digits, `-` or `_`; in the name of an agent `.` too), so `#chec` while writing `#checkout`.
+ * Null when the caret is not in one.
  */
-export function mentionAt(text: string, caret: number): { query: string; start: number } | null {
-  const match = /(?<![\p{L}\p{N}_#/&@])#([\p{L}\p{N}_-]{0,30})$/u.exec(text.slice(0, caret));
-  return match ? { query: match[1] ?? "", start: match.index } : null;
+export function mentionAt(text: string, caret: number): { mark: "#" | "@"; query: string; start: number } | null {
+  const typed = text.slice(0, caret);
+  const task = /(?<![\p{L}\p{N}_#/&@])#([\p{L}\p{N}_-]{0,30})$/u.exec(typed);
+  if (task) return { mark: "#", query: task[1] ?? "", start: task.index };
+  const agent = /(?<![\p{L}\p{N}_.@/-])@([\p{L}\p{N}_.-]{0,30})$/u.exec(typed);
+  return agent ? { mark: "@", query: agent[1] ?? "", start: agent.index } : null;
 }

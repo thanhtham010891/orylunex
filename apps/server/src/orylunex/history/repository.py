@@ -1,13 +1,14 @@
 import builtins
 import json
 import sqlite3
+from collections import Counter
 from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any, Literal
 
 from orylunex.core.acting import FIRST_ADMIN, current
 from orylunex.core.db import Database
-from orylunex.core.repository import Repository, dt, inserted_id, scalar_int
+from orylunex.core.repository import Repository, dt, id_chunks, inserted_id, scalar_int
 from orylunex.history.models import EventActor, ProjectEvent, ScheduleEvent, TaskEvent, Via
 
 # Who made an event: its actor, or the first admin for one recorded without an author before people signed in. None for
@@ -251,6 +252,42 @@ class EventRepository(Repository):
             page_params,
         )
         return [(task_event(r), r["title"]) for r in rows]
+
+    def text_writers(self, task_ids: Collection[int]) -> dict[int, tuple[bool, bool]]:
+        """{task id: (whether an agent wrote its description last, whether one ever did)}. Whoever made the task wrote
+        it first; ticking a box of its list is not writing."""
+        found: dict[int, tuple[bool, bool]] = {}
+        for marks, chunk in id_chunks(task_ids):
+            for row in self._db.query(
+                "SELECT e.task_id, COALESCE(a.kind = 'agent', e.via = 'assistant', 0) AS by_agent"
+                f" FROM events {WITH_ACTOR} WHERE e.task_id IN ({marks}) AND (e.type = 'created' OR (e.type = 'updated'"
+                " AND json_type(e.changes, '$.description') IS NOT NULL"
+                " AND json_type(e.changes, '$.description.ticked') IS NULL)) ORDER BY e.id",
+                chunk,
+            ):
+                agent = bool(row["by_agent"])
+                found[row["task_id"]] = (agent, agent or found.get(row["task_id"], (False, False))[1])
+        return found
+
+    def times_back(self, task_id: int) -> int:
+        """How often a task was already given back as its last change of assignee did: by the same one, to the same
+        one, who had it before. 0 if that change gave it to someone new."""
+        moves = [
+            (row["was"], row["now"])
+            for row in self._db.query(
+                "SELECT json_extract(e.changes, '$.assignee.from.id') AS was,"
+                " json_extract(e.changes, '$.assignee.to.id') AS now"
+                f" FROM events e WHERE e.task_id = ? AND {FEED_KINDS['assigned']} ORDER BY e.id",
+                (task_id,),
+            )
+        ]
+        had: set[int] = set()
+        back: Counter[tuple[int | None, int | None]] = Counter()
+        for was, now in moves:
+            if was is not None:
+                had.add(was)
+                back[was, now] += now in had
+        return back[moves[-1]] if moves else 0
 
     def latest_id(self) -> int:
         """The id of the newest event of any kind (0: none yet): it changes whenever something is recorded."""

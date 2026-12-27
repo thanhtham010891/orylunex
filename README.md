@@ -130,7 +130,8 @@ orylunex service restart      # after a change of config.toml
 
 - **Back up:** `orylunex backup <new file>`, also while it runs. Copy the attachments folder next to the database
   too, and `config.toml` if you made one.
-- **Upgrade:** stop Orylunex (`orylunex service stop` in the background), run the install command again, and start it
+- **Upgrade:** read what changes in the [changelog](CHANGELOG.md) first: a version may ask for steps before it. Then stop
+  Orylunex (`orylunex service stop` in the background), run the install command again, and start it
   again: `serve` or `orylunex service start` first, then `orylunex mcp --transport http` if you use it. When a new version changes the database, `serve` first keeps a copy next
   to it, such as `orylunex.schema-24.db`.
 - **Remove:** `orylunex service uninstall` if it runs in the background, then `uv tool uninstall orylunex`. Your data
@@ -150,7 +151,9 @@ Stop Orylunex, and the agents that start `orylunex mcp` themselves. Run the `ins
 database, the older one refuses to open it. Then, before you start it again:
 
 1. Move `orylunex.db`, and `orylunex.db-wal` and `orylunex.db-shm` if they are there, to another folder.
-2. Copy the kept copy to `orylunex.db`. What was done since the upgrade is not in it.
+2. Copy the kept copy to `orylunex.db`; of several, the one that version made its database with: `orylunex.schema-28.db`
+   for 0.1.1. If you upgraded from it more than once, the last is the one with the highest number at its end, such as
+   `orylunex.schema-28-2.db`. What was done since the upgrade is not in it.
 
 A backup is restored in the same two steps, with its attachments folder in place of the other.
 
@@ -201,8 +204,8 @@ checks the file, and shows each setting and where it comes from.
 
 ## AI agents
 
-An admin adds an agent in **Settings → Agents**, gives it a role in the projects it may reach, and copies its token
-with the settings for an MCP client. The client then either starts the MCP server itself, or connects to one server
+An admin adds an agent in **Settings → Agents**, makes it the project manager (PM) of the projects it may reach, one per
+project, and copies its token with the settings for an MCP client. The client then either starts the MCP server itself, or connects to one server
 started for many agents:
 
 ```bash
@@ -223,11 +226,10 @@ include those over HTTP.
 
 What it needs first:
 
-- in the project, the statuses **Review**, **Testing**, **Ready to merge** and **Ready for acceptance**, all of the
-  category *In progress* (the project's Settings), and a description that says what to build: its Brief;
-- its agents: one project manager and at least one developer. A developer with the specialty `lead` reviews and merges;
+- a project whose description says what to build: its Brief;
+- one agent, its project manager. It leads the team, and makes the other agents itself;
 - `orylunex mcp --transport http` running beside `serve`;
-- Claude Code 2.1.314 or later, logged in with your subscription, and `git`.
+- Claude Code 2.1.314 or later, logged in with your subscription, and `git` 2.38 or later.
 
 Then, in the project's Settings, **Start orbit** writes `orbit.toml`. On the machine that holds the project's repository,
 keep it in `~/.orylunex/orbit/<project code>/`, where orbit keeps its own files too. For a project `SHOP`:
@@ -236,13 +238,18 @@ keep it in `~/.orylunex/orbit/<project code>/`, where orbit keeps its own files 
 mkdir -p ~/.orylunex/orbit/SHOP
 mv ~/Downloads/orbit.toml ~/.orylunex/orbit/SHOP/
 cd ~/.orylunex/orbit/SHOP
-chmod 600 orbit.toml         # it holds the agents' tokens
+chmod 600 orbit.toml         # it holds the lead's token
 orylunex orbit               # Ctrl-C stops it
 orylunex orbit --status      # what it did and what waits for you
 ```
 
 It takes the `orbit.toml` of the current folder; `-f <file>` names another.
 
-It runs the project's agents on your Claude Code subscription: one session and one git branch per task, passed on to
-review, test and merge. You merge each milestone yourself. The file's comments name the keys you may add:
-`setup_runs_scripts`, `guarded`, `env`, `claude_config_dir` and `sandbox` among them.
+It runs the team on your Claude Code subscription: one session for the lead, and one with a git branch of its own for each
+task. The team decides who does, reviews and tests what; the code of a finished task is merged into the branch of its
+milestone, and you merge each milestone yourself. The file's comments name the keys you may add: `setup_runs_scripts`,
+`guarded`, `env` and `sandbox` among them.
+
+A file or a run of 0.1.1 or earlier cannot go on. Before you upgrade, follow the steps in the [changelog](CHANGELOG.md):
+the work of an unfinished task is only on its own branch. Then write a new file, and copy
+your own keys over from the old one.

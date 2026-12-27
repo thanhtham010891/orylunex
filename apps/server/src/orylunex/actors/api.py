@@ -1,5 +1,5 @@
 """HTTP routes of actors: everyone a task can be assigned to, and the agents of Settings → Agents, which an admin
-adds, invites into projects, gives tokens, disables or removes."""
+adds, makes the PM of projects, gives tokens, disables or removes."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -13,7 +13,6 @@ from pydantic import Field, StrictStr
 from orylunex.actors.connection import connection_settings
 from orylunex.actors.models import (
     MAX_NAME_LENGTH,
-    MAX_SPECIALTY_LENGTH,
     PUBLIC_ID_PATTERN,
     Access,
     Actor,
@@ -39,16 +38,14 @@ class ActorOut(ResponseModel):
 
 
 class ProjectRole(StrictBody):
+    """`role`: `pm`; or `teammate`, where it is one already."""
+
     project_id: Id
     role: Role
-    specialty: Annotated[
-        StrictStr | None,
-        Field(max_length=MAX_SPECIALTY_LENGTH, description="What it does there (frontend, qa…); empty: nothing said"),
-    ] = None
 
 
 class AgentAccess(StrictBody):
-    """The projects an agent is a member of, with its role in each: it reaches those only."""
+    """The projects an agent is a member of, with its role in each. Its token opens those where it is the PM."""
 
     projects: Annotated[list[ProjectRole], Field(max_length=MAX_PROJECT_ROLES)] = []
 
@@ -72,19 +69,23 @@ class AgentEdit(StrictBody):
 
 
 class ProjectRoleOut(ResponseModel):
+    """`specialty`: of a teammate, what it does there; null when nothing was said."""
+
     project_id: int
     role: Role
     specialty: str | None
 
 
 class AgentOut(ResponseModel):
-    """An agent: its id (what it connects with), its memberships, and whether it is disabled. Never its token."""
+    """An agent: its id (what it connects with), its memberships, and whether it is disabled. Never its token.
+    `made_by_project`: the project whose PM made it, which has no token; null for one an admin added."""
 
     id: str
     actor_id: int
     name: str
     projects: list[ProjectRoleOut]
     disabled: bool
+    made_by_project: int | None
     created_at: str
     version: int
 
@@ -134,17 +135,17 @@ def agent_out(agent: Actor) -> dict[str, Any]:
             for p, r in sorted(agent.projects.items())
         ],
         "disabled": agent.disabled_at is not None,
+        "made_by_project": agent.made_by_project,
         "created_at": agent.created_at.isoformat(),
         "version": agent.version,
     }
 
 
-def _access(body: AgentAccess) -> tuple[dict[int, str], dict[int, str]]:
-    """The roles and the specialties of the memberships."""
+def _access(body: AgentAccess) -> dict[int, str]:
     projects = {p.project_id: p.role.value for p in body.projects}
     if len(projects) < len(body.projects):
         raise InvalidError("A project is given twice")
-    return projects, {p.project_id: p.specialty for p in body.projects if p.specialty}
+    return projects
 
 
 def _actor_out(actor: Actor) -> dict[str, Any]:
@@ -190,23 +191,19 @@ def router(
         of a project."""
 
         def run() -> dict[str, Any]:
-            projects, specialties = _access(body)
-            added = actors.add_agent(body.name, projects, specialties)
+            added = actors.add_agent(body.name, _access(body))
             return with_token(added.actor, added.token)
 
         return guarded(run)
 
     @agents.put("/{agent_id}/access", response_model=AgentOut, dependencies=allow_query())
     def set_access(agent_id: AgentId, body: AgentAccessUpdate) -> dict[str, Any]:
-        """Set the projects an agent is a member of, with its role in each and its specialty in some, which replace the
-        ones before. They apply from its next request. 409 `one_pm` if another agent is already the PM of a project
+        """Set the projects an agent is a member of, with its role in each, which replace the ones
+        before. They apply from its next request. 409 `one_pm` if another agent is already the PM of a project
         given the role `pm`."""
 
         def run() -> dict[str, Any]:
-            projects, specialties = _access(body)
-            changed = actors.set_access(
-                agent_id, projects=projects, specialties=specialties, expected_version=body.version
-            )
+            changed = actors.set_access(agent_id, projects=_access(body), expected_version=body.version)
             return agent_out(changed)
 
         return guarded(run)

@@ -47,7 +47,7 @@ class Change:
 
 
 def _digest(*parts: str) -> str:
-    return hashlib.sha256("\0".join(parts).encode()).hexdigest()[:16]
+    return hashlib.sha256("\0".join(parts).encode(errors="surrogatepass")).hexdigest()[:16]
 
 
 def _blob(data: bytes) -> str:
@@ -322,7 +322,7 @@ def _ended(process: "subprocess.Popen[bytes]", meanwhile: Callable[[], None]) ->
 
 def _forget_locks(repo: Repo, tree: Worktree, since: str, before: set[str]) -> None:
     """An install writes lock files even when nobody changed a package. Left there, they would pass for work that the
-    developer did not commit. Once a manifest changed they are part of the work, and stay."""
+    teammate did not commit. Once a manifest changed they are part of the work, and stay."""
     old = repo.files(since)
     manifests = {str(p): tree.path / p for p in listed(repo, tree, MANIFESTS)}
     known = {p for p in old if Path(p).name.casefold() in MANIFESTS and not SKIPPED & set(Path(p).parts)}

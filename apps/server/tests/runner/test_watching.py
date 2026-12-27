@@ -7,7 +7,6 @@ import threading
 import time
 
 import pytest
-from runner_world import DEV
 
 from orylunex.runner.session import Run
 
@@ -119,6 +118,5 @@ def test_a_team_without_room_for_its_logs_works_on_and_says_so(stage):
     finally:
         logs.chmod(0o700)
     assert not list(logs.iterdir())
-    name = s.team.agent(DEV).name
-    assert len([line for line in s.said if f"{name}: the log of this run" in line]) == 1
+    assert len([line for line in s.said if "dev: the log of this run" in line]) == 1
     assert s.state.tasks[1].log and all(e["end"] == "ok" and e["tokens"] for e in s.state.tasks[1].log)

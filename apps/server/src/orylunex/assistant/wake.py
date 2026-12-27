@@ -1,5 +1,5 @@
 """`has_work`: whether an agent has work, asked without reading it. Reasons and counts only, over its member
-projects that are not paused, where it is not a viewer: nothing that names a task, a project, an actor or a text. It
+projects that are not paused: nothing that names a task, a project, an actor or a text. It
 writes nothing; only `my_work` moves the marks."""
 
 from datetime import timedelta
@@ -19,9 +19,7 @@ REASONS = (
     "joined",
     "assigned",
     "answered",
-    "commented",
     "mentioned",
-    "unassigned",
     "question",
     "brief",
     "project",
@@ -33,9 +31,7 @@ SHOWN_BY = {
     "joined": "a project you are new in, or where your role changed: read its Brief (`get_brief`).",
     "assigned": "a task assigned to you, or moved into your project while yours: `my_work.tasks`.",
     "answered": "an answer to a question you asked: `my_work.answered`.",
-    "commented": "a comment by someone else on a task of yours: `my_work.comments_on_yours`.",
     "mentioned": "a comment that called you: `my_work.mentioned_you`.",
-    "unassigned": "a task left without an assignee where you are a developer: `find_tasks` with assignee `none`.",
     "question": "a question your team asked you, as their PM: `my_work.questions_for_you`.",
     "brief": "the Brief of a project you are the PM of changed: `get_brief`.",
     "project": "something changed in a project you are the PM of: `team_status`, `project_health`, `recent_activity`.",
@@ -43,18 +39,15 @@ SHOWN_BY = {
 }
 """What each reason means, and where the cycle finds it."""
 
-FOR_ROLE = {"unassigned": "developer", "question": "pm", "brief": "pm", "project": "pm", "due": "pm"}
-"""The reasons of one role only; the others are for every role."""
-
 
 class HasWorkInput(StrictBody):
     pass
 
 
 def active_projects(access: Access) -> dict[int, str]:
-    """{project id: role} of the member projects that are not paused, where the agent is not a viewer."""
+    """{project id: role} of the member projects that are not paused."""
     membership = access.membership
-    return {p: r for p, r in membership.roles.items() if p not in membership.paused and r != Role.VIEWER.value}
+    return {p: r for p, r in membership.roles.items() if p not in membership.paused}
 
 
 class Wake:

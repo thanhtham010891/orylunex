@@ -1,5 +1,5 @@
-"""The SQL of the assistant's own tables: the changes each agent made today (`agent_changes`) and its seen marks
-(`agent_seen`).
+"""The SQL of the assistant's own tables: the changes made today in each project (`project_changes`), and the
+seen marks of the agents (`agent_seen`).
 
 Seen marks: per agent and member project, the newest history event, the Brief's hash and
 the agent's role that its last `my_work` covered there. `has_work` tells what is new since; only `my_work` moves a
@@ -16,24 +16,33 @@ from orylunex.core.repository import Repository, scalar_int, utc_iso
 
 
 class ChangeRepository(Repository):
-    """How many changes each agent made with each token, per org day."""
+    """How many changes the agents of each project made, per org day, and each session of a runner."""
 
-    def count(self, actor_id: int, token_generation: int, day: date) -> int:
+    def count(self, project_id: int, day: date) -> int:
         rows = self._db.query(
-            "SELECT count FROM agent_changes WHERE actor_id = ? AND token_generation = ? AND day = ?",
-            (actor_id, token_generation, day.isoformat()),
+            "SELECT count FROM project_changes WHERE project_id = ? AND day = ?", (project_id, day.isoformat())
         )
         return scalar_int(rows) if rows else 0
 
-    def add(self, actor_id: int, token_generation: int, day: date, count: int, keep_from: date) -> None:
-        """Adds to the count of `day`, and deletes the counts of the days before `keep_from`."""
+    def add(self, project_id: int, day: date, count: int, keep_from: date) -> None:
+        """Adds to the count of `day`, and deletes the counts of the project before `keep_from`."""
         with self._db.transaction() as conn:
             conn.execute(
-                "INSERT INTO agent_changes (actor_id, token_generation, day, count) VALUES (?, ?, ?, ?)"
-                " ON CONFLICT (actor_id, token_generation, day) DO UPDATE SET count = count + excluded.count",
-                (actor_id, token_generation, day.isoformat(), count),
+                "INSERT INTO project_changes (project_id, day, count) VALUES (?, ?, ?)"
+                " ON CONFLICT (project_id, day) DO UPDATE SET count = count + excluded.count",
+                (project_id, day.isoformat(), count),
             )
-            conn.execute("DELETE FROM agent_changes WHERE day < ?", (keep_from.isoformat(),))
+            conn.execute(
+                "DELETE FROM project_changes WHERE project_id = ? AND day < ?", (project_id, keep_from.isoformat())
+            )
+
+    def of_session(self, session_id: int) -> int:
+        rows = self._db.query("SELECT changes FROM session_tokens WHERE id = ?", (session_id,))
+        return scalar_int(rows) if rows else 0
+
+    def add_to_session(self, session_id: int, count: int) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE session_tokens SET changes = changes + ? WHERE id = ?", (count, session_id))
 
 
 @dataclass(frozen=True)
@@ -74,7 +83,7 @@ class SeenMarks:
         conn.executemany(
             "INSERT INTO agent_seen (actor_id, project_id, event_id, brief_hash, role, seen_at)"
             " SELECT ?, ?, ?, ?, ?, ? FROM actor_projects"
-            " WHERE actor_id = ? AND project_id = ? AND role = ? AND role <> 'viewer'"
+            " WHERE actor_id = ? AND project_id = ? AND role = ?"
             " ON CONFLICT (actor_id, project_id) DO UPDATE SET event_id = excluded.event_id,"
             " brief_hash = excluded.brief_hash, role = excluded.role, seen_at = excluded.seen_at",
             [

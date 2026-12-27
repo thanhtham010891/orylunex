@@ -20,8 +20,8 @@ def served(services, work, gateway_of, clock):
     gateway = gateway_of()
     app = build_app(gateway, frozenset({"localhost"}), clock=clock)
 
-    def agent(name, role="developer"):
-        made = services.actors.add_agent(name, {work.id: role})
+    def agent(name="pm-bot"):
+        made = services.actors.add_agent(name, {work.id: "pm"})
         return {"x-orylunex-agent": made.actor.public_id, "authorization": f"Bearer {made.token}"}
 
     with TestClient(app, base_url="http://localhost") as client:

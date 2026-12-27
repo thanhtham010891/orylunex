@@ -1,5 +1,6 @@
-"""The orbit file: who works, on which repository, and within which limits. Written once by the owner (or the dialog
-Start orbit), checked here before anything runs, and never changed by the runner. It holds the agents' tokens."""
+"""The orbit file: who leads the team, on which repository, and within which limits. Written once by the owner (or the
+dialog Start orbit), checked here before anything runs, and never changed by the runner. It holds the token of the
+lead; who else works, the lead decides in Orylunex."""
 
 import re
 import tomllib
@@ -12,6 +13,7 @@ from orylunex.core.files import readable_by_others
 from orylunex.core.machine import (
     clean_branch,
     clean_check_command,
+    clean_config_dir,
     clean_mcp_url,
     clean_repository,
     clean_setup,
@@ -19,7 +21,6 @@ from orylunex.core.machine import (
     one_command,
 )
 
-DOES = ("develop", "review", "test", "plan")
 MODELS = ("opus", "sonnet", "haiku", "fable")
 NOT_ON_THIS_MACHINE = "none"
 # What would make a session led astray reach the owner's accounts, beside the private paths of the orbit file.
@@ -69,13 +70,12 @@ class QuotaLimits:
 
 
 @dataclass(frozen=True)
-class TeamAgent:
+class Lead:
+    """The PM of the project: the one agent whose token the runner holds."""
+
     id: str
-    name: str
-    does: str
     token: str
     model: str = "sonnet"
-    allowed_tools: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -84,12 +84,12 @@ class Team:
     server: str
     repository: Path
     base_branch: str
-    agents: tuple[TeamAgent, ...]
+    lead: Lead
     path: Path
     setup: tuple[str, ...] = ()
     setup_runs_scripts: bool = False
     check: str = ""
-    merge_status: str = "Ready to merge"
+    allowed_tools: tuple[str, ...] = ()  # what every teammate may run beside git and the check
     claude_config_dir: str = ""
     private_paths: tuple[str, ...] = ()
     guarded: tuple[str, ...] = ()
@@ -102,25 +102,8 @@ class Team:
     quota: QuotaLimits = QuotaLimits()
 
     @property
-    def pm(self) -> TeamAgent:
-        return next(a for a in self.agents if a.does == "plan")
-
-    @property
-    def merger(self) -> TeamAgent:
-        """Who merges: the first reviewer, or the first developer of a team without one."""
-        reviewers = [a for a in self.agents if a.does == "review"]
-        return reviewers[0] if reviewers else next(a for a in self.agents if a.does == "develop")
-
-    @property
     def worktrees(self) -> Path:
         return self.repository.with_name(self.repository.name + "-team")
-
-    def merges(self, agent: TeamAgent) -> bool:
-        """Whether a task in `merge_status` is a merge for this agent: for every reviewer, or for `merger`."""
-        return agent.does == "review" or agent.id == self.merger.id
-
-    def agent(self, agent_id: str) -> TeamAgent:
-        return next(a for a in self.agents if a.id == agent_id)
 
 
 def _take[T](table: dict[str, Any], key: str, kind: type[T], default: T | None = None) -> T:
@@ -153,33 +136,26 @@ def _numbers[N: (Limits, QuotaLimits)](table: dict[str, Any], kind: type[N], whe
     return kind(**given)
 
 
-def _agent(table: Any) -> TeamAgent:
-    if not isinstance(table, dict):
-        raise InvalidError("agents is a list of tables")
-    agent = TeamAgent(
-        id=_take(table, "id", str),
-        name=_take(table, "name", str),
-        does=_take(table, "does", str),
-        token=_take(table, "token", str),
-        model=_take(table, "model", str, "sonnet"),
-        allowed_tools=_texts(table, "allowed_tools"),
+def _lead(table: dict[str, Any]) -> Lead:
+    lead = Lead(
+        id=_take(table, "id", str), token=_take(table, "token", str), model=_take(table, "model", str, Lead.model)
     )
-    _nothing_left(table, f"agent {agent.name}")
-    if not _AGENT_ID.fullmatch(agent.id) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,39}", agent.name):
-        raise InvalidError(f"agent {agent.id}: not the id and the name of an agent")
-    if agent.does not in DOES:
-        raise InvalidError(f"agent {agent.name}: does is one of {', '.join(DOES)}")
-    if agent.model not in MODELS:
-        raise InvalidError(f"agent {agent.name}: model is one of {', '.join(MODELS)}")
-    if not _TOKEN.fullmatch(agent.token):
-        raise InvalidError(f"agent {agent.name}: its token is not an Orylunex token")
-    return agent
+    _nothing_left(table, "lead")
+    if not _AGENT_ID.fullmatch(lead.id):
+        raise InvalidError(f"lead: {lead.id} is not the id of an agent")
+    if lead.model not in MODELS:
+        raise InvalidError(f"lead: model is one of {', '.join(MODELS)}")
+    if not _TOKEN.fullmatch(lead.token):
+        raise InvalidError("lead: its token is not an Orylunex token")
+    return lead
 
 
 def _absolute(paths: tuple[str, ...], what: str) -> tuple[str, ...]:
     found = [str(Path(p).expanduser()) for p in paths if p != NOT_ON_THIS_MACHINE]
     if any(not p.startswith("/") or p == "/" for p in found):
         raise InvalidError(f"{what}: each is an absolute folder, not /")
+    if any({".", ".."} & set(p.split("/")) for p in found):  # they are compared as text
+        raise InvalidError(f"{what}: each is written without . or .. between its /")
     return tuple(found)
 
 
@@ -188,6 +164,11 @@ def parse(text: str, path: Path) -> Team:
         table = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise InvalidError(f"not an orbit file: {exc}") from None
+    if "agents" in table:
+        raise InvalidError(
+            f"{path} is of an older Orylunex, which named every agent: the lead forms the team now. Write it again"
+            " from Start orbit, in the project's Settings"
+        )
     runs_scripts = _take(table, "setup_runs_scripts", bool, False)
     private = _texts(table, "private_paths")
     team = Team(
@@ -199,8 +180,8 @@ def parse(text: str, path: Path) -> Team:
         setup=clean_setup(_take(table, "setup", str, ""), runs_scripts),
         setup_runs_scripts=runs_scripts,
         check=clean_check_command(_take(table, "check", str, "")),
-        merge_status=_take(table, "merge_status", str, Team.merge_status),
-        claude_config_dir=_take(table, "claude_config_dir", str, ""),
+        allowed_tools=_texts(table, "allowed_tools"),
+        claude_config_dir=clean_config_dir(_take(table, "claude_config_dir", str, "")),
         private_paths=_absolute(private, "private_paths"),
         guarded=_texts(table, "guarded"),
         sandbox=_take(table, "sandbox", bool, True),
@@ -210,7 +191,7 @@ def parse(text: str, path: Path) -> Team:
         env=_texts(table, "env"),
         limits=_numbers(_take(table, "limits", dict, {}), Limits, "limits", 1000),
         quota=_numbers(_take(table, "quota", dict, {}), QuotaLimits, "quota", 100),
-        agents=tuple(_agent(a) for a in _take(table, "agents", list)),
+        lead=_lead(_take(table, "lead", dict)),
     )
     _nothing_left(table, "The orbit file")
     _check(team, private)
@@ -221,10 +202,6 @@ def _check(team: Team, private: tuple[str, ...]) -> None:
     if not _CODE.fullmatch(team.project):
         raise InvalidError("project is a project's code, in capitals")
     one_command(team.check, "check")
-    if [a.does for a in team.agents].count("plan") != 1 or not any(a.does == "develop" for a in team.agents):
-        raise InvalidError("A team has exactly one agent that plans, and at least one that develops")
-    if len({a.id for a in team.agents}) < len(team.agents):
-        raise InvalidError("An agent is given twice")
     for name in team.env:
         if not _NAME.fullmatch(name) or _NEVER_PASSED.fullmatch(name):
             raise InvalidError(f"env: {name} is never passed on to a session")

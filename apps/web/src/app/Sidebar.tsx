@@ -2,7 +2,6 @@ import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useFollowWaiting, useWaitingCounts } from "../features/questions";
 import { newTaskHref } from "../features/tasks";
-import { plural } from "../shared/lib/format";
 import { scoped } from "../shared/lib/projectParam";
 import { useTitleCount } from "../shared/lib/useDocumentTitle";
 import { Icon } from "../shared/ui/Icon";
@@ -132,7 +131,7 @@ export function Sidebar({
         <button
           type="button"
           className="btn btn-ghost btn-icon"
-          aria-label={waiting ? `Open menu, ${plural(waiting, "question")} waiting` : "Open menu"}
+          aria-label={waiting ? `Open menu, ${waiting} waiting` : "Open menu"}
           aria-haspopup="dialog"
           onClick={() => setOpen(true)}
         >

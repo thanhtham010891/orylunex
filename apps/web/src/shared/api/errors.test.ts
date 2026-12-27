@@ -50,6 +50,7 @@ describe("describeError", () => {
     expect(describeError(conflict("dependency_exists"))).toBe("This task is already a blocker.");
     expect(describeError(conflict("dependency_cycle"))).toContain("already waits for this one");
     expect(describeError(conflict("schedule_run"))).toContain("run of a schedule");
+    expect(describeError(conflict("merging"))).toBe("Its code is being merged right now. Try again in a minute.");
     expect(describeError(conflict("schedule_limit"))).toBe(
       "There can be at most 200 schedules, those in the trash included. Delete one you no longer need, then have an admin delete it from the trash for good.",
     );

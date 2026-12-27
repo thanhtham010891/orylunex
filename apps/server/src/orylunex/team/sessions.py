@@ -11,6 +11,8 @@ from typing import Any, Literal, get_args
 from orylunex.core.repository import Repository, dt, utc_iso
 from orylunex.core.status import UNFINISHED_SQL
 
+SessionKind = Literal["lead", "work"]
+"""The PM of a project, or a teammate on a task."""
 SessionState = Literal["running", "ended", "failed", "stuck"]
 SESSION_STATES: tuple[str, ...] = get_args(SessionState)
 UNHEARD_AFTER = timedelta(minutes=3)
@@ -99,13 +101,13 @@ class SessionRepository(Repository):
         )
 
     def shown(self, now: datetime) -> list[ShownSession]:
-        """Those that run; and, while their task is unfinished and still that agent's, those not heard of since and
-        those that are stuck."""
+        """Those that run; while their task is unfinished and still that agent's, those not heard of since and those
+        that are stuck; and a PM that is stuck."""
         rows = self._db.query(
             "SELECT s.id, s.actor_id, s.project_id, s.task_id, s.step, s.state, s.started_at, s.seen_at,"
             " json_extract(s.steps, '$[#-1]')"
             " FROM agent_sessions s LEFT JOIN tasks t ON t.id = s.task_id WHERE s.state IN ('running', 'stuck')"
-            " AND ((s.state = 'running' AND s.seen_at > ?)"
+            " AND ((s.state = 'running' AND s.seen_at > ?) OR (s.state = 'stuck' AND s.task_id IS NULL)"
             f" OR (t.assignee_id = s.actor_id AND t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL}))"
             " ORDER BY s.started_at, s.id",
             (utc_iso(now - UNHEARD_AFTER),),

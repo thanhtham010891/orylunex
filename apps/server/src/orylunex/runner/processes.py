@@ -4,15 +4,26 @@ the group alone does not name them all."""
 import os
 import signal
 import subprocess
+from collections.abc import Mapping
 from contextlib import suppress
+from pathlib import Path
+from types import MappingProxyType
+
+PATIENCE = 10
+"""Seconds for `ps` and `lsof`: one thread decides everything, and a slow network disk can hold them."""
+
+type Processes = dict[int, tuple[int, str]]
+"""By id: who started it, and when it began."""
 
 
 def _ps(*args: str) -> list[str]:
     """Nothing when it cannot be started, on a machine out of processes or files: what is to be ended still is."""
     env = {**os.environ, "LC_ALL": "C"}
     try:
-        return subprocess.run(["ps", *args], capture_output=True, text=True, check=False, env=env).stdout.splitlines()
-    except OSError:
+        return subprocess.run(
+            ["ps", *args], capture_output=True, text=True, check=False, env=env, timeout=PATIENCE
+        ).stdout.splitlines()
+    except (OSError, subprocess.TimeoutExpired):
         return []
 
 
@@ -27,15 +38,29 @@ def started_at(pid: int) -> str:
     return "".join(_ps("-o", "lstart=", "-p", str(pid))).strip()
 
 
-def descendants(pid: int) -> dict[int, str]:
-    """Every process that `pid` started, directly or not, whatever its group: its id and when it began."""
-    children: dict[int, list[tuple[int, str]]] = {}
+def processes() -> Processes:
+    """Every process of the machine now; none when `ps` does not answer."""
+    found = {}
     for line in _ps("-axo", "pid=,ppid=,lstart="):
         words = line.split(None, 2)
         if len(words) == 3 and words[0].isdecimal() and words[1].isdecimal():
-            children.setdefault(int(words[1]), []).append((int(words[0]), words[2].strip()))
-    found: dict[int, str] = {}
-    todo = [pid]
+            found[int(words[0])] = (int(words[1]), words[2].strip())
+    return found
+
+
+def descendants(
+    pid: int, known: Mapping[int, str] = MappingProxyType({}), now: Processes | None = None
+) -> dict[int, str]:
+    """Every process that `pid` started, directly or not, whatever its group: its id and when it began. Those `known`
+    from before are among them while they live, also when who started them is gone."""
+    now = processes() if now is None else now
+    if not now:
+        return dict(known)
+    children: dict[int, list[tuple[int, str]]] = {}
+    for child, (parent, began) in now.items():
+        children.setdefault(parent, []).append((child, began))
+    found = {p: began for p, began in known.items() if p in now and now[p][1] == began}
+    todo = [pid, *found]
     while todo:
         for child, began in children.get(todo.pop(), []):
             if child not in found:
@@ -55,3 +80,20 @@ def kill_left(known: dict[int, str]) -> None:
         if started_at(pid) == began:
             with suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, signal.SIGKILL)
+
+
+def holders(path: Path) -> list[int]:
+    """The processes that have a file open, but this one: who holds a lock. None when that cannot be told."""
+    found = set()
+    if Path("/proc/self/fd").is_dir():
+        for link in Path("/proc").glob("[0-9]*/fd/*"):
+            with suppress(OSError):  # it ended, or is another user's
+                if os.readlink(link) == str(path.resolve()):
+                    found.add(int(link.parts[2]))
+    else:
+        with suppress(OSError, subprocess.TimeoutExpired):
+            said = subprocess.run(
+                ["lsof", "-t", "--", str(path)], capture_output=True, text=True, check=False, timeout=PATIENCE
+            ).stdout
+            found = {int(word) for word in said.split() if word.isdecimal()}
+    return sorted(found - {os.getpid()})

@@ -4,6 +4,7 @@ import itertools
 from datetime import timedelta
 
 import pytest
+from teammates import add_teammate
 
 from orylunex.actors.models import actor_ref
 from orylunex.core.db import Database
@@ -11,6 +12,7 @@ from orylunex.core.errors import NotFoundError
 from orylunex.history.models import CONVERSATION
 from orylunex.history.repository import FEED_KINDS
 from orylunex.services import build_services
+from orylunex.team.sessions import SessionNote, SessionRepository
 
 
 @pytest.fixture
@@ -56,6 +58,24 @@ def test_each_actor_shows_its_work(services, agent_of, clock):
     assert by_name(members)["qa-bot"].actor.id == tester.id
     me = by_name(members)["Me"]
     assert (me.last_activity[0].type, me.last_activity[1]) == ("trashed", "Trashed")
+
+
+def test_a_finished_task_counts_for_the_teammate_that_did_it(db, services, clock):
+    web = services.projects.add("Web")
+    pm = services.actors.add_agent("pm-bot", {web.id: "pm"}).actor
+    ann = add_teammate(db, services, "ann", web.id)
+    built, planned, taken_over = (services.tasks.add(t, project_id=web.id) for t in ("Built", "Planned", "Taken over"))
+    with db.transaction() as conn:
+        for n, task in enumerate((built, taken_over)):
+            note = SessionNote(f"s{n}", ann.id, web.id, task.id, "work", "ended")
+            SessionRepository.note(conn, note, clock.now)
+    for task, who in ((built, pm.id), (planned, pm.id), (taken_over, 1)):  # given to the PM, which finishes it
+        services.tasks.update(task.stored_id, assignee_id=who, status="done")
+    for members in (services.team.members(), services.team.members(web.id)):
+        done = {name: m.done_today for name, m in by_name(members).items()}
+        assert done == {"Me": 1, "pm-bot": 1, "ann": 1}
+    clock.now += timedelta(days=1)
+    assert {m.done_today for m in services.team.members()} == {0}
 
 
 def test_the_person_is_first_then_the_latest_active_agent(services, agent_of):

@@ -602,8 +602,9 @@ def test_an_agent_kept_to_one_project_keeps_its_role_there_only(tmp_path):
         columns = [r["name"] for r in db.query("PRAGMA table_info(actors)")]
     finally:
         db.close()
-    # Migration 13 then drops the role in the organization ("all" had pm): only memberships are left.
-    assert found == [("Me", {}), ("all", {}), ("gone", {}), ("kept", {1: "tester"})]
+    # Migration 13 then drops the role in the organization ("all" had pm): only memberships are left; 33 makes a tester
+    # a teammate.
+    assert found == [("Me", {}), ("all", {}), ("gone", {}), ("kept", {1: "teammate"})]
     assert "project_id" not in columns
 
 
@@ -662,7 +663,7 @@ def test_agents_lose_their_role_in_the_organization_and_projects_get_a_code(tmp_
         " ('Api', 'red', '2026-01-01', '2026-01-01'), ('Ops', 'red', '2026-01-01', '2026-01-01');"
         "INSERT INTO actors (name, kind, role, created_at, public_id) VALUES"
         " ('bot', 'agent', 'pm', '2026-01-01', 'act_00000001');"
-        "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (2, 1, 'developer'), (2, 2, 'viewer');"
+        "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (2, 1, 'pm'), (2, 2, 'pm');"
         " PRAGMA user_version = 12;"
     )
     conn.close()
@@ -691,7 +692,7 @@ def test_agents_lose_their_role_in_the_organization_and_projects_get_a_code(tmp_
         db.close()
     assert sorted(p["code"] for p in reached["projects"]) == ["P1", "P2"]
     assert [t["title"] for t in found["tasks"]] == ["Web task"]
-    assert bot.projects == {1: "developer", 2: "viewer"}
+    assert bot.projects == {1: "pm", 2: "pm"}
     assert "role" not in columns
     assert sorted(codes) == [(1, "P1"), (2, "P2"), (3, "P3")]
     assert nulls == 0
@@ -699,8 +700,8 @@ def test_agents_lose_their_role_in_the_organization_and_projects_get_a_code(tmp_
 
 def test_a_project_keeps_one_pm_and_questions_wait_for_the_person(tmp_path):
     """Migration 14, on a database of version 13: in each project the PM of the lowest actor id stays, the others
-    become developers, and a second PM is refused by the index; the questions asked before wait for the person; each
-    project's Brief has its date; every agent's count of changes starts at nothing."""
+    become developers (teammates since 33), and a second PM is refused by the index; the questions asked before wait for
+    the person; each project's Brief has its date; the count of changes starts at nothing."""
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
     add_functions(conn)
@@ -731,10 +732,10 @@ def test_a_project_keeps_one_pm_and_questions_wait_for_the_person(tmp_path):
         with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
             tx.execute("UPDATE actor_projects SET role = 'pm' WHERE actor_id = 4 AND project_id = 2")
         generations = {a.token_generation for a in services.actors.list()}
-        counted = db.query("SELECT COUNT(*) FROM agent_changes")[0][0]
+        counted = db.query("SELECT COUNT(*) FROM project_changes")[0][0]
     finally:
         db.close()
-    assert roles == [(2, 1, "pm"), (3, 1, "developer"), (4, 1, "developer"), (3, 2, "pm"), (4, 2, "tester")]
+    assert roles == [(2, 1, "pm"), (3, 1, "teammate"), (4, 1, "teammate"), (3, 2, "pm"), (4, 2, "teammate")]
     assert waiting == ["Which?"]
     assert dates == ["2026-01-03", "2026-01-02"]
     assert (generations, counted) == ({1}, 0)
@@ -764,7 +765,7 @@ def test_migration_14_keeps_the_enabled_pm_before_a_disabled_one_of_lower_id(tmp
         roles = [tuple(r) for r in db.query("SELECT actor_id, role FROM actor_projects ORDER BY 1")]
     finally:
         db.close()
-    assert roles == [(2, "developer"), (3, "pm")]
+    assert roles == [(2, "teammate"), (3, "pm")]
 
 
 def test_memberships_have_no_specialty_and_projects_no_report_after_migration_15(tmp_path):
@@ -792,7 +793,7 @@ def test_memberships_have_no_specialty_and_projects_no_report_after_migration_15
         counts = [db.query(f"SELECT COUNT(*) FROM {t}")[0][0] for t in ("project_reports", "actor_mentions")]
     finally:
         db.close()
-    assert (bot.projects, bot.specialties) == ({1: "developer"}, {})
+    assert (bot.projects, bot.specialties) == ({1: "teammate"}, {})
     assert counts == [0, 0]
 
 
@@ -816,7 +817,7 @@ def test_seen_marks_and_presence_start_empty_after_migration_16(tmp_path):
         db.migrate()
         counts = [db.query(f"SELECT COUNT(*) FROM {t}")[0][0] for t in ("agent_seen", "agent_presence")]
         with db.transaction() as tx:
-            tx.execute("INSERT INTO agent_seen VALUES (2, 1, 0, 'h', 'developer', '2026-01-01')")
+            tx.execute("INSERT INTO agent_seen VALUES (2, 1, 0, 'h', 'teammate', '2026-01-01')")
             tx.execute(
                 "INSERT INTO agent_presence (actor_id, called_at, asked_at) VALUES (2, '2026-01-01', '2026-01-01')"
             )
@@ -1062,7 +1063,7 @@ def test_migration_23_keeps_one_session_per_agent_and_task_and_goes_with_them(tm
     db = Database(path)
     row = (
         "INSERT INTO agent_sessions (id, actor_id, project_id, task_id, step, state, started_at, seen_at)"
-        " VALUES (?, 1, 1, ?, 'plan', 'running', '', '')"
+        " VALUES (?, 1, 1, ?, 'lead', 'running', '', '')"
     )
     try:
         with db.transaction() as writing:
@@ -1141,3 +1142,207 @@ def test_the_runs_of_schedules_are_counted_from_an_index_alone(services, monkeyp
     plan = [row[3] for row in query("EXPLAIN QUERY PLAN " + sql, params)]
     reads = [line for line in plan if "tasks" in line or " t " in line]
     assert reads and all("COVERING INDEX idx_tasks_runs" in line for line in reads), plan
+
+
+def test_migration_29_keeps_the_memberships_and_adds_the_team_of_a_pm(tmp_path, monkeypatch):
+    """Migration 29 rebuilds the table of memberships: every row, its role and specialty stay; the new roles are
+    allowed, with one PM and one deputy per project; nobody was made by a project yet, and a project has its limits."""
+    monkeypatch.setattr("orylunex.core.db.SCHEMA_VERSION", 29)
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    add_functions(conn)
+    for script in MIGRATIONS[:28]:
+        conn.executescript(script)
+    conn.executescript(
+        "INSERT INTO projects (id, name, code, created_at, updated_at) VALUES"
+        " (1, 'P', 'PP', '', ''), (2, 'Q', 'QQ', '', '');"
+        "INSERT INTO actors (id, name, kind, created_at) VALUES (7, 'lead', 'agent', ''), (8, 'dev', 'agent', ''),"
+        " (9, 'new', 'agent', '');"
+        "INSERT INTO actor_projects (actor_id, project_id, role, specialty) VALUES"
+        " (7, 1, 'pm', NULL), (8, 1, 'developer', 'backend'), (8, 2, 'viewer', NULL), (7, 2, 'tester', 'e2e');"
+        " PRAGMA user_version = 28;"
+    )
+    rows = "SELECT actor_id, project_id, role, specialty FROM actor_projects ORDER BY actor_id, project_id"
+    before = conn.execute(rows).fetchall()
+    conn.close()
+    db = Database(path)
+    try:
+        db.migrate()
+        assert [tuple(r) for r in db.query(rows)] == before
+        assert db.query("PRAGMA foreign_key_check") == []
+        assert {tuple(r) for r in db.query("SELECT about, model FROM actor_projects")} == {("", None)}
+        assert {r[0] for r in db.query("SELECT made_by_project FROM actors")} == {None}
+        limits = "SELECT max_teammates, team_models, teammates_made FROM projects"
+        assert {tuple(r) for r in db.query(limits)} == {(4, '["sonnet","haiku"]', 0)}
+        add = "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (?, ?, ?)"
+        with db.transaction() as tx:
+            tx.execute(add, (9, 1, "deputy"))
+            tx.execute(add, (9, 2, "teammate"))
+            tx.execute("UPDATE actors SET made_by_project = 2 WHERE id = 9")
+        for wrong in (
+            "UPDATE actor_projects SET role = 'pm' WHERE actor_id = 8 AND project_id = 1",
+            "UPDATE actor_projects SET role = 'deputy' WHERE actor_id = 8 AND project_id = 1",
+            "UPDATE actor_projects SET role = 'boss' WHERE actor_id = 8",
+            "UPDATE projects SET max_teammates = 21",
+            "UPDATE projects SET team_models = 'sonnet'",
+        ):
+            with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+                tx.execute(wrong)
+        with db.transaction() as tx:
+            tx.execute("DELETE FROM projects WHERE id = 2")
+        assert db.query("SELECT made_by_project FROM actors WHERE id = 9")[0][0] is None
+    finally:
+        db.close()
+
+
+def test_migration_30_starts_without_proposals_and_checks_them(db):
+    """A proposal waits until it is decided, in one of the states the table knows; it goes with its project."""
+    with db.transaction() as tx:
+        tx.execute("INSERT INTO projects (id, name, code, created_at, updated_at) VALUES (1, 'P', 'PP', '', '')")
+        tx.execute("INSERT INTO actors (id, name, kind, created_at) VALUES (7, 'pm', 'agent', '')")
+    add = (
+        "INSERT INTO proposals (project_id, proposer_id, tool, why, state, created_at, decided_at)"
+        " VALUES (1, 7, 't', ?, ?, '', ?)"
+    )
+    with db.transaction() as tx:
+        tx.execute(add, ("w", "waits_pm", None))
+        tx.execute(add, ("w", "applied", "2026"))
+    for wrong in (("w", "waits_person", "2026"), ("w", "void", None), ("w", "lost", "2026"), ("", "waits_pm", None)):
+        with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+            tx.execute(add, wrong)
+    with db.transaction() as tx:
+        tx.execute("DELETE FROM projects WHERE id = 1")
+    assert db.query("SELECT COUNT(*) FROM proposals")[0][0] == 0
+
+
+def test_migration_31_ties_a_session_to_the_two_memberships_it_needs(db):
+    """The token of a session goes with the membership of its agent, and with that of the PM that opened it."""
+    add = (
+        "INSERT INTO session_tokens (token_hash, actor_id, project_id, kind, task_id, opened_by, created_at,"
+        " expires_at) VALUES (?, ?, 1, ?, ?, 7, '', '')"
+    )
+    with db.transaction() as tx:
+        tx.execute("INSERT INTO projects (id, name, code, created_at, updated_at) VALUES (1, 'P', 'PP', '', '')")
+        for actor, role in ((7, "pm"), (8, "teammate"), (9, "teammate")):
+            tx.execute(
+                "INSERT INTO actors (id, name, kind, created_at) VALUES (?, ?, 'agent', '')", (actor, f"a{actor}")
+            )
+            tx.execute("INSERT INTO actor_projects (actor_id, project_id, role) VALUES (?, 1, ?)", (actor, role))
+    tasks = [build_services(db, "unused").tasks.add(t, project_id=1).id for t in "AB"]
+    with db.transaction() as tx:
+        tx.execute(add, ("a", 7, "lead", None))
+        tx.execute(add, ("b", 8, "work", tasks[0]))
+        tx.execute(add, ("c", 9, "work", tasks[1]))
+    for wrong in (
+        ("d", 7, "lead", tasks[0]),
+        ("d", 8, "work", None),
+        ("d", 1, "lead", None),
+        ("a", 8, "work", tasks[0]),
+    ):
+        with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+            tx.execute(add, wrong)
+
+    def left():
+        return [r[0] for r in db.query("SELECT token_hash FROM session_tokens ORDER BY id")]
+
+    with db.transaction() as tx:
+        tx.execute("DELETE FROM actor_projects WHERE actor_id = 8")
+    assert left() == ["a", "c"]
+    with db.transaction() as tx:
+        tx.execute("DELETE FROM actor_projects WHERE actor_id = 7")
+    assert left() == []
+
+
+def test_migration_32_drops_the_steps_of_before_and_knows_the_kinds_of_now(tmp_path):
+    """What the runner of before said of its sessions goes: a lead has no task, and work has one."""
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    add_functions(conn)
+    for script in MIGRATIONS[:31]:
+        conn.executescript(script)
+    conn.executescript(
+        "INSERT INTO projects (id, name, created_at, updated_at) VALUES (1, 'P', '', '');"
+        "INSERT INTO agent_sessions (id, actor_id, project_id, task_id, step, state, started_at, seen_at)"
+        " VALUES ('old', 1, 1, NULL, 'plan', 'running', '', ''); PRAGMA user_version = 31;"
+    )
+    conn.close()
+    db = Database(path)
+    add = (
+        "INSERT INTO agent_sessions (id, actor_id, project_id, task_id, step, state, started_at, seen_at)"
+        " VALUES (?, 1, 1, ?, ?, 'running', '', '')"
+    )
+    try:
+        assert db.query("SELECT 1 FROM agent_sessions") == []
+        task = build_services(db, "unused").tasks.add("A", project_id=1).id
+        with db.transaction() as tx:
+            tx.execute(add, ("a", None, "lead"))
+            tx.execute(add, ("b", task, "work"))
+        for wrong in (("c", None, "work"), ("c", task, "lead"), ("c", task, "develop"), ("c", task, "work")):
+            with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+                tx.execute(add, wrong)
+        indexes = {r["name"] for r in db.query("PRAGMA index_list(agent_sessions)")}
+        assert {f"idx_agent_sessions_{n}" for n in ("place", "task", "project")} <= indexes
+        with db.transaction() as tx:
+            tx.execute("DELETE FROM tasks WHERE id = ?", (task,))
+        assert [r["id"] for r in db.query("SELECT id FROM agent_sessions")] == ["a"]
+    finally:
+        db.close()
+
+
+def test_migration_33_makes_teammates_and_ends_the_viewers(tmp_path):
+    """Every role of before, an agent in several projects, a project without a PM: the PM and the names stay, a
+    developer and a tester are teammates with their specialty, and a viewer is a member no longer, nor its session."""
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    add_functions(conn)
+    for script in MIGRATIONS[:32]:
+        conn.executescript(script)
+    conn.executescript(
+        "INSERT INTO projects (id, name, code, created_at, updated_at) VALUES"
+        " (1, 'P', 'PP', '', ''), (2, 'Q', 'QQ', '', '');"
+        "INSERT INTO actors (id, name, kind, created_at) VALUES (5, 'lead', 'agent', ''), (6, 'dev', 'agent', ''),"
+        " (7, 'qa', 'agent', ''), (8, 'eyes', 'agent', ''), (9, 'ann.pp', 'agent', '');"
+        "INSERT INTO actor_projects (actor_id, project_id, role, specialty, about, model) VALUES"
+        " (5, 1, 'pm', 'chief', '', NULL), (6, 1, 'developer', 'api', '', NULL), (7, 1, 'tester', NULL, '', NULL),"
+        " (8, 1, 'viewer', NULL, '', NULL), (9, 1, 'teammate', 'web', 'Pages', 'haiku'),"
+        # Project 2 has no PM; lead is the PM of one project and worked in the other.
+        " (5, 2, 'developer', NULL, '', NULL), (6, 2, 'viewer', NULL, '', NULL);"
+        "INSERT INTO actors (id, name, kind, created_at, disabled_at) VALUES (10, 'a', 'agent', '', NULL),"
+        " (11, 'b', 'agent', '', NULL), (12, 'off', 'agent', '', '2026-01-01');"
+        "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (10, 1, 'teammate'), (11, 1, 'teammate'),"
+        " (12, 1, 'teammate');"
+        "INSERT INTO session_tokens (token_hash, actor_id, project_id, kind, opened_by, created_at, expires_at) VALUES"
+        " ('a', 5, 1, 'lead', 5, '', ''), ('b', 8, 1, 'lead', 5, '', ''), ('c', 5, 1, 'lead', 8, '', '');"
+        "INSERT INTO agent_seen VALUES (5, 1, 3, 'h', 'pm', ''), (6, 1, 3, 'h', 'developer', ''),"
+        " (7, 1, 3, 'h', 'tester', ''), (8, 1, 3, 'h', 'viewer', '');"
+        " PRAGMA user_version = 32;"
+    )
+    conn.close()
+    db = Database(path)
+    try:
+        db.migrate()
+        members = "SELECT project_id, actor_id, role, specialty, about, model FROM actor_projects ORDER BY 1, 2"
+        assert [tuple(r) for r in db.query(members)] == [
+            (1, 5, "pm", None, "", None),
+            (1, 6, "teammate", "api", "", "sonnet"),
+            (1, 7, "teammate", None, "", "sonnet"),
+            (1, 9, "teammate", "web", "Pages", "haiku"),
+            *((1, i, "teammate", None, "", None) for i in (10, 11, 12)),
+            (2, 5, "teammate", None, "", "sonnet"),
+        ]
+        # Those at work stay a team the PM can keep; one who is disabled needs no place.
+        assert [r[0] for r in db.query("SELECT max_teammates FROM projects ORDER BY id")] == [5, 4]
+        assert [r[0] for r in db.query("SELECT token_hash FROM session_tokens")] == ["a"]
+        seen = [tuple(r) for r in db.query("SELECT actor_id, role FROM agent_seen ORDER BY 1")]
+        assert seen == [(5, "pm"), (6, "teammate"), (7, "teammate")]
+        assert db.query("PRAGMA foreign_key_check") == []
+        add = "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (8, ?, ?)"
+        for project, role in ((1, "pm"), (2, "developer"), (2, "tester"), (2, "viewer")):
+            with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+                tx.execute(add, (project, role))
+        with db.transaction() as tx:
+            tx.execute(add, (2, "pm"))
+            tx.execute("DELETE FROM projects WHERE id = 1")
+        assert db.query("SELECT COUNT(*) FROM session_tokens")[0][0] == 0
+    finally:
+        db.close()

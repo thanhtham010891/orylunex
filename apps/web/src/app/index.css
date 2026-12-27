@@ -340,6 +340,13 @@
     padding: 0.75em 1em;
     line-height: 1.5;
   }
+  /* A text somebody agrees to: words to the right of the box would go unseen. */
+  .md-whole pre {
+    white-space: pre-wrap;
+  }
+  .md-whole :is(pre, th, td) {
+    overflow-wrap: anywhere;
+  }
   .md pre code {
     border: 0;
     background: none;

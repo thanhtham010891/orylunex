@@ -3,6 +3,7 @@
 __all__ = ["APPLICATION_ID", "MIGRATIONS", "SCHEMA_VERSION"]
 
 from orylunex.core.schema import FIRST_SCHEMA
+from orylunex.core.team_migrations import TEAM_MIGRATIONS
 
 # Marks a database file as using this schema line (PRAGMA application_id, "ORY2"; migration 1 sets it). Files from
 # earlier development versions do not carry it and are refused (see core.db.Database).
@@ -424,6 +425,7 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE tasks ADD COLUMN due_zone TEXT;
     """,
+    *TEAM_MIGRATIONS,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -16,10 +16,13 @@ describe("mentions", () => {
   });
 
   it("knows the mention typed before the caret", () => {
-    expect(mentionAt("See #chec", 9)).toEqual({ query: "chec", start: 4 });
-    expect(mentionAt("#", 1)).toEqual({ query: "", start: 0 });
+    expect(mentionAt("See #chec", 9)).toEqual({ mark: "#", query: "chec", start: 4 });
+    expect(mentionAt("#", 1)).toEqual({ mark: "#", query: "", start: 0 });
     expect(mentionAt("See #check it", 13)).toBeNull();
     expect(mentionAt("page#12", 7)).toBeNull();
+    expect(mentionAt("Hi @sample.pm-2", 15)).toEqual({ mark: "@", query: "sample.pm-2", start: 3 });
+    expect(mentionAt("@", 1)).toEqual({ mark: "@", query: "", start: 0 });
+    expect(mentionAt("me@site", 7)).toBeNull();
   });
 
   it("reads a search of only #12 as a task's number", () => {

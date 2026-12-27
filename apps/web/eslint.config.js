@@ -27,6 +27,8 @@ const FEATURE_USES = {
   history: ["tasks", "projects"],
   schedules: ["tasks", "projects"],
   questions: [],
+  // The decisions of the agents' PMs that wait, on Waiting for you, a task's page and a project's settings.
+  proposals: [],
   reports: [],
   // The Activity page links an actor's last event to where the task page shows it, and says which card is yours.
   team: ["history", "account", "sessions"],

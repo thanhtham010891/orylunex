@@ -9,6 +9,8 @@ import type {
   AgentWithToken,
   OrbitFile,
   OrbitFileRequest,
+  Team,
+  TeamLimits,
 } from "./types";
 
 export const agentsApi = {
@@ -20,6 +22,10 @@ export const agentsApi = {
   setDisabled: (id: string, disabled: boolean, version: number) =>
     json<Agent>(`/api/agents/${id}/${disabled ? "disable" : "enable"}`, send("POST", { version })),
   remove: (id: string) => request(`/api/agents/${id}`, send("DELETE")),
+  team: (project: number, signal?: AbortSignal) => json<Team>(`/api/projects/${project}/team`, { signal }),
+  setLimits: (project: number, data: TeamLimits) =>
+    json<Team>(`/api/projects/${project}/team/limits`, send("PUT", data)),
+  dismiss: (project: number, actor: number) => request(`/api/projects/${project}/team/${actor}`, send("DELETE")),
   settings: (signal?: AbortSignal) => json<AgentSettings>("/api/agents/settings", { signal }),
   orbitFile: (project: number, data: OrbitFileRequest) =>
     json<OrbitFile>(`/api/projects/${project}/orbit-file`, send("POST", data)),
@@ -61,3 +67,47 @@ export function useOrbitFile() {
     gcTime: 0,
   });
 }
+
+export const useTeam = (project: number) =>
+  useQuery({ queryKey: keys.projectTeam(project), queryFn: ({ signal }) => agentsApi.team(project, signal) });
+
+/** The agents that can work on the tasks of a project: its PM and its teammates. Undefined until they are read, and
+ * without a project. */
+export const useTeamAgents = (project: number | undefined): number[] | undefined =>
+  useQuery({
+    queryKey: keys.projectTeam(project ?? 0),
+    queryFn: ({ signal }) => agentsApi.team(project ?? 0, signal),
+    enabled: project !== undefined,
+    select: ({ lead, teammates }) => [lead, ...teammates].flatMap((a) => (a && !a.disabled ? [a.id] : [])),
+  }).data;
+
+/** The agents a comment on a task of the project can call: its PM, and the teammate that has the task (`assignee`). */
+export const useAgentsToCall = (project: number | undefined, assignee: number | undefined): number[] | undefined =>
+  useQuery({
+    queryKey: keys.projectTeam(project ?? 0),
+    queryFn: ({ signal }) => agentsApi.team(project ?? 0, signal),
+    enabled: project !== undefined,
+    select: ({ lead, teammates }) =>
+      [lead, ...teammates.filter((a) => a.id === assignee)].flatMap((a) => (a && !a.disabled ? [a.id] : [])),
+  }).data;
+
+/** Whether an agent that may work leads the project; false until it is read, and without a project. */
+export const useHasLead = (project: number | undefined): boolean =>
+  useQuery({
+    queryKey: keys.projectTeam(project ?? 0),
+    queryFn: ({ signal }) => agentsApi.team(project ?? 0, signal),
+    enabled: project !== undefined,
+    select: ({ lead }) => !!lead && !lead.disabled,
+  }).data ?? false;
+
+/** Makes the PM of a project. Its token is dropped: Start orbit makes the one that is used. */
+export const useAddLead = () =>
+  useAgentMutation(({ project, name }: { project: number; name: string }) =>
+    agentsApi.add({ name, projects: [{ project_id: project, role: "pm" }] }).then(() => undefined),
+  );
+export const useSetLimits = () =>
+  useAgentMutation(({ project, limits }: { project: number; limits: TeamLimits }) =>
+    agentsApi.setLimits(project, limits),
+  );
+export const useDismiss = () =>
+  useAgentMutation(({ project, actor }: { project: number; actor: number }) => agentsApi.dismiss(project, actor));

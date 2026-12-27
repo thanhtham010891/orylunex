@@ -2,41 +2,41 @@
 everything; the others only put what they hear in its queue."""
 
 import signal
-import threading
 import time
 import traceback
-import uuid
 from collections.abc import Callable
 from contextlib import suppress
-from functools import partial
 from queue import Empty, Queue
-from typing import Any
 
 from orylunex.core.machine import on_this_machine
 from orylunex.runner import choose, quota
-from orylunex.runner.choose import Start
+from orylunex.runner.asking import ASK_EVERY, LONGEST_WAIT, Asking
+from orylunex.runner.choose import WORK, Member, Start, View
 from orylunex.runner.git import GitError, Repo
+from orylunex.runner.merging import Code
 from orylunex.runner.orbitfile import Team
-from orylunex.runner.owner import Owner
-from orylunex.runner.places import StuckError, UncommittedError, WaitsError
+from orylunex.runner.owner import Owner, in_lines
+from orylunex.runner.places import StuckError, WaitsError
 from orylunex.runner.runs import BusyError, Live, Runs
-from orylunex.runner.server import Client, NotFoundError, RefusedError, UnavailableError
-from orylunex.runner.state import State, Store, Talk
+from orylunex.runner.server import Client, NotFoundError, PausedError, RefusedError, UnavailableError
+from orylunex.runner.state import State, Store
 from orylunex.runner.status import idle_line, status_lines
-from orylunex.runner.streams import follow
 from orylunex.runner.telling import Telling
 
-ASK_EVERY, ASK_EVERY_WITH_STREAM = 30, 300
 SAY_EVERY = 60
 SAY_STEPS_EVERY = 2
 PAUSE_GRACE = 120
 STOP_GRACE = 30
 KILL_AFTER = 10
-LONGEST_WAIT = 60
 ASIDE = 60
 """Seconds before a start that found its folder busy is tried again."""
-PAUSED = "The team's runner: the agents of this project were paused. Commit what you have on this branch, then stop."
-STOPPING = "The team's runner: the team is being stopped. Commit what you have on this branch, then stop."
+LONG = 20
+"""Seconds of `setup` after which nothing more starts in the same round."""
+BUSY_ROUNDS = 5
+"""How many times in a row, before its task is stuck."""
+PAUSED = "The team's runner: the agents of this project were paused."
+STOPPING = "The team's runner: the team is being stopped."
+COMMIT_AND_STOP = "Commit what is whole on this branch, then stop."
 
 
 class Runner:
@@ -49,109 +49,68 @@ class Runner:
         owner: Owner,
         *,
         claude: str = "claude",
-        clients: dict[str, Client] | None = None,
+        client: Client | None = None,
         clock: Callable[[], float] = time.time,
         steady: Callable[[], float] = time.monotonic,
     ):
         self.repo, self.team, self.state, self.owner = repo, team, state, owner
-        if clients is None:
-            is_here = on_this_machine(team.server)
-            clients = {a.id: Client(team.server, a, is_here=is_here) for a in team.agents}
-        self.clients = clients
+        self.client = client or Client(team.server, team.lead, is_here=on_this_machine(team.server))
         self.events: Queue[tuple[str, str]] = Queue()
-        self.answers: dict[str, dict[str, Any]] = {}
         self.failed = ""  # why the team stops by itself
         self._clock, self._steady = clock, steady
         self._store = store
-        self._asked = 0.0
-        self._due = set(self.clients)
-        self._streams: set[str] = set()
-        self._wait, self._server_after = 0, 0.0
-        self._refused: set[str] = set()
         self._paused_at: float | None = None
-        self._aside: dict[tuple[str, str, int | None], float] = {}  # what found its folder busy, and until when
+        self._aside: dict[tuple[str, int | None], float] = {}  # what found its folder busy, and until when
+        self._lost: dict[int | None, int] = {}  # by task: how many runs in a row Orylunex ended
+        self._busy: dict[int, int] = {}  # by task: how many times in a row
         self._status = ""
-        self._telling = Telling(team, self.clients, self._closed_to, steady, LONGEST_WAIT)
+        self.asking = Asking(team, state, owner, self.client, steady)
+        self._telling = Telling(team, state, self.client, self.asking.closed, steady, LONGEST_WAIT)
         self.runs = Runs(
-            repo, team, state, owner, store.folder, self.clients, claude=claude, save=self._save, steady=steady
+            repo,
+            team,
+            state,
+            owner,
+            store.folder,
+            self.client,
+            claude=claude,
+            save=self._save,
+            closed=self.asking.closed,
+            steady=steady,
         )
+        self.code = Code(repo, state, owner, self.runs.places, self.client, steady)
 
     def _save(self) -> None:
         self._store.save(self.state)
 
     # ---------------- what Orylunex says ----------------
 
+    @property
+    def view(self) -> View | None:
+        return self.asking.view
+
     def ask(self) -> None:
-        """Asks again for the agents that need it. Not answered: later, twice as long each time."""
-        if self._steady() < self._server_after:
-            return
-        every = ASK_EVERY_WITH_STREAM if len(self._streams) == len(self.clients) - len(self._refused) else ASK_EVERY
-        if self._steady() - self._asked >= every:
-            self._due = set(self.clients)
-            self._asked = self._steady()
-        for agent_id in sorted(self._due - self._refused):
-            if self._ask_one(agent_id) is None and self._steady() < self._server_after:
-                return
-            self._due.discard(agent_id)
+        if self.asking.is_due():
+            self._ask_now()
 
-    def _ask_one(self, agent_id: str) -> dict[str, Any] | None:
-        name = self.team.agent(agent_id).name
-        try:
-            found = self.clients[agent_id].ready(self.team.project)
-        except UnavailableError as exc:
-            self._no_answer(exc)
-            return None
-        except NotFoundError:
-            self.answers.pop(agent_id, None)
-            self.owner.once(f"{name} cannot work in {self.team.project}: give it a role there", f"role:{agent_id}")
-            return None
-        except RefusedError:
-            self.answers.pop(agent_id, None)
-            self._refused.add(agent_id)
-            self.owner.say(f"Orylunex refuses the token of {name}: write a new orbit file")
-            for live in [r for r in self.runs.live if r.start.agent == agent_id]:
-                self.runs.stop(live, "cut")
-            return None
-        self._wait = 0
-        self.owner.over("server")
-        if agent_id == self.team.pm.id and "pm" not in found:
-            self.answers.pop(agent_id, None)
-            self.owner.once(
-                f"{name} is not the PM of {self.team.project} any more: give it that role", f"role:{agent_id}"
-            )
-            return None
-        self.owner.over(f"role:{agent_id}")
-        self.answers[agent_id] = found
-        spent = f"{name} made all its changes of the day (--max-changes of orylunex mcp): it waits"
-        self.owner.stands(spent if found["changes_left"] <= 0 else "", f"changes:{agent_id}")
-        return found
-
-    def _no_answer(self, exc: UnavailableError) -> None:
-        """Nothing is asked for a while, twice as long each time."""
-        self._wait = min(max(1, self._wait * 2), LONGEST_WAIT)
-        self._server_after = self._steady() + self._wait
-        self.owner.once(f"{exc}: asked again until it does", "server")
+    def _ask_now(self) -> View | None:
+        view = self.asking.now()
+        if view is not None:
+            self.code.unreported = set(view["team"]["unreported"])
+        self.failed = self.failed or self.asking.refused
+        return view
 
     def listen(self) -> None:
-        """A thread per agent follows its stream, and rings the queue."""
-        for agent_id, client in self.clients.items():
-            asked = partial(self._cursor, agent_id)
-            what = (client, self.team.project, agent_id, asked, self.events, LONGEST_WAIT)
-            threading.Thread(target=follow, args=what, daemon=True).start()
-
-    def _cursor(self, agent_id: str) -> str:
-        return str(self.answers.get(agent_id, {}).get("cursor", ""))
+        self.asking.listen(self.events)
 
     def take(self, kind: str, value: str) -> None:
         if kind == "ring":
-            self._due.add(value)
-        elif kind == "open":
-            self._streams.add(value)
-        elif kind == "closed":
-            self._streams.discard(value)
+            self.asking.due = True
+        elif kind in ("open", "closed"):
+            self.asking.stream = kind == "open"
         elif value.strip() == "status":
             for line in status_lines(self.state, self.team, self._clock()):
-                self.owner.write(line)
+                self.owner.write(in_lines(line))
         elif self.owner.answer(value):
             self._save()
 
@@ -160,32 +119,46 @@ class Runner:
     def tick(self) -> None:
         self._follow_runs()
         self.ask()
-        view = choose.project_view(self.answers)
+        view = self.view
         if view is None or self.failed:
             return
+        self._end_strangers(view)
         self._look(view)
         self.runs.places.say_unmerged({m["id"] for m in view["milestones"]})
         self._pause(view)
-        self._pass_notes()
-        gone = choose.without_merge_status(self.team, self.answers)
-        if self._steady() < self._server_after or self._missing() or self.owner.stands(gone, "merge_status"):
+        self._pass_notes(view)
+        if self.asking.closed():
+            return
+        try:
+            self.code.tell_unmerged()
+            self._work_on_code(view)
+        except UnavailableError as exc:
+            self.asking.no_answer(exc)
+        except PausedError:
+            self.asking.due = True
+        except RefusedError:
+            self._ask_now()
+        if self.asking.closed() or self.view is not view:
             return
         may = quota.allowance(self.state.quota, self.team.quota, self._clock())
         self._aside = {k: until for k, until in self._aside.items() if until > self._steady()}
-        chosen = choose.choose(
-            self.state, self.team, self.answers, self.runs.running(), may, self._clock(), self._aside
-        )
+        running, held = self.runs.running(), self.code.unreported
+        self.runs.places.installing = 0
+        chosen = choose.choose(self.state, self.team, view, running, may, self._clock(), self._aside, held)
         for start in chosen:
-            self._begin(start)
-            if self._steady() < self._server_after:
+            self._begin(start, view)
+            slow = self.runs.places.installing > LONG
+            self.asking.due |= slow  # what is so now is asked first
+            if self.asking.closed() or slow:
                 break
+        self._tell_people()
         self._say_status(view, may.why)
 
-    def _look(self, view: dict[str, Any]) -> None:
-        """Takes in what the answers show, and says what became of the tasks."""
+    def _look(self, view: View) -> None:
+        """Takes in what the answer shows, and says what became of the tasks."""
         stuck = {i for i, t in self.state.tasks.items() if t.stuck is not None}
         waiting = {i for i, t in self.state.tasks.items() if t.waited is not None}
-        for task_id in choose.observe(self.state, self.team, self.answers):
+        for task_id in choose.observe(self.state, view):
             self.owner.forget(task_id)
             self._finished(task_id)
         if any(self.state.task(i).stuck is None for i in stuck):
@@ -194,126 +167,172 @@ class Runner:
             if self.state.task(task_id).waited is None:
                 self.owner.forget(task_id)
         if not view["paused"]:
-            for start in choose.worn_out(self.state, self.team, self.answers, [r.task for r in self.runs.running()]):
-                self._say_stuck(start, (self.state.task(start.task or 0).stuck or {})["reason"])
+            at_work = [r.task for r in self.runs.running()]
+            for start in choose.worn_out(self.state, self.team, view, at_work, self.runs.places.tip_of):
+                self._say_stuck(start.task or 0)
                 self._save()
 
-    def _missing(self) -> bool:
-        """An agent that has not answered yet: what it holds would look like nobody's."""
-        return bool(set(self.clients) - self._refused - set(self.answers) and self._wait)
+    def _end_strangers(self, view: View) -> None:
+        """The session of a teammate that was dismissed: every call it makes is refused. Its branch stays."""
+        team = choose.members(view, self.team)
+        for live in self.runs.live:
+            if live.start.agent not in team and live.talk not in self.runs.stopping:
+                self.owner.say(f"{self.state.name(live.start.agent)} left the team: its session ends")
+                self.runs.stop(live, "cut")
 
-    def _begin(self, start: Start) -> None:
-        def note() -> None:
-            choose.begin(self.state, start, self.answers, self._clock())
+    # ---------------- the code of the tasks ----------------
 
-        actors = {i: a["actor"] for i, a in self.answers.items()}
-        try:
-            self._tell(self.runs.launch(start, note, actors), "running")
-            self.owner.over(f"busy:{start.agent}:{start.task}")
-        except WaitsError:
-            self._wait_for_owner(start)
-        except UncommittedError:
-            self._ask_for_commit(start, actors)
-        except BusyError as exc:
-            self._aside[(start.agent, start.step, start.task)] = self._steady() + ASIDE
-            self.owner.once(str(exc), f"busy:{start.agent}:{start.task}")
-        except UnavailableError as exc:
-            self._server_after = self._steady() + LONGEST_WAIT
-            self.owner.once(str(exc), "server")
-        except (NotFoundError, RefusedError):
-            self._due.add(start.agent)  # it changed hands meanwhile
-        except (StuckError, GitError, OSError) as exc:
-            self._stick(start, str(exc))
+    def _work_on_code(self, view: View) -> None:
+        at_work = {r.task for r in self.runs.running() if r.task is not None}
+        for task_id in self.code.report(view, at_work, self._ask_for_commit):
+            self._say_stuck(task_id)
+        if not view["paused"] and self.code.merge(view, at_work):
+            self._ask_now()  # tasks were closed, or given back
         self._save()
 
-    def _wait_for_owner(self, start: Start) -> None:
+    def _ask_for_commit(self, task_id: int, worker: str) -> str:
+        """Starts the teammate who left something uncommitted once more, if something may start now. Gives why that
+        can never be, if so."""
+        view = self.view
+        may = quota.allowance(self.state.quota, self.team.quota, self._clock())
+        at_work = sum(r.task is not None for r in self.runs.running())
+        if view is None or view["paused"] or not may.start or self.state.service.get("after", 0) > self._clock():
+            return ""
+        if at_work >= (1 if may.single else self.team.limits.sessions) or self.state.task(task_id).waits_owner:
+            return ""
+        if (worker, task_id) in self._aside:
+            return ""
+        start = Start(worker, WORK, task_id, milestone=self.state.task(task_id).milestone)
+        try:
+            self.runs.launch(start, lambda: None, self._member(start, view), view, commits_only=True)
+        except WaitsError:
+            self._wait_for_owner(start, view)
+        except BusyError as exc:
+            return self._found_busy(start, str(exc))
+        except (StuckError, GitError, OSError, ValueError) as exc:
+            return str(exc)
+        return ""
+
+    # ---------------- starting ----------------
+
+    def _member(self, start: Start, view: View) -> Member:
+        return choose.members(view, self.team)[start.agent]
+
+    def _begin(self, start: Start, view: View) -> None:
+        def note() -> None:
+            choose.begin(self.state, start, view, self._clock())
+
+        try:
+            self._telling.of(self.runs.launch(start, note, self._member(start, view), view), "running")
+            self.owner.over(f"busy:{start.task}")
+            self._busy.pop(start.task or 0, None)
+        except WaitsError:
+            self._wait_for_owner(start, view)
+        except BusyError as exc:
+            if never := self._found_busy(start, str(exc)):
+                self._stick(start, view, never)
+        except UnavailableError as exc:
+            self.asking.no_answer(exc)
+        except (NotFoundError, RefusedError, PausedError):
+            self.asking.due = True  # it changed hands, or was paused, meanwhile
+            self._aside[(start.agent, start.task)] = self._steady() + 1
+        except (StuckError, GitError, OSError, ValueError) as exc:  # ValueError: a name no program can be given
+            self._stick(start, view, str(exc))
+        self._save()
+
+    def _found_busy(self, start: Start, why: str) -> str:
+        """Its folder is tried again after a while. Gives why it is no more, for a task found busy again and again."""
+        self._aside[(start.agent, start.task)] = self._steady() + ASIDE
+        self.owner.once(why, f"busy:{start.task}")
+        if start.task is None:
+            return ""
+        self._busy[start.task] = self._busy.get(start.task, 0) + 1
+        if self._busy[start.task] < BUSY_ROUNDS:
+            return ""
+        del self._busy[start.task]
+        return f"{why}: end it"
+
+    def _wait_for_owner(self, start: Start, view: View) -> None:
         """Until an answer in the terminal, or until somebody does something about the task."""
         if start.task is not None:
             task = self.state.task(start.task)
             if not task.waits_owner:
-                self._tell_stuck(start)  # people see on the web, too, that it waits for them
+                self._telling.stuck(start.task, view, start.agent)  # people see on the web, too, that it waits for them
             task.waits_owner = True
-            task.waited = choose.as_it_is(self.answers[start.agent], start.task, start.turn)
+            task.waited = choose.as_it_is(view, start.task, start.turn)
 
-    def _ask_for_commit(self, start: Start, actors: dict[str, int]) -> None:
-        """The developer who left something uncommitted is told once; then the task is stuck."""
-        task = self.state.task(start.task or 0)
-        wrote = next((k.rsplit(":", 1)[0] for k in reversed(task.talks) if k.endswith(":develop")), "")
-        known = any(a.id == wrote for a in self.team.agents)
-        if task.asked_commit or not known:
-            self._stick(start, "its branch has no new commit, or its worktree has uncommitted work")
-            return
-
-        developer = Start(wrote, "develop", start.task, milestone=start.milestone)
-        try:
-            self.runs.launch(developer, lambda: None, actors, commits_only=True)
-        except WaitsError:
-            self._wait_for_owner(start)
-        except (BusyError, StuckError, GitError, OSError) as exc:
-            self._stick(start, str(exc))
-
-    def _stick(self, start: Start, reason: str) -> None:
-        name = self.team.agent(start.agent).name
+    def _stick(self, start: Start, view: View, reason: str) -> None:
         if start.task is None:
-            self.state.pm.end, self.state.pm.after = "again", self._clock() + choose.PM_RETRY_AFTER[-1]
-            self.owner.say(f"{name} cannot start: {reason}")
+            self.state.lead.end, self.state.lead.after = "again", self._clock() + choose.LEAD_RETRY_AFTER[-1]
+            self.owner.say(f"the lead cannot start: {reason}")
             return
-        choose.stick(self.state, start.task, self.answers[start.agent], start.turn, reason)
-        self._say_stuck(start, reason)
+        choose.stick(self.state, view, start.task, start.turn, reason, self.runs.places.tip_of(start.task))
+        self._say_stuck(start.task)
 
-    def _say_stuck(self, start: Start, reason: str) -> None:
-        self.owner.say(f"task {start.task} is stuck: {reason}. Comment on it, or move it, to try again")
-        self._tell_stuck(start)
+    def _say_stuck(self, task_id: int) -> None:
+        stuck = self.state.task(task_id).stuck or {}
+        then = "comment on it, or change it, to try again" if stuck["only_person"] else "the lead is told"
+        self.owner.say(f"task {task_id} is stuck: {stuck['reason']}. {then[0].upper()}{then[1:]}")
+
+    def _tell_people(self) -> None:
+        """Of the stuck tasks that nobody but a person moves on now."""
+        for task_id in choose.for_people(self.state):
+            if not (self.state.task(task_id).stuck or {})["only_person"]:
+                self.owner.say(f"task {task_id} is stuck, and the lead left it so: comment on it, or change it")
+            self._telling.stuck(task_id, self.view)
+            self._save()
 
     # ---------------- runs under way ----------------
 
-    def _ask_to_stop(self, text: str) -> None:
+    def _ask_to_stop(self, why: str) -> None:
         for live in self.runs.live:
             with suppress(OSError):  # it is ended a little later anyway
-                live.inbox.put(0, text)
+                live.inbox.put(0, f"{why} {COMMIT_AND_STOP if live.start.kind == WORK else 'Stop.'}")
             live.to_stop = True
 
     def _follow_runs(self) -> None:
         now = self._steady()
-        self.runs.end_overdue()
+        self.runs.watch()
         for live in list(self.runs.live):
             quota.note(self.state.quota, live.run.outcome.windows)
             asked = self.runs.stopping.get(live.talk)
             if live.run.over or (asked is not None and now - asked > KILL_AFTER):
                 self._end(live)
-            elif now - live.told > (SAY_STEPS_EVERY if self._has_news(live) else SAY_EVERY):
-                self._tell(live, "running")
-
-    def _has_news(self, live: Live) -> bool:
-        """Whether its steps changed since they were said. Not while Orylunex does not answer: the run is said each
-        minute anyway."""
-        return live.steps.changes != live.told_steps and self._steady() >= self._telling.quiet_until
+            elif now - live.told > (SAY_STEPS_EVERY if self._telling.has_news(live) else SAY_EVERY):
+                self._telling.of(live, "running")
 
     def _end(self, live: Live) -> None:
-        start, name = live.start, self.team.agent(live.start.agent).name
+        start, name = live.start, self.state.name(live.start.agent)
         end = self.runs.end(live, self._clock())
         about = f"task {start.task}" if start.task is not None else self.team.project
+        if not self.asking.closed():
+            self.runs.close(live.session)
         if end == "key":
             self.failed = f"{live.run.outcome.said}: the team works on the subscription only. Log in with claude /login"
             end = "cut"
         if live.commits_only:
-            self.state.task(start.task or 0).asked_commit = end != "cut"
-            self.owner.say(f"{name}: commit {about}: ended")
+            if end != "cut":
+                self.state.task(start.task or 0).leftover = "asked"
+            self.owner.say(f"{name}: committed, {about}")
             self._save()
             return
-        answer = self._ask_one(start.agent) if start.agent not in self._refused else None
-        if answer is not None and answer["changes_left"] <= 0:
+        view = self._ask_now()
+        if view is not None and view["changes_left"] <= 0:
             end = "cut"
+        self._lost[start.task] = self._lost.get(start.task, 0) + 1 if live.lost else 0
+        if self._lost[start.task] > 1 and not live.to_stop and end == "cut":  # once is chance, twice a failure
+            end = "error"
         if live.to_stop and end == "ok":
             end = "asked"
-        said = choose.settle(self.state, self.team, start, end, answer, self._clock())
-        self.owner.say(f"{name}: {start.step} {about}: {said}")
+        tip = self.runs.places.tip_of(start.task) if start.task is not None else ""
+        said = choose.settle(self.state, self.team, start, end, view, self._clock(), tip)
+        self.owner.say(f"{name}: ended, {about}: {said}")
         self._save()
-        self._due = set(self.clients)  # its hand-over is somebody else's work
-        if said.startswith("stuck"):
-            self._tell_stuck(start, live)
+        self.asking.due = True
+        if said.startswith("stuck") and start.task is None:
+            self._telling.send(start, live.talk, "stuck", live.steps.last())
         else:
-            self._tell(live, "failed" if end == "error" else "ended")
+            self._telling.of(live, "failed" if end == "error" or said.startswith("stuck") else "ended")
 
     def _finished(self, task_id: int) -> None:
         """A task that is finished or trashed: nothing goes on there, and its worktree goes once it is merged."""
@@ -323,12 +342,16 @@ class Runner:
                 self.state.task(task_id).closed = False  # looked at again once nothing works there
                 return
         try:
-            self.runs.places.drop(task_id)
+            left = self.runs.places.drop(task_id)
         except (GitError, OSError) as exc:
             self.owner.say(f"task {task_id}: {exc}")
+        else:
+            if left:
+                self.owner.say(f"task {task_id} is closed with commits that are not merged: they stay on its branch")
+                self.state.task(task_id).unmerged = left
         self._save()
 
-    def _pause(self, view: dict[str, Any]) -> None:
+    def _pause(self, view: View) -> None:
         if not view["paused"]:
             if self._paused_at is not None:
                 self.owner.say("the agents of the project go on")
@@ -342,55 +365,32 @@ class Runner:
             for live in self.runs.live:
                 self.runs.stop(live, "cut")
 
-    def _pass_notes(self) -> None:
+    def _pass_notes(self, view: View) -> None:
         """What people wrote on a task since its run began goes to the session at work on it."""
+        rows = {t["id"]: t["turn"] for m in view["team"]["teammates"] for t in m["tasks"]}
         for live in self.runs.live:
-            start = live.start
-            answer = self.answers.get(start.agent)
-            if start.task is None or live.commits_only or answer is None:
+            task_id, turn = live.start.task, rows.get(live.start.task or 0, 0)
+            if task_id is None or live.commits_only or self._steady() < max(self.asking.not_before, live.notes_after):
                 continue
-            if self._steady() < max(self._server_after, live.notes_after):
-                continue
-            row = next((t for t in answer["tasks"] if t["id"] == start.task), None)
-            after = max(start.turn, live.inbox.last)
-            if row is None or row["turn"] <= after or live.asked_for == row["turn"]:
+            after = max(live.start.turn, live.inbox.last)
+            if turn <= after or live.asked_for == turn:
                 continue
             try:
-                live.inbox.add(self.clients[start.agent].notes(start.task, after))
-                live.asked_for = row["turn"]
-            except (NotFoundError, RefusedError):
-                live.asked_for = row["turn"]
+                live.inbox.add(self.client.notes(task_id, after))
+                live.asked_for = turn
+            except (NotFoundError, RefusedError, PausedError):
+                live.asked_for = turn
             except UnavailableError:  # only this waits: whether Orylunex answers at all, `ask` finds out
                 live.notes_after = self._steady() + ASK_EVERY
             except OSError:
                 return
 
-    # ---------------- telling ----------------
-
-    def _closed_to(self, agent_id: str) -> bool:
-        """Orylunex does not answer now, or refuses this agent."""
-        return self._steady() < self._server_after or agent_id in self._refused
-
-    def _tell(self, live: Live, state: str) -> None:
-        """Orylunex shows it on the task's card. Nothing depends on it."""
-        live.told, live.told_steps = self._steady(), live.steps.changes
-        if not live.commits_only:
-            self._telling.send(live.start, live.talk, state, live.steps.last())
-
-    def _tell_stuck(self, start: Start, live: Live | None = None) -> None:
-        if live is not None:
-            self._telling.send(start, live.talk, "stuck", live.steps.last())
-            return
-        talks = self.state.task(start.task or 0).talks
-        talk = talks.setdefault(f"{start.agent}:{start.step}", Talk(str(uuid.uuid4()), begun=False))
-        self._telling.send(start, talk.id, "stuck")
-
-    def _say_status(self, view: dict[str, Any], why: str) -> None:
+    def _say_status(self, view: View, why: str) -> None:
         """One line when nothing goes on, and again only when it says something else."""
         if self.runs.live or view["paused"]:
             self._status = ""
             return
-        line = idle_line(self.state, view, len(self.owner.questions), why, self.answers.get(self.team.pm.id, {}))
+        line = idle_line(self.state, view, len(self.owner.questions), why)
         if line != self._status:
             self._status = line
             self.owner.say(line)
@@ -439,7 +439,7 @@ class Runner:
             try:
                 self._end(live)
             except Exception as exc:  # the others are ended all the same
-                self.owner.say(f"{live.start.step} {live.start.task or ''}: {type(exc).__name__}: {exc}")
+                self.owner.say(f"{live.start.kind} {live.start.task or ''}: {type(exc).__name__}: {exc}")
         try:
             self._save()
         except OSError as exc:

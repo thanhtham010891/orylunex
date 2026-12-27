@@ -36,6 +36,10 @@ class Lookup:
         questions among `ids` whose task is active."""
         return self._f.questions.where(list(ids))
 
+    def proposals(self, ids: Iterable[int]) -> dict[int, int]:
+        """{proposal id: project id} of the proposals among `ids`."""
+        return self._f.proposals.projects_of(ids)
+
     def actors(self, ids: Iterable[int], projects: frozenset[int]) -> set[int]:
         """The ids among `ids` of the actors an agent of `projects` sees: the people, and the agents that share one of
         them (its team). Any other actor is as one that does not exist."""

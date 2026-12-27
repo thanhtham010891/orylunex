@@ -10,7 +10,7 @@ const session = (fields: object = {}) => ({
   actor_id: 2,
   project_id: 1,
   task_id: 7,
-  step: "develop",
+  step: "work",
   state: "running",
   heard: true,
   minutes: 12,
@@ -34,17 +34,14 @@ describe("TaskSessionLine", () => {
         <TaskSessionLine task={9} assignee={2} />
       </>,
     );
-    expect(await screen.findByText("Developing for 12 min")).toBeTruthy();
+    expect(await screen.findByText("Working for 12 min")).toBeTruthy();
     expect(document.querySelectorAll("p")).toHaveLength(1);
     expect(calls).toHaveLength(1);
   });
 
   it("says when it is stuck, and when nothing was heard of it", async () => {
     fakeApi({
-      "GET /api/team/sessions": () => [
-        session({ state: "stuck", step: "merge" }),
-        session({ task_id: 8, heard: false }),
-      ],
+      "GET /api/team/sessions": () => [session({ state: "stuck" }), session({ task_id: 8, heard: false })],
     });
     renderApp(
       <>
@@ -52,8 +49,8 @@ describe("TaskSessionLine", () => {
         <TaskSessionLine task={8} assignee={2} />
       </>,
     );
-    expect(await screen.findByText("Merging: stuck, needs you")).toBeTruthy();
-    expect(screen.getByText(/Developing: not heard of since/)).toBeTruthy();
+    expect(await screen.findByText("Working: stuck, needs you")).toBeTruthy();
+    expect(screen.getByText(/Working: not heard of since/)).toBeTruthy();
   });
 
   it("shows the newest step, but not of a session nobody hears of", async () => {
@@ -79,13 +76,13 @@ describe("TaskSessionLine", () => {
     let answer: unknown = [session()];
     fakeApi({ "GET /api/team/sessions": () => answer });
     renderApp(<TaskSessionLine task={7} assignee={2} />);
-    await screen.findByText("Developing for 12 min");
+    await screen.findByText("Working for 12 min");
     answer = [session({ state: "stuck" })];
     await act(() => vi.advanceTimersByTimeAsync(SESSIONS_EVERY_MS));
-    expect(await screen.findByText("Developing: stuck, needs you")).toBeTruthy();
+    expect(await screen.findByText("Working: stuck, needs you")).toBeTruthy();
     answer = { status: 500, body: { detail: "No" } };
     await act(() => vi.advanceTimersByTimeAsync(SESSIONS_EVERY_MS));
-    expect(screen.queryByText(/Developing/)).toBeNull();
+    expect(screen.queryByText(/Working/)).toBeNull();
   });
 });
 
@@ -151,13 +148,13 @@ describe("ActorSessions", () => {
     fakeApi({
       "GET /api/team/sessions": () => [
         session(),
-        session({ task_id: null, step: "plan", minutes: 1 }),
+        session({ task_id: null, step: "lead", minutes: 1 }),
         session({ project_id: 5, task_id: 9 }),
       ],
     });
     renderApp(<ActorSessions actor={2} name="dev-bot" project={1} />);
-    expect(await screen.findByText("Developing #7 for 12 min")).toBeTruthy();
-    expect(screen.getByText("Planning for 1 min")).toBeTruthy();
+    expect(await screen.findByText("Working #7 for 12 min")).toBeTruthy();
+    expect(screen.getByText("Leading for 1 min")).toBeTruthy();
     expect(screen.queryByText(/#9/)).toBeNull();
   });
 });

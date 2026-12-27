@@ -1,4 +1,6 @@
-/** A task offered while a mention is typed. */
+import { useEffect, useRef } from "react";
+
+/** A task or an agent offered while a mention is typed. */
 export interface MentionOption {
   id: number;
   title: string;
@@ -6,27 +8,34 @@ export interface MentionOption {
   detail?: string;
 }
 
-/** The tasks a mention being typed offers, under the text. `at` is the chosen one. */
+/** The tasks (`#`) or the agents (`@`) a mention being typed offers, under the text. `at` is the chosen one. */
 export function MentionList({
   id,
+  mark,
   offered,
   at,
   onPoint,
   onChoose,
 }: {
   id: string;
+  mark: "#" | "@";
   offered: MentionOption[];
   at: number;
   onPoint: (index: number) => void;
   onChoose: (option: MentionOption) => void;
 }) {
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    list.current?.children[at]?.scrollIntoView?.({ block: "nearest" });
+  }, [at]);
   return (
     <ul
+      ref={list}
       id={id}
       role="listbox"
-      aria-label="Tasks to mention"
+      aria-label={mark === "@" ? "Agents to call" : "Tasks to mention"}
       hidden={!offered.length}
-      className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-lg"
+      className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-lg"
     >
       {offered.map((o, i) => (
         <li
@@ -42,7 +51,10 @@ export function MentionList({
           onClick={() => onChoose(o)}
           onKeyDown={(e) => e.key === "Enter" && onChoose(o)}
         >
-          <span className="min-w-8 shrink-0 font-mono text-xs text-muted tabular-nums">#{o.id}</span>
+          <span className="min-w-8 shrink-0 font-mono text-xs text-muted tabular-nums">
+            {mark}
+            {o.id}
+          </span>
           <span className="min-w-0 flex-1 truncate">{o.title}</span>
           {o.detail && <span className="shrink-0 text-xs text-muted">{o.detail}</span>}
         </li>

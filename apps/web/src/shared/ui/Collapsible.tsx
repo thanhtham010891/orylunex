@@ -1,21 +1,35 @@
 import { useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import { plural } from "../lib/format";
+
+/** The height of a line of text, about. */
+const LINE = 20;
 
 /**
  * A long text shown up to a height (about 30 lines), faded out at the bottom, with "Show all" below it. A shorter text
  * shows as it is, without the button. Moving the focus to something hidden, such as a link or a box of a task list,
  * opens it, so the keyboard never lands out of sight. `compact`: about 6 lines and a plain button, for a text among
- * others.
+ * others. `counted`: the button says about how much is hidden.
  */
-export function Collapsible({ children, compact = false }: { children: ReactNode; compact?: boolean }) {
+export function Collapsible({
+  children,
+  compact = false,
+  counted = false,
+}: {
+  children: ReactNode;
+  compact?: boolean;
+  counted?: boolean;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
+  /** How many pixels of it are hidden while it is folded. */
+  const [hidden, setHidden] = useState(0);
+  const long = hidden > 1;
 
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || open) return;
-    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    const measure = () => setHidden(el.scrollHeight - el.clientHeight);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -65,7 +79,11 @@ export function Collapsible({ children, compact = false }: { children: ReactNode
             aria-controls={id}
             onClick={toggle}
           >
-            {open ? "Show less" : "Show all"}
+            {open
+              ? "Show less"
+              : counted
+                ? `Show all, about ${plural(Math.ceil(hidden / LINE), "more line")}`
+                : "Show all"}
             <svg
               viewBox="0 0 16 16"
               aria-hidden="true"

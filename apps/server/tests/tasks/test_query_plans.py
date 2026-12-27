@@ -175,9 +175,7 @@ EVENTS_SCAN = ("SCAN e", "SCAN events")
 EVENT_READS = {
     "health of a project": lambda s, p: s.team.health(p, frozenset({p}), 20),
     "what is new for an agent": lambda s, p: s.team.wake_reasons(1, [(p, 0, "pm")]),
-    "what is new for an agent of two projects": lambda s, p: s.team.wake_reasons(
-        1, [(p, 0, "developer"), (p + 1, 0, "tester")]
-    ),
+    "what is new for an agent of two projects": lambda s, p: s.team.wake_reasons(1, [(p, 0, "pm"), (p + 1, 0, "pm")]),
     "last event of each actor": lambda s, p: s.team.members(),
     "last event of each actor in a project": lambda s, p: s.team.members(p),
 }

@@ -1,6 +1,6 @@
-"""What a runner that opens one session per task asks (assistant/agent_routes.py): what the agent can work on now, and
-the text a session starts with. Internal tools: they pass the checks of every call, and no agent sees or calls them.
-Ids, counts and the names of statuses only: no title, text or name of a person."""
+"""What a runner asks (assistant/agent_routes.py): what a PM and its team can work on now, and what people
+wrote to a session at work; and what it says of its sessions, for people. Internal tools: they pass the checks of every
+call, and no agent sees or calls them. Ids, counts, the names of statuses and agents only, but for the notes."""
 
 import hashlib
 import json
@@ -8,20 +8,20 @@ from typing import Annotated, Any
 
 from pydantic import Field, model_validator
 
-from orylunex.actors.models import Role
 from orylunex.assistant.access.binding import Access
-from orylunex.assistant.access.refs import ProjectCode, TaskRef
+from orylunex.assistant.access.refs import ActorRef, ProjectCode, TaskRef
 from orylunex.assistant.errors import not_found
 from orylunex.assistant.reads import brief_hash
-from orylunex.assistant.session_texts import STEPS, Step, session_text
 from orylunex.assistant.toolbox import Tool
 from orylunex.core.errors import InvalidError
 from orylunex.core.http import MAX_ID, StrictBody
 from orylunex.tasks.models import ProjectsIn, TaskStatus
+from orylunex.team.ready import OpenTask
 from orylunex.team.sessions import (
     MAX_AT,
     MAX_STEP_TEXT,
     MAX_STEPS,
+    SessionKind,
     SessionNote,
     SessionRepository,
     SessionState,
@@ -52,27 +52,16 @@ class SessionInput(StrictBody):
 
     id: Annotated[str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
     project: ProjectCode
+    actor: ActorRef  # whose session: the PM itself, or a teammate
     task: TaskRef | None = None
-    step: Step
+    step: SessionKind
     state: SessionState
     steps: Annotated[list[StepInput], Field(max_length=MAX_STEPS)] | None = None  # None: as they were
 
     @model_validator(mode="after")
     def _one(self) -> "SessionInput":
-        if (self.step == "plan") != (self.task is None):
-            raise InvalidError("step plan has no task, any other step one")
-        return self
-
-
-class SessionTextInput(StrictBody):
-    step: Annotated[Step, Field(description=f"One of: {', '.join(STEPS)}")]
-    task: TaskRef | None = None
-    project: ProjectCode | None = None
-
-    @model_validator(mode="after")
-    def _one(self) -> "SessionTextInput":
-        if (self.step == "plan") != (self.task is None) or (self.task is None) == (self.project is None):
-            raise InvalidError("step plan takes a project, any other step a task")
+        if (self.step == "work") != (self.task is not None):
+            raise InvalidError("step work has a task, any other none")
         return self
 
 
@@ -90,7 +79,8 @@ class Ready:
     def ready(self, data: ReadyInput) -> dict[str, Any]:
         view, membership = self._a.view, self._a.membership
         project_id = self._a.resolved.project(data.project)
-        self._works_in(project_id, data.project)
+        if not membership.is_pm(project_id):
+            raise not_found("Project", data.project)
         loose, left_out = view.ready.loose(project_id)
         answer: dict[str, Any] = {
             "actor": membership.agent.id,
@@ -103,34 +93,65 @@ class Ready:
             "loose": [_open(t) for t in loose],
             "loose_left_out": left_out,
         }
-        if membership.role(project_id) == Role.PM.value:
-            answer["tasks"] = []
-            answer["pm"] = self._pm(project_id)
-        else:
-            answer["tasks"] = [
-                {
-                    "id": t.id,
-                    "status_name": t.status_name,
-                    "priority": t.priority,
-                    "milestone": t.milestone,
-                    "turn": t.turn,
-                }
-                for t in view.ready.tasks(membership.agent.id, project_id)
-            ]
+        waits = self._waits_to_end(project_id)
+        answer["pm"] = self._pm(project_id, waits)
+        answer["team"] = self._team(project_id, waits)
         # Not in the digest: each change the agent itself makes would move it.
-        return {"cursor": digest(answer), **answer, "changes_left": self._a.changes_left()}
+        return {"cursor": digest(answer), **answer, "changes_left": self._a.changes_left(project_id)}
 
-    def _works_in(self, project_id: int | None, code: str) -> None:
-        """A viewer has nothing to run there. Told as not found here, which also ends its stream; the routes say 403."""
-        if self._a.membership.role(project_id) == Role.VIEWER.value:
-            raise not_found("Project", code)
+    def _waits_to_end(self, project_id: int) -> set[int]:
+        """Only tasks that are active there now: a proposal can wait for one that is gone since."""
+        asked = self._a.view.waits_to_end(project_id)
+        return {i for i, where in self._a.view.lookup.active_tasks(asked).items() if where == project_id}
 
-    def _pm(self, project_id: int) -> dict[str, Any]:
+    def _tasks(self, actor_id: int, project_id: int) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": t.id,
+                "status_name": t.status_name,
+                "priority": t.priority,
+                "milestone": t.milestone,
+                "turn": t.turn,
+            }
+            for t in self._a.view.ready.tasks(actor_id, project_id)
+        ]
+
+    def _team(self, project_id: int, waits: set[int]) -> dict[str, Any]:
+        """For the whole team. `decided`: the number of the last decision on a proposal of
+        the PM; `waits_person`: how many proposals wait for a person; `waits_to_end`: the tasks whose end was proposed;
+        `unreported`: those whose code is not known yet."""
+        view = self._a.view
+        return {
+            "decided": view.last_decided(project_id),
+            "waits_person": view.waits_person(project_id),
+            "waits_to_end": sorted(waits),
+            "unreported": view.unreported(project_id),
+            "merges": [
+                {"proposal": m.proposal, "task": m.task, "commit": m.commit, "milestone": m.milestone}
+                for m in view.mergeable(project_id)
+            ],
+            "teammates": [
+                {
+                    "id": a.id,
+                    "agent": a.public_id,
+                    "name": a.name,
+                    "model": a.models.get(project_id),
+                    "tasks": self._tasks(a.id, project_id),
+                }
+                for a in view.teammates(project_id)
+            ],
+        }
+
+    def _pm(self, project_id: int, waits: set[int]) -> dict[str, Any]:
+        """What there is for the PM. A task whose end it proposed does not start it again: somebody else is asked. Nor
+        does one whose code is not known yet: the PM cannot finish it before."""
         view, me = self._a.view, self._a.membership.agent.id
         here = ProjectsIn(frozenset({project_id}))
         turn, activity = view.ready.pm_events(me, project_id)
-        handover = view.ready.handover(me, project_id)
-        held = view.actionable(here) + view.questions_waiting_for_me(here) + view.ready.unassigned(project_id)
+        handover = [m for m in view.ready.handover(me, project_id) if m not in waits]
+        later = waits | set(view.unreported(project_id))
+        not_now = sum(t.id in later for t in view.ready.tasks(me, project_id)) if later else 0
+        held = view.actionable(here) - not_now + view.questions_waiting_for_me(here) + view.ready.unassigned(project_id)
         return {
             "turn": turn,
             "activity": activity,
@@ -139,27 +160,13 @@ class Ready:
             "held": held + len(handover),
         }
 
-    def session_text(self, data: SessionTextInput) -> dict[str, Any]:
-        """The text of a step. A task that is not this agent's, or is finished, is not found."""
-        view, membership = self._a.view, self._a.membership
-        if data.task is None:
-            code = (data.project or "").strip().upper()
-            if membership.role(self._a.resolved.project(code)) != Role.PM.value:
-                raise not_found("Project", code)
-            return {"text": session_text(data.step, code)}
-        task = view.task(data.task)
-        role = membership.role(task.project_id)
-        if task.assignee_id != membership.agent.id or not task.is_open or role in (Role.VIEWER.value, Role.PM.value):
-            raise not_found("Task", data.task)
-        return {"text": session_text(data.step, membership.code_of(task.project_id or 0), data.task)}
-
     def notes(self, data: NotesInput) -> dict[str, Any]:
-        """What a session at work on a task should read now. A task that is not this agent's is not found."""
-        view, me = self._a.view, self._a.membership.agent.id
+        """What the session of a teammate at work on a task should read now, asked by the PM's runner."""
+        view, membership = self._a.view, self._a.membership
         task = view.task(data.task)
-        if task.assignee_id != me or self._a.membership.role(task.project_id) == Role.VIEWER.value:
+        if not membership.is_pm(task.project_id) or task.assignee_id in (None, membership.agent.id):
             raise not_found("Task", data.task)
-        found = view.ready.notes(me, data.task, data.after, MAX_NOTES)
+        found = view.ready.notes(task.assignee_id or 0, data.task, data.after, MAX_NOTES)
         return {
             "notes": [
                 {"event": n.event, "who": n.who or "a person", "by_a_person": n.by_a_person, "text": n.text}
@@ -168,19 +175,22 @@ class Ready:
         }
 
     def session(self, data: SessionInput) -> dict[str, Any]:
-        """Notes what a session does, after the answer and best-effort, as presence: it is no change of the agent. An
-        id another agent sent first, or a task of another project, is not found."""
+        """Notes what a session of the team does, said with its PM's token: after the answer and best-effort, as
+        presence. It is no change of an agent. An id that is another agent's, or a task of another project, is not
+        found."""
         view, me = self._a.view, self._a.membership.agent.id
         project_id = self._a.resolved.project(data.project)
-        self._works_in(project_id, data.project)
-        if data.step == "plan" and self._a.membership.role(project_id) != Role.PM.value:
+        if not self._a.membership.is_pm(project_id):
             raise not_found("Project", data.project)
-        if view.sessions.owner(data.id) not in (None, me):
+        whose = {me} if data.step == "lead" else {a.id for a in view.teammates(project_id)}
+        if data.actor not in whose:
+            raise not_found("Actor", data.actor)
+        if view.sessions.owner(data.id) not in (None, data.actor):
             raise not_found("Session", data.id)
         if data.task is not None and view.task(data.task).project_id != project_id:
             raise not_found("Task", data.task)
         steps = None if data.steps is None else [SessionStep(s.at, s.state, s.text) for s in data.steps]
-        note = SessionNote(data.id, me, project_id, data.task, data.step, data.state, steps)
+        note = SessionNote(data.id, data.actor, project_id, data.task, data.step, data.state, steps)
         now = view.now()
         self._a.later(lambda conn: SessionRepository.note(conn, note, now))
         return {"saved": True}
@@ -190,15 +200,14 @@ class Ready:
             Tool("notes", "What people wrote to a session.", NotesInput, self.notes, internal=True),
             Tool("session", "What a session is doing.", SessionInput, self.session, internal=True),
             Tool("ready", "What a runner may start now.", ReadyInput, self.ready, internal=True),
-            Tool(
-                "session_text",
-                "The text a session starts with.",
-                SessionTextInput,
-                self.session_text,
-                internal=True,
-            ),
         ]
 
 
-def _open(task: Any) -> dict[str, Any]:
-    return {"id": task.id, "status_name": task.status_name, "assignee": task.assignee_id, "waits": task.waits}
+def _open(task: OpenTask) -> dict[str, Any]:
+    return {
+        "id": task.id,
+        "status_name": task.status_name,
+        "assignee": task.assignee_id,
+        "waits": task.waits,
+        "person": task.person,
+    }

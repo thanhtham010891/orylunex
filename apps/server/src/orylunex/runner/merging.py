@@ -1,0 +1,174 @@
+"""The code of the tasks: told to Orylunex once a session ended and its work is committed, and merged into the branch of
+its milestone once the task may be closed. So a task that is closed is merged, and nobody closes one whose code is not
+known. The merge checks nothing out and runs nothing of the project."""
+
+import time
+from collections import Counter
+from collections.abc import Callable
+from contextlib import suppress
+from typing import Any
+
+from orylunex.runner.choose import View, open_tasks, stick
+from orylunex.runner.git import ConflictError, GitError, Repo, milestone_branch, task_branch
+from orylunex.runner.owner import Owner
+from orylunex.runner.places import Places, StuckError, UncommittedError, WaitsError
+from orylunex.runner.server import Client, NotFoundError
+from orylunex.runner.state import State
+
+LEFT = "its session handed it over and left work that is not committed"
+ASIDE = 60
+MERGE_WITHIN = 30
+"""Seconds: Orylunex holds a task for its merge for a minute."""
+GIVE_BACKS = 3
+MOST_FILES, LONGEST_NAME = 1_000, 300
+"""How many names of files Orylunex takes, and how long."""
+
+
+class Code:
+    def __init__(
+        self, repo: Repo, state: State, owner: Owner, places: Places, client: Client, steady: Callable[[], float]
+    ):
+        self._repo, self._state, self._owner, self._places = repo, state, owner, places
+        self._client, self._steady = client, steady
+        self.unreported: set[int] = set()  # the tasks whose code Orylunex waits for
+        self._asked: dict[int, int] = {}  # by proposal, the task whose merge the owner was asked about
+        self._aside: dict[int, float] = {}  # the proposals that could not be merged, and until when
+        self._given_back = Counter[str]()  # the commits refused, or in conflict (with what), and how often
+        self._unfit: set[str] = set()  # the commits that were given back as nobody may use them
+
+    # ---------------- what a session left ----------------
+
+    def report(self, view: View, at_work: set[int], ask_for_commit: Callable[[int, str], str]) -> list[int]:
+        """Tells the code of the tasks nobody works on. When a session handed its task over and left work there,
+        `ask_for_commit` starts it once more for that, as soon as something may start; it gives why that can never be.
+        Gives the tasks that are stuck because of it."""
+        stuck = []
+        for task_id in sorted(self.unreported - at_work):
+            task = self._state.task(task_id)
+            try:
+                self._client.code(task_id, self._places.code_of(task_id, self._home(view, task_id)))
+                if open_tasks(view).get(task_id, {}).get("assignee") == view["actor"]:
+                    self._state.lead.reported = True
+            except UncommittedError:
+                worker = task.log[-1]["agent"] if task.log else ""
+                if task.stuck is not None or task.leftover == "left" or self._goes_on(view, task_id, worker):
+                    pass
+                else:
+                    ask = task.leftover == "" and worker in _teammates(view)
+                    never = ask_for_commit(task_id, worker) if ask else LEFT
+                    if not never:
+                        continue
+                    task.leftover = "left"
+                    self._stick(view, task_id, never)
+                    stuck.append(task_id)
+            except (StuckError, GitError, OSError, ValueError) as exc:  # until its code is known, nobody can close it
+                if task.stuck is None:
+                    self._stick(view, task_id, str(exc))
+                    stuck.append(task_id)
+            except NotFoundError:  # it is finished, or gone
+                pass
+            self.unreported.discard(task_id)
+        return stuck
+
+    def _stick(self, view: View, task_id: int, reason: str) -> None:
+        rows = {t["id"]: t["turn"] for m in view["team"]["teammates"] for t in m["tasks"]}
+        stick(self._state, view, task_id, rows.get(task_id, 0), reason, self._places.tip_of(task_id))
+
+    def _home(self, view: View, task_id: int) -> int | None:
+        now = next((m["id"] for m in view["milestones"] for t in m["open"] if t["id"] == task_id), None)
+        return now if now is not None else self._state.task(task_id).milestone
+
+    def _goes_on(self, view: View, task_id: int, worker: str) -> bool:
+        """Whether who left the work there still has the task: it is no hand-over. Without a log nobody knows who did,
+        and whoever has the task finds it."""
+        assignee = open_tasks(view).get(task_id, {}).get("assignee")
+        mates = _teammates(view)
+        return assignee in ([mates.get(worker)] if worker else mates.values()) and assignee is not None
+
+    def tell_unmerged(self) -> None:
+        """On a task somebody closed though its code is not merged."""
+        for task_id, task in self._state.tasks.items():
+            if task.unmerged:
+                with suppress(NotFoundError):  # it is open again, or in the trash
+                    self._client.unmerged(task_id, task.unmerged)
+                task.unmerged = ""
+                self._places.save()
+
+    # ---------------- the merges that were agreed ----------------
+
+    def merge(self, view: View, at_work: set[int]) -> bool:
+        """Merges what was agreed, one task after the other in that order; one the owner is asked about holds back no
+        other. Whether something changed in Orylunex."""
+        agreed = {m["proposal"]: m for m in view["team"]["merges"]}
+        for proposal in [p for p in self._asked if p not in agreed]:
+            self._owner.forget(self._asked.pop(proposal))
+        self._aside = {p: until for p, until in self._aside.items() if until > self._steady()}
+        changed = False
+        for proposal, merge in agreed.items():
+            if proposal in self._aside or merge["task"] in at_work:
+                continue
+            try:
+                changed = self._merge(**merge) or changed
+            except WaitsError:
+                self._asked[proposal] = merge["task"]
+            except NotFoundError:
+                changed = True
+                self._aside[proposal] = self._steady() + ASIDE
+            except (StuckError, GitError, OSError, ValueError) as exc:
+                self._aside[proposal] = self._steady() + ASIDE
+                self._owner.once(f"task {merge['task']} cannot be merged now: {exc}", f"merge:{proposal}")
+        return changed
+
+    def _merge(self, proposal: int, task: int, commit: str, milestone: int) -> bool:
+        branch = milestone_branch(milestone)
+        home = self._places.bring_in(milestone)
+        if self._repo.has(commit, home):  # the runner died before it could say so
+            return self._end(proposal, task, f"is in {branch}", commit=commit)
+        if (tip := self._places.tip_of(task)) != commit:
+            self._client.code(task, tip or None)  # not what was agreed on: this ends the proposal
+            return True
+        if max(self._given_back[commit], self._given_back[commit + home]) >= GIVE_BACKS:  # or it would go on for ever
+            raise StuckError(
+                f"it was given back {GIVE_BACKS} times as it is: assign it to a teammate, or call the lead in a comment"
+            )
+        try:
+            refused = self._places.may_merge(task, commit, milestone)
+        except StuckError as exc:  # what the runner uses for nobody, such as a link that leads outside
+            if commit in self._unfit:  # closed again as it was: it waits, or the lead would do so for ever
+                raise
+            self._unfit.add(commit)
+            return self._end(proposal, task, f"is not merged: {exc}", refused=[str(exc)])
+        if refused:
+            self._given_back[commit] += 1
+            return self._end(proposal, task, "is not merged, as you refused", refused=refused)
+        if self._places.is_out(branch):
+            return False
+        until = time.time() + MERGE_WITHIN
+        if not self._client.begin_merge(proposal).get("begun"):
+            self._owner.say(f"task {task} is not merged: its closing was dropped or changed meanwhile")
+            return True
+        kept = self._state.task(task)
+        try:
+            self._places.merge_into(branch, home, commit, f"Merge {task_branch(task)} into {branch}", until=until)
+        except ConflictError as exc:
+            kept.conflict = exc.files
+            self._given_back[commit + home] += 1
+            return self._end(proposal, task, f"conflicts with {branch} in {exc}", conflicts=exc.files)
+        kept.conflict = []
+        return self._end(proposal, task, f"is merged into {branch}", commit=commit)
+
+    def _end(self, proposal: int, task: int, words: str, **how: Any) -> bool:
+        self._owner.say(f"task {task} {words}")
+        found = self._client.end_merge(proposal, **{k: v if k == "commit" else _names(v) for k, v in how.items()})
+        if "commit" in how and found.get("state") != "applied":
+            self._owner.say(f"task {task} stays open: {found.get('reason') or 'its closing was dropped'}")
+        return True
+
+
+def _teammates(view: View) -> dict[str, int]:
+    return {m["agent"]: m["id"] for m in view["team"]["teammates"]}
+
+
+def _names(files: list[str]) -> list[str]:
+    """As Orylunex takes them: one line each."""
+    return ["".join(c if c.isprintable() else "?" for c in f)[:LONGEST_NAME] for f in files[:MOST_FILES]] or ["?"]

@@ -5,6 +5,7 @@ from typing import Any
 
 from orylunex.actors.models import actor_ref
 from orylunex.actors.repository import ActorRepository
+from orylunex.core.text import only_ticks
 from orylunex.projects.models import project_ref, status_ref
 from orylunex.projects.repository import ProjectRepository
 from orylunex.tasks.models import Priority, Task, TaskStatus, time_text
@@ -37,7 +38,7 @@ class TaskChanges:
                 continue
             # A description is up to 50,000 characters, rewritten by each tick of its task list: its lengths are kept.
             changes[name] = (
-                {"from": len(old), "to": len(new)}
+                {"from": len(old), "to": len(new), **({"ticked": True} if only_ticks(old, new) else {})}
                 if name == "description"
                 else {"from": _to_json(old), "to": _to_json(new)}
             )

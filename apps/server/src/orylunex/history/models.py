@@ -53,7 +53,8 @@ ORG_EVENT_TYPES = ("settings_changed",)
 
 # History event types of projects:
 #   brief_changed         {"description": {"from": int, "to": int}}, its lengths in characters (0: none), not its
-#                         text; recorded when a project is made with a description, and each time it changes
+#                         text; recorded when a project is made with a description, and each time it changes;
+#                         with "agreed_by", {"id", "name", "kind"} of a person, when an agent proposed the change
 #   agents_paused / agents_resumed   {}
 PROJECT_EVENT_TYPES = Literal["brief_changed", "agents_paused", "agents_resumed"]
 

@@ -27,7 +27,7 @@ const countsQuery = queryOptions({
   queryFn: ({ signal }) => questionsApi.counts(signal),
 });
 
-/** Where questions wait: in each project (its id) and in Home ("none"), and how many in all. */
+/** Where questions and proposals wait for the people: in each project (its id) and in Home ("none"), and how many in all. */
 export function useWaitingCounts() {
   const { data } = useQuery(countsQuery);
   return useMemo(() => {
@@ -37,8 +37,8 @@ export function useWaitingCounts() {
 }
 
 /**
- * Asks every 30 seconds, while the tab is visible, how many questions wait, and loads those on screen again when that
- * changed: one passed on by the PM, or left by it for 4 hours, comes to the people with no event in the history.
+ * Asks every 30 seconds, while the tab is visible, how much waits, and loads the questions and proposals on screen again
+ * when that changed: one passed on by the PM, or left by it for 4 hours, comes to the people with no event in the history.
  * Used once, by what is always there.
  */
 export function useFollowWaiting() {
@@ -46,11 +46,13 @@ export function useFollowWaiting() {
   const { data: counts } = useQuery({ ...countsQuery, refetchInterval: 30_000 });
   const seen = useRef(counts);
   useEffect(() => {
-    if (seen.current && counts !== seen.current)
+    if (seen.current && counts !== seen.current) {
       void client.invalidateQueries({
         queryKey: keys.questions,
         predicate: ({ queryKey }) => queryKey[1] !== keys.questionCounts[1],
       });
+      void client.invalidateQueries({ queryKey: keys.proposals });
+    }
     seen.current = counts;
   }, [counts, client]);
 }

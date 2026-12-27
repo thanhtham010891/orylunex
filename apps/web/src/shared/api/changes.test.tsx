@@ -19,7 +19,10 @@ let streams: Stream[];
 let latest: number;
 let refused: boolean;
 let trashAnswer: Promise<string>;
-let reads: Record<"task" | "sessions" | "presence" | "counts" | "questions" | "settings" | "trash", number>;
+let reads: Record<
+  "task" | "sessions" | "presence" | "counts" | "questions" | "settings" | "trash" | "proposal",
+  number
+>;
 
 function stream(place: number): Stream {
   const found = streams[place];
@@ -39,6 +42,7 @@ function Screen() {
   useQuery({ queryKey: keys.presence(), queryFn: read("presence") });
   useQuery({ queryKey: keys.questionCounts, queryFn: read("counts") });
   useQuery({ queryKey: keys.waitingQuestions(), queryFn: read("questions") });
+  useQuery({ queryKey: keys.proposal(1), queryFn: read("proposal") });
   useQuery({ queryKey: keys.settings, queryFn: read("settings") });
   useQuery({ queryKey: keys.trashCount, queryFn: () => read("trash")().then(() => trashAnswer) });
   return null;
@@ -76,7 +80,7 @@ describe("the stream of changes", () => {
     latest = 5;
     refused = false;
     trashAnswer = Promise.resolve("trash");
-    reads = { task: 0, sessions: 0, presence: 0, counts: 0, questions: 0, settings: 0, trash: 0 };
+    reads = { task: 0, sessions: 0, presence: 0, counts: 0, questions: 0, settings: 0, trash: 0, proposal: 0 };
     asked = serve();
   });
   afterEach(() => {
@@ -103,6 +107,14 @@ describe("the stream of changes", () => {
     expect(reads.sessions).toBe(before.sessions + 1);
     expect(reads.presence).toBe(before.presence + 1);
     expect(reads.counts).toBe(before.counts + 1);
+  });
+
+  it("asks at every ring what a proposal would change: that it no longer can may have no event", async () => {
+    await open();
+    const before = { ...reads };
+    stream(0).say(RING);
+    await wait(300);
+    expect([reads.proposal, reads.task]).toEqual([before.proposal + 1, before.task]);
   });
 
   it("loads all of it again when the news came without its ring", async () => {
@@ -219,7 +231,7 @@ describe("the stream of changes", () => {
     expect(reads.settings).toBe(before.settings);
   });
 
-  it("asks at a ring without an event for the agents' states and the waiting counts only", async () => {
+  it("asks at a ring without an event for the agents' states, the waiting counts and the proposals only", async () => {
     await open();
     const before = { ...reads };
     stream(0).say(RING);
@@ -229,6 +241,7 @@ describe("the stream of changes", () => {
       sessions: before.sessions + 1,
       presence: before.presence + 1,
       counts: before.counts + 1,
+      proposal: before.proposal + 1,
     });
   });
 
