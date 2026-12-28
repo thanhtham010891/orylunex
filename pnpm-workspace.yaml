@@ -1,7 +1,8 @@
 # The pnpm workspace: one lock file for every JavaScript package under apps/.
 packages:
   - apps/web
-# One version of the packages both apps/web and the scripts (scripts/web/, through package.json here) use.
+  - apps/website
+# One version of the packages that apps/web, apps/website and the scripts (scripts/web/, through package.json here) share.
 catalog:
   "@playwright/test": ^1.66.0
   prettier: ^3.10.2

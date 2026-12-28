@@ -1,0 +1,82 @@
+---
+// The logo, which leads to the home page of the site, and the version, which can be changed for the same page of another.
+declare const __DOCS__: {
+  home: string;
+  base: string;
+  line: string;
+  versions: { line: string; version: string; docs: string; pages: string[] }[];
+};
+const { home, base, line, versions } = __DOCS__;
+const page = Astro.locals.starlightRoute.id || "index";
+const address = (v: (typeof versions)[number]) =>
+  page !== "index" && v.pages.includes(page) ? `${v.docs}/${page}/` : `${v.docs}/`;
+---
+
+<div class="title">
+  <a href={home} aria-label="Orylunex, home page">
+    <img class="dark:sl-hidden" src={`${base}/brand/orylunex-logo.svg`} alt="" width="138" height="40" />
+    <img class="light:sl-hidden" src={`${base}/brand/orylunex-logo-dark.svg`} alt="" width="138" height="40" />
+  </a>
+  <select aria-label="Version of the documentation" data-versions>
+    {
+      versions.map((v, i) => (
+        <option value={address(v)} selected={v.line === line}>
+          {v.line}
+          {i === 0 ? " (latest)" : ""}
+        </option>
+      ))
+    }
+  </select>
+</div>
+
+<script>
+  for (const menu of document.querySelectorAll<HTMLSelectElement>("[data-versions]")) {
+    const here = menu.value;
+    menu.addEventListener("change", () => location.assign(menu.value));
+    // Back from another version, the browser shows the page again with the choice that left it.
+    addEventListener("pageshow", () => (menu.value = here));
+  }
+</script>
+
+<style>
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  a {
+    display: flex;
+    flex-shrink: 0;
+  }
+  img {
+    height: 1.9rem;
+    width: auto;
+  }
+  select {
+    min-width: 0;
+    padding: 0.25rem 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) - 2px);
+    background: var(--background);
+    color: var(--muted-foreground);
+    font: inherit;
+    font-size: 0.8125rem;
+  }
+  /* On a phone, the mark alone: the logo without its name. */
+  @media (max-width: 639px) {
+    .title {
+      gap: 0.4rem;
+    }
+    img {
+      width: 1.75rem;
+      object-fit: cover;
+      object-position: left;
+    }
+  }
+  @media (max-width: 374px) {
+    select {
+      width: 4.5rem;
+    }
+  }
+</style>

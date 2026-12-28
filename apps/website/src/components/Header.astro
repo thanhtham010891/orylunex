@@ -1,0 +1,118 @@
+---
+// The header of the theme, from its parts. Its own hides the logo on a phone, and with it the menu of versions.
+import Search from "lucode-starlight/components/overrides/Search.astro";
+import SocialIcons from "lucode-starlight/components/overrides/SocialIcons.astro";
+import ThemeSelect from "lucode-starlight/components/overrides/ThemeSelect.astro";
+import theme from "virtual:lucode-starlight-config";
+import SiteTitle from "./SiteTitle.astro";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+---
+
+<button class="menu" popovertarget="drawer" aria-label="Menu">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+    <path d="M3.75 9h16.5M3.75 15.75h16.5"></path>
+  </svg>
+</button>
+<SiteTitle />
+<nav aria-label="Main">{theme.navLinks?.map(({ link, label }) => <a href={base + link}>{label}</a>)}</nav>
+<div class="right">
+  <Search />
+  <SocialIcons />
+  <ThemeSelect />
+</div>
+
+<script>
+  // What the theme leaves undone, on every page.
+
+  // The menu shows where you are: it scrolls to the page you are on, when that is out of sight.
+  const show = (box: Element | null | undefined) => {
+    const here = box?.querySelector("[aria-current=page]");
+    if (!box || !here) return;
+    const top = here.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (top < 0 || top > box.clientHeight - 80) box.scrollTop += top - box.clientHeight / 2;
+  };
+  show(document.querySelector(".container-sidebar"));
+
+  // The search field is made after the page has loaded. When the box is open by then, it still gets the caret.
+  const search = document.getElementById("starlight__search");
+  if (search) {
+    new MutationObserver((_, observer) => {
+      const field = search.querySelector("input");
+      if (!field) return;
+      observer.disconnect();
+      if (field.closest("dialog")?.open) field.focus();
+    }).observe(search, { childList: true, subtree: true });
+  }
+
+  // Names for the buttons that are only a picture.
+  const pages = document.querySelectorAll<HTMLAnchorElement>(".pagination-links a");
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("[data-slot=doc-title-actions] a")) {
+    const same = [...pages].find((page) => page.href === link.href);
+    if (same) link.setAttribute("aria-label", `${same.rel === "prev" ? "Previous" : "Next"}: ${same.textContent?.trim()}`);
+  }
+  for (const button of document.querySelectorAll("#drawer button[popovertarget]")) {
+    button.setAttribute("aria-label", "Close the menu");
+  }
+
+  // What scrolls sideways can be reached with the keyboard.
+  for (const box of document.querySelectorAll<HTMLElement>(".sl-markdown-content :is(pre, table)")) {
+    if (box.scrollWidth > box.clientWidth) box.tabIndex = 0;
+  }
+</script>
+
+<style>
+  .menu {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    margin-inline: -0.5rem 0.25rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
+  .menu svg {
+    width: 1.5rem;
+  }
+  nav {
+    display: none;
+    margin-left: 1rem;
+  }
+  nav a {
+    padding: 0.375rem 0.625rem;
+    border-radius: calc(var(--radius) - 2px);
+    color: var(--foreground);
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  nav a:hover {
+    background: var(--accent);
+  }
+  .right {
+    margin-left: 0.5rem;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  /* No room for all of it: the same link is on the home page. */
+  @media (max-width: 374px) {
+    .right :global(a[rel~="me"]) {
+      display: none;
+    }
+  }
+  @media (min-width: 1024px) {
+    .menu {
+      display: none;
+    }
+    nav {
+      display: flex;
+    }
+  }
+</style>

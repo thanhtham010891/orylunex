@@ -40,3 +40,8 @@ apps/web/playwright-report/
 
 # Built releases (scripts/release.sh)
 /dist/
+
+# The website (apps/website/build.mjs)
+apps/website/dist/
+apps/website/.work/
+apps/website/.astro/
