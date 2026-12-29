@@ -2,25 +2,27 @@
 # deployment. The end-to-end tests are left out, as they take many minutes: run `pnpm -C apps/web run e2e` yourself.
 # The website has checks of its own, in website.yml.
 #
-# A pull request that changes only the web UI runs, of the server's checks, only the tests that read the web UI. On main
-# everything runs.
+# A pull request runs only the checks that what it changes can fail, and none on macOS, whose machines are waited for.
+# On main everything runs, for each commit that is not ignored below: look there after a merge, and before a tag.
 name: CI
 
+# Markdown in apps/ is not ignored: the checks of the format read it, and the package of the server holds its README.
 on:
   pull_request:
     branches: [main]
-    paths-ignore: ["**.md", "assets/**", "apps/website/**"]
+    paths-ignore: ["*.md", ".github/**.md", "assets/**", "apps/website/**"]
   push:
     branches: [main]
-    paths-ignore: ["**.md", "assets/**", "apps/website/**"]
+    paths-ignore: ["*.md", ".github/**.md", "assets/**", "apps/website/**"]
   workflow_dispatch: # by hand, from the Actions tab
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request ends the run before it. On main none is ended: a release needs its green.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The actions are pinned to a commit: a tag can be moved.
 jobs:
@@ -30,23 +32,37 @@ jobs:
     timeout-minutes: 5
     outputs:
       server: ${{ steps.look.outputs.server }}
+      web: ${{ steps.look.outputs.web }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2 # a pull request is checked out merged into its base, the first parent
-      # A file this does not know counts as the server's.
+      # A file this does not know concerns both. The web UI reads one file of the server: the description of its API.
       - id: look
         env:
           EVENT: ${{ github.event_name }}
         run: |
-          server=true
+          server=false
+          web=false
           if [ "$EVENT" = pull_request ]; then
             changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
-            others=$(printf '%s\n' "$changed" | grep -vE '^(apps/web|apps/website|scripts/web|assets)/|\.md$' || true)
-            if [ -z "$others" ]; then server=false; fi
+            while IFS= read -r file; do
+              case "$file" in
+                apps/server/tests/snapshots/openapi.json) server=true web=true ;;
+                apps/server/* | scripts/server/*) server=true ;;
+                scripts/web/*.py) server=true web=true ;; # a test of the server reads every Python file of scripts/
+                apps/web/* | scripts/web/*) web=true ;;
+                package.json | pnpm-lock.yaml | pnpm-workspace.yaml | .prettierrc.json) web=true ;;
+                apps/website/* | assets/* | *.md) ;;
+                *) server=true web=true ;;
+              esac
+            done <<< "$changed"
+          else
+            server=true
+            web=true
           fi
-          echo "server=$server" | tee -a "$GITHUB_OUTPUT"
+          printf 'server=%s\nweb=%s\n' "$server" "$web" | tee -a "$GITHUB_OUTPUT"
 
   server:
     name: Server, Python ${{ matrix.python }}
@@ -68,11 +84,10 @@ jobs:
       - run: uv sync --locked
       - run: scripts/server/check.sh
 
-  # A job of its own, to skip it in a private repository: there, minutes on macOS cost several times those on Linux.
+  # Not in a private repository either: there, minutes on macOS cost several times those on Linux.
   server-macos:
     name: Server on macOS, Python 3.14
-    needs: changes
-    if: ${{ needs.changes.outputs.server == 'true' && !github.event.repository.private }}
+    if: ${{ github.event_name != 'pull_request' && !github.event.repository.private }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -85,11 +100,11 @@ jobs:
       - run: uv sync --locked
       - run: scripts/server/check.sh
 
-  # The tests of the server that read apps/web, when its other tests are skipped.
-  server-web:
-    name: Server, the tests of the web UI
+  # The one test of the server that reads apps/web: both must know the same pages. The suite of the server has it too.
+  web-and-server:
+    name: Web UI and server agree
     needs: changes
-    if: ${{ needs.changes.outputs.server == 'false' }}
+    if: ${{ needs.changes.outputs.web == 'true' && needs.changes.outputs.server == 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -105,6 +120,8 @@ jobs:
 
   web:
     name: Web UI, Node.js 22
+    needs: changes
+    if: ${{ needs.changes.outputs.web == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -115,7 +132,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22 # the oldest that package.json allows
+          node-version: 22 # the oldest major version that package.json allows
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: scripts/web/check.sh
