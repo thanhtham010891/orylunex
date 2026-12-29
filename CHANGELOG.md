@@ -3,7 +3,9 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
-## Unreleased
+## 0.2.1 (beta)
+
+There is nothing to do before you upgrade. The form of the database is the one of 0.2.0.
 
 - **Notifications of your browser when something waits for you.** Turn them on with the button on **Waiting for you**,
   in each browser you use. One comes when more waits for you while you look elsewhere, with the name of the project, or

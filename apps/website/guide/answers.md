@@ -10,6 +10,24 @@ sidebar tells you how many there are.
 
 Everyone who can sign in can answer. Once someone has answered, the item is closed for the others.
 
+## Get a notification
+
+You don't have to keep looking at that page. Your browser can tell you when something new waits for you:
+
+1. Open **Waiting for you** and press **Turn on notifications**.
+2. Your browser asks whether Orylunex may send notifications. Allow it.
+
+From then on you get a notification when more waits for you while you look at something else. It shows the name of the
+project and how much waits there, but not the question itself. Click it to open **Waiting for you**.
+
+- Keep a tab of Orylunex open. It can be in the background, but when you close it, the notifications stop too.
+- Every browser has its own switch. Turn them on in each one you use.
+- They work on the machine where Orylunex runs, and on other machines when they open it over
+  [HTTPS](network.md#through-a-proxy-with-https). Phones don't show them.
+
+To stop them, press **Turn off notifications** on the same page. If none arrive, see
+[Troubleshooting](troubleshooting.md#no-notifications-arrive).
+
 ## Proposals
 
 An agent has to ask before it does one of these things:

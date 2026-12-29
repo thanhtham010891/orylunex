@@ -2,8 +2,8 @@
 # deployment. The end-to-end tests are left out, as they take many minutes: run `pnpm -C apps/web run e2e` yourself.
 # The website has checks of its own, in website.yml.
 #
-# A pull request runs only the checks that what it changes can fail, and none on macOS, whose machines are waited for.
-# On main everything runs, for each commit that is not ignored below: look there after a merge, and before a tag.
+# A pull request runs only the checks that what it changes can fail. On main all of them run, for each commit that is not
+# ignored below: look there after a merge, and before a tag. macOS is off for now, see server-macos.
 name: CI
 
 # Markdown in apps/ is not ignored: the checks of the format read it, and the package of the server holds its README.
@@ -15,6 +15,11 @@ on:
     branches: [main]
     paths-ignore: ["*.md", ".github/**.md", "assets/**", "apps/website/**"]
   workflow_dispatch: # by hand, from the Actions tab
+    inputs:
+      macos:
+        description: On macOS too
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -84,10 +89,12 @@ jobs:
       - run: uv sync --locked
       - run: scripts/server/check.sh
 
+  # Off for now, unless asked for by hand: GitHub's macOS machines are waited for too long. Until it is back, run
+  # scripts/server/check.sh on a Mac before a tag. To have it on main again, take away `inputs.macos`.
   # Not in a private repository either: there, minutes on macOS cost several times those on Linux.
   server-macos:
     name: Server on macOS, Python 3.14
-    if: ${{ github.event_name != 'pull_request' && !github.event.repository.private }}
+    if: ${{ github.event_name != 'pull_request' && !github.event.repository.private && inputs.macos == true }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:

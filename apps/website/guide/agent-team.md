@@ -71,7 +71,8 @@ terminal open too while the team works.
 
 ## While it runs
 
-- Open **Waiting for you**. The first thing to come is the plan.
+- Open **Waiting for you**. The first thing to come is the plan. To hear about the next ones while you do something
+  else, [turn on notifications](answers.md#get-a-notification).
 - See what everyone does on the project's page **Activity**.
 - Look at the terminal from time to time, because some questions are asked only there. See the next part.
 - Run `orylunex orbit --status` in the same folder to see what is done and what waits for you.
