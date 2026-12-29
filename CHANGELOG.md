@@ -17,6 +17,10 @@ The form of the database is the one of 0.2.1.
   delete stays until no backup has it. In `config.toml`, `backups_folder` puts them on another disk, `backups_kept`
   changes how many there are, and `backups_kept = 0` turns them off. An admin sees in **Settings** when the newest was
   made, and why when one could not be. Older versions refuse a `config.toml` with these two lines.
+- **Go back to a backup with one command.** `orylunex restore` lists the backups that Orylunex made by itself, and
+  `orylunex restore <file>` puts one in the place of your data, with the attached files that are missing or damaged. It refuses while
+  Orylunex runs, checks the backup, says what will be lost, and asks. Your data of before is not deleted: it goes into a
+  folder beside the database, and the same command takes you back to it. Everybody signs in again afterwards.
 - `orylunex orbit` does not start, and stops, while its sessions could read the backups in `backups_folder`: it says what
   to add to `orbit.toml`. A file that Start orbit writes from now on names them already. Restart
   `orylunex mcp --transport http` after the upgrade too: one of an older version does not tell the runner.
