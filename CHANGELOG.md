@@ -21,6 +21,12 @@ The form of the database is the one of 0.2.1.
   `orylunex restore <file>` puts one in the place of your data, with the attached files that are missing or damaged. It refuses while
   Orylunex runs, checks the backup, says what will be lost, and asks. Your data of before is not deleted: it goes into a
   folder beside the database, and the same command takes you back to it. Everybody signs in again afterwards.
+- **Upgrade with one command, from this version on.** `orylunex upgrade` finds the newest version, shows where its changes
+  are, and asks. It downloads the new version and starts it once on the side while Orylunex still runs. Then it stops the
+  service, makes a backup, installs, and starts the service again, also when something fails. It says how to go back.
+  It refuses while `orylunex mcp` or an `orylunex serve` in a terminal uses the same database, and while
+  `orylunex orbit` runs. To come to this version,
+  run the install command as before.
 - `orylunex orbit` does not start, and stops, while its sessions could read the backups in `backups_folder`: it says what
   to add to `orbit.toml`. A file that Start orbit writes from now on names them already. Restart
   `orylunex mcp --transport http` after the upgrade too: one of an older version does not tell the runner.

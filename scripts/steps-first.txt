@@ -1,0 +1,4 @@
+# The versions that ask people to do something before they upgrade to them or past them, one in each line. What it is, is in
+# CHANGELOG.md. `orylunex upgrade` reads this file of the release it installs, and asks whether it is done: also versions
+# that are installed already read it, so it stays as simple as this.
+0.2.0

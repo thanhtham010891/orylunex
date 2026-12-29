@@ -152,12 +152,16 @@ def decode(text: str, folder: Path | None = None, *, at_work: bool = False) -> S
     return state
 
 
+def locks_folder() -> Path:
+    return Path.home() / ".orylunex" / "orbit-locks"
+
+
 def lock_of(team: Team) -> Path:
     """The file the runner of a project locks, whatever the repository: two would each end the other's sessions."""
     where = urlsplit(team.server)
     server = f"here:{where.port}" if on_this_machine(team.server) else team.server
     name = f"{team.project}_{hashlib.sha256(server.encode()).hexdigest()[:8]}.lock"
-    return Path.home() / ".orylunex" / "orbit-locks" / name
+    return locks_folder() / name
 
 
 def folder_of(team: Team) -> Path:

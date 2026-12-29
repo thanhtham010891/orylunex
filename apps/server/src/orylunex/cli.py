@@ -30,6 +30,7 @@ from orylunex.runner.cli import add_orbit_command, run_orbit_command
 from orylunex.sample import NotEmptyError, add_sample_data
 from orylunex.service_cli import add_service_command, run_service_command
 from orylunex.services import build_services
+from orylunex.upgrade_cli import add_upgrade_command, run_upgrade_command
 
 # The most changes the agents of a project may be allowed per day (`--max-changes`).
 MAX_CHANGES_LIMIT = 5000
@@ -70,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     backup.add_argument("destination", type=Path, help="The new database file")
 
     add_restore_command(sub)
+    add_upgrade_command(sub)
 
     assistant = sub.add_parser(
         "mcp",
@@ -129,9 +131,10 @@ MCP_MISSING = (
 ADDRESS_ERROR = "Error: cannot listen on {host}, port {port}: {why}. Nothing was changed."
 ADDRESS_TAKEN = " If Orylunex runs there already, stop it first; or choose another port with --port."
 SERVED_ERROR = (
-    "Error: Orylunex serves {db} already, or orylunex restore replaces it. Nothing was changed. Stop that one first."
+    "Error: Orylunex serves {db} already, or orylunex restore or upgrade is at work on it. Nothing was changed. Stop"
+    " that one first."
 )
-REPLACED_ERROR = "Error: {db} is being replaced, by orylunex restore. Try again when that is done."
+REPLACED_ERROR = "Error: {db} is being replaced, by orylunex restore or orylunex upgrade. Try again when that is done."
 NO_NAME_WARNING = (
     "Warning: on {host} it answers other machines only by the names in ORYLUNEX_ALLOWED_HOSTS, which is not set. Set it"
     " (or allowed_hosts in config.toml) to the address people type, or listen on that address: --host 192.168.1.20"
@@ -413,6 +416,8 @@ def run_command(argv: list[str] | None) -> int:
         return run_service_command(args)
     if args.command == "restore":  # it asks whether the database was named
         return run_restore_command(args)
+    if args.command == "upgrade":  # it takes the database and the settings of the service, if there is one
+        return run_upgrade_command(args)
     done = choose_settings(args)
     if done is not None:
         return done

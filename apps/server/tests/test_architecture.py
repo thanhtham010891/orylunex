@@ -48,6 +48,8 @@ ALLOWED = {
     "runner": {"core"},
     # The service of the system. It knows neither the settings nor the database's content: service_cli.py does.
     "background": set(),
+    # The releases, and how this one was installed. upgrade_cli.py knows the service and the backups.
+    "upgrade": set(),
     # The tools of an AI assistant answer questions about every feature, so it stands on top of them; none imports it.
     "assistant": {
         "core",

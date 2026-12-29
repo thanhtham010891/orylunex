@@ -23,6 +23,15 @@ FILES = "files"
 UNKNOWN = "Something went wrong that Orylunex does not know. The log of the server says where"
 
 
+def files_in(
+    folder: BackupFolder, own: Path, attachments: FileStore, stopping: Callable[[], bool] = lambda: False
+) -> SavedFiles:
+    """The attached files of the backups in `own`, which `folder` opened."""
+    # A link is the same file: only where nothing but this machine's backups is, not in a folder that is synced.
+    links = not folder.chosen and own.resolve() == folder.database.parent / "backups" / own.name
+    return SavedFiles(own / FILES, attachments, links=links, stopping=stopping)
+
+
 class BackupService:
     """Works in a thread of its own (daily.py), with a connection of its own: through the server's, every write would
     wait until the database is copied."""
@@ -73,9 +82,7 @@ class BackupService:
             self._status = replace(self._status, folder=own)
             self._warn_if_exposed(own)
             copies = Copies(own, database.stem)
-            # A link is the same file: only where nothing but this machine's backups is, not in a folder that is synced.
-            links = not self._folder.chosen and own.resolve() == database.parent / "backups" / own.name
-            files = SavedFiles(own / FILES, self._attachments, links=links, stopping=stopping)
+            files = files_in(self._folder, own, self._attachments, stopping)
             made = copies.of(today)
             if made is None:
                 self._status = replace(
@@ -88,7 +95,7 @@ class BackupService:
                 # Those of now first, as some may be deleted meanwhile; then those that came while it was copied.
                 files.add(now)
                 check_room(own, size)
-                copies.write(db, today, files.add)
+                copies.write(db, copies.path(today), files.add)
                 made = copies.of(today)
                 if made is None:
                     raise BackupError(f"{copies.path(today)} was made, and cannot be read")

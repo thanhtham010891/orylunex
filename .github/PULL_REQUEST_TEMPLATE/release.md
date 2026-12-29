@@ -25,6 +25,7 @@ there. -->
 <!-- Before you open it:
 - The version is the same in apps/server/pyproject.toml, install.sh and uv.lock.
 - "Unreleased" in CHANGELOG.md is now the version.
+- When people must do something before the upgrade, the version is in scripts/steps-first.txt too.
 - The guide of the website says what this version does differently.
 After the merge, wait until CI is green on main before the tag.
 -->

@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
+from itertools import count
 from pathlib import Path
 
 from orylunex.backups.models import StoredFile
@@ -56,18 +57,27 @@ class Copies:
         return None if files is None else DailyCopy(day, path, files)
 
     def remove_unfinished(self) -> None:
-        """What a copy that was killed left, as large as the database. Only one `serve` writes here."""
-        name = re.escape(f"{self._name}.daily-") + r"\d{4}-\d\d-\d\d" + re.escape(SUFFIX + UNFINISHED)
+        """What a copy that was killed left, as large as the database. Only one process writes here."""
+        kind = r"\.(daily|before-upgrade)-[\w.-]+"
+        name = re.escape(self._name) + kind + re.escape(SUFFIX + UNFINISHED)
         # The second: what `Database.backup` writes on the way to the first.
         pattern = re.compile(rf"\.{name}|\.\.{name}\.[0-9a-f]+\.partial(-wal|-shm|-journal)?")
         for path in list(self._folder.iterdir()):
             if pattern.fullmatch(path.name):
                 path.unlink(missing_ok=True)
 
-    def write(self, db: Database, day: date, complete: Callable[[list[StoredFile]], None]) -> None:
-        """Copies `db` as the copy of `day`. It gets its name once `complete` added the files it names. One of that name
+    def before_upgrade(self, version: str, day: date) -> Path:
+        """A free name for the copy made before `version` is replaced. Nothing deletes such a copy by itself."""
+        name = f"{self._name}.before-upgrade-{version}-{day.isoformat()}"
+        for number in count(1):
+            path = self._folder / (f"{name}{SUFFIX}" if number == 1 else f"{name}-{number}{SUFFIX}")
+            if not path.exists():
+                return path
+        raise AssertionError("count() does not end")
+
+    def write(self, db: Database, path: Path, complete: Callable[[list[StoredFile]], None]) -> None:
+        """Copies `db` to `path`, which it gets as its name once `complete` added the files it names. One of that name
         that is there already could not be read: it is replaced."""
-        path = self.path(day)
         draft = path.with_name(f".{path.name}{UNFINISHED}")
         try:
             db.backup(draft)

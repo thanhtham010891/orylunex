@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the files of a release into a new folder (default: dist/): the wheel with the web UI inside, the versions of
-# the libraries it was tested with, install.sh and the checksums. It publishes nothing. Needs what a clone needs:
-# uv, and Node.js with pnpm. Used by .github/workflows/release.yml. To install what it built:
+# the libraries it was tested with, install.sh, steps-first.txt and the checksums. It publishes nothing.
+# Needs what a clone needs: uv, and Node.js with pnpm. Used by .github/workflows/release.yml. To install what it built:
 #   ORYLUNEX_INSTALL_FROM="file://$PWD/dist" ./install.sh
 set -eu
 out="${1:-dist}"
@@ -52,7 +52,8 @@ for platform in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-g
     done
 done
 cp install.sh "$out/install.sh"
+cp scripts/steps-first.txt "$out/steps-first.txt"
 cd "$out"
 rm -f .gitignore # uv's own
-shasum -a 256 constraints.txt install.sh "orylunex-$version-py3-none-any.whl" >SHA256SUMS
+shasum -a 256 constraints.txt install.sh "orylunex-$version-py3-none-any.whl" steps-first.txt >SHA256SUMS
 cat SHA256SUMS
