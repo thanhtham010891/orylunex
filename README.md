@@ -9,6 +9,7 @@
 
 Self-hosted task and project management, for teams of people and AI agents.
 
+[![PyPI](https://img.shields.io/pypi/v/orylunex?label=PyPI&logo=pypi&logoColor=white&color=3775A9)](https://pypi.org/project/orylunex/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-D22128?logo=apache&logoColor=white)](LICENSE)
 [![Python 3.12 or later](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![SQLite](https://img.shields.io/badge/database-SQLite-003B57?logo=sqlite&logoColor=white)](https://sqlite.org/)
