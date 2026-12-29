@@ -4,7 +4,7 @@ import { useOrgToday, useSettings } from "../features/settings";
 import { useLiveUpdates } from "../shared/api/liveUpdates";
 import { SkeletonList } from "../shared/ui/Feedback";
 import { ErrorBoundary } from "../shared/ui/ErrorBoundary";
-import { CommandPalette, TimeZoneBanner, usePrefetchFinder, usePrefetchOnHover } from "./lazyPages";
+import { CommandPalette, TimeZoneBanner, usePrefetchFinder, usePrefetchOnHover, WaitingWatch } from "./lazyPages";
 import { Readable } from "./Readable";
 import { RefreshNotice } from "./RefreshNotice";
 import { Shortcuts } from "./Shortcuts";
@@ -61,6 +61,9 @@ export function Layout() {
         onFind={() => setFinder(true)}
       />
       <Shortcuts open={shortcuts} onOpen={setShortcuts} onFind={setFinder} onFold={toggleFolded} />
+      <Suspense fallback={null}>
+        <WaitingWatch />
+      </Suspense>
       {finder && (
         // Suspends only when ⌘K comes before its code has loaded.
         <Suspense fallback={null}>

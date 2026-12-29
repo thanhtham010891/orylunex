@@ -3,6 +3,14 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
+## Unreleased
+
+- **Notifications of your browser when something waits for you.** Turn them on with the button on **Waiting for you**,
+  in each browser you use. One comes when more waits for you while you look elsewhere, with the name of the project, or
+  Home, and how much waits, never the question itself. Press it to open Waiting for you. They need an open tab of
+  Orylunex, and `https` or `127.0.0.1`.
+- Fixed: the number in the title of a tab you do not look at stayed as it was. It now follows what waits.
+
 ## 0.2.0 (beta)
 
 The form of the database changes: 0.1.1 cannot open it afterwards.

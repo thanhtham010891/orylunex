@@ -1,6 +1,6 @@
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { useFollowWaiting, useWaitingCounts } from "../features/questions";
+import { useWaitingCounts } from "../features/questions";
 import { newTaskHref } from "../features/tasks";
 import { scoped } from "../shared/lib/projectParam";
 import { useTitleCount } from "../shared/lib/useDocumentTitle";
@@ -124,7 +124,6 @@ export function Sidebar({
   const [open, setOpen] = useState(false);
   const { total: waiting } = useWaitingCounts();
   useTitleCount(waiting);
-  useFollowWaiting();
   return (
     <>
       <div className="flex items-center gap-2 border-b border-line bg-sidebar px-3 py-2 lg:hidden">

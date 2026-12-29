@@ -27,6 +27,8 @@ const pages = {
   calendar: code(() => import("../features/calendar")),
   timeZone: code(() => import("./TimeZoneBanner")),
   palette: code(() => import("./CommandPalette")),
+  // Without its code (the server was updated meanwhile) the counts still come with each ring, and the app goes on.
+  watch: code(() => import("./WaitingWatch").catch(() => ({ WaitingWatch: () => null }))),
   help: code(() => import("./ShortcutsHelp")),
 };
 
@@ -55,6 +57,8 @@ export const TimelineView = loadable(pages.timeline, (m) => m.TimelineView);
 export const CalendarView = loadable(pages.calendar, (m) => m.CalendarView);
 /** Not a page: a line on Home until the settings are saved once. */
 export const TimeZoneBanner = loadable(pages.timeZone, (m) => m.TimeZoneBanner);
+/** Not a page, and never seen: follows how much waits, and tells of it. */
+export const WaitingWatch = loadable(pages.watch, (m) => m.WaitingWatch);
 /** Not a page: the list of the keyboard shortcuts, shown by "?". */
 export const ShortcutsHelp = loadable(pages.help, (m) => m.ShortcutsHelp);
 /** Not a page: the ⌘K finder. Its code starts loading with the app (`usePrefetchFinder`), not as part of the first visit. */

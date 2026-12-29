@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { type NavigateFunction, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WaitingQuestions } from "../features/questions";
 import { keys } from "../shared/api/keys";
 import { makeTask } from "../features/tasks/testing";
 import { makeSchedule } from "../features/schedules/testing";
@@ -234,27 +233,6 @@ describe("what waits for the people", () => {
     expect(screen.queryByRole("link", { name: /waiting in/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Open menu" })).toBeTruthy();
     expect(document.title).not.toMatch(/^\(/);
-  });
-
-  it("are asked for once every 30 seconds, and what is listed loads again only when a count changed", async () => {
-    vi.useFakeTimers();
-    let counts = [{ project: 3, waiting: 1 }];
-    const calls = waiting(() => counts);
-    const asked = (path: string) => calls.filter((c) => c.path === path).length;
-    renderApp(
-      <>
-        {sidebar()}
-        <WaitingQuestions project={3} />
-      </>,
-    );
-    await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect([asked("/api/questions/counts"), asked("/api/questions")]).toEqual([1, 1]);
-    await act(() => vi.advanceTimersByTimeAsync(30_000));
-    expect([asked("/api/questions/counts"), asked("/api/questions")]).toEqual([2, 1]);
-    counts = [{ project: 3, waiting: 2 }];
-    await act(() => vi.advanceTimersByTimeAsync(30_000));
-    expect([asked("/api/questions/counts"), asked("/api/questions")]).toEqual([3, 2]);
-    expect(screen.getByRole("link", { name: "2 waiting in Website relaunch" })).toBeTruthy();
   });
 });
 

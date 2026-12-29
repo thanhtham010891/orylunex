@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { json, page, qs, send } from "../../shared/api/http";
 import { keys } from "../../shared/api/keys";
 import { usePages } from "../../shared/api/usePages";
@@ -22,39 +22,24 @@ export const questionsApi = {
 export const useWaitingQuestions = (project?: number | "none") =>
   usePages(keys.waitingQuestions(project), (offset, signal) => questionsApi.waiting(project, offset, signal));
 
+/** Not retried: it is asked again soon, and in a hidden tab a retry would wait, and every later question with it. */
 const countsQuery = queryOptions({
   queryKey: keys.questionCounts,
+  retry: false,
   queryFn: ({ signal }) => questionsApi.counts(signal),
 });
 
+/** What waits in each scope that has any. `interval`: asked again every so many milliseconds, in a hidden tab too. */
+export const useCounts = (interval?: number) =>
+  useQuery({ ...countsQuery, refetchInterval: interval, refetchIntervalInBackground: true });
+
 /** Where questions and proposals wait for the people: in each project (its id) and in Home ("none"), and how many in all. */
 export function useWaitingCounts() {
-  const { data } = useQuery(countsQuery);
+  const { data } = useCounts();
   return useMemo(() => {
     const by = new Map((data ?? []).map((c) => [c.project ?? "none", c.waiting] as const));
     return { in: (scope: number | "none") => by.get(scope) ?? 0, total: [...by.values()].reduce((a, b) => a + b, 0) };
   }, [data]);
-}
-
-/**
- * Asks every 30 seconds, while the tab is visible, how much waits, and loads the questions and proposals on screen again
- * when that changed: one passed on by the PM, or left by it for 4 hours, comes to the people with no event in the history.
- * Used once, by what is always there.
- */
-export function useFollowWaiting() {
-  const client = useQueryClient();
-  const { data: counts } = useQuery({ ...countsQuery, refetchInterval: 30_000 });
-  const seen = useRef(counts);
-  useEffect(() => {
-    if (seen.current && counts !== seen.current) {
-      void client.invalidateQueries({
-        queryKey: keys.questions,
-        predicate: ({ queryKey }) => queryKey[1] !== keys.questionCounts[1],
-      });
-      void client.invalidateQueries({ queryKey: keys.proposals });
-    }
-    seen.current = counts;
-  }, [counts, client]);
 }
 
 /** The questions of one task that wait, for the task's page. */
