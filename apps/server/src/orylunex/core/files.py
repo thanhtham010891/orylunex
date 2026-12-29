@@ -63,9 +63,16 @@ def lock_of(db: Path) -> Path:
     return Path(f"{os.path.realpath(db)}.lock")
 
 
-def take(path: Path) -> BinaryIO | None:
+def mcp_lock_of(db: Path) -> Path:
+    """The file each `orylunex mcp` locks for a database, shared with the others: `serve` holds its own alone, and both
+    must run at once. Who replaces the database takes the two."""
+    return Path(f"{os.path.realpath(db)}.mcp.lock")
+
+
+def take(path: Path, *, shared: bool = False) -> BinaryIO | None:
     """Locks the file `path`, made when missing, until what it returns is closed or this process ends, however it does.
-    BlockingIOError: another process has it. None: it cannot be locked here (Windows, some network drives)."""
+    `shared`: together with others that say so. BlockingIOError: another process has it. None: it cannot be locked here
+    (Windows, some network drives)."""
     if sys.platform == "win32":
         return None
     import fcntl
@@ -77,7 +84,7 @@ def take(path: Path) -> BinaryIO | None:
     except OSError:
         return None  # what cannot be written here is said by whoever writes next
     try:
-        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(file, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
     except BlockingIOError:
         file.close()
         raise
@@ -85,6 +92,29 @@ def take(path: Path) -> BinaryIO | None:
         file.close()
         return None
     return file
+
+
+# The bytes of a database file that every connection of SQLite to it holds a lock on, in the write-ahead mode from its
+# first statement until it is closed (https://www.sqlite.org/src/file/src/os.h: SHARED_FIRST, SHARED_SIZE).
+_SHARED_FIRST, _SHARED_SIZE = 0x40000002, 510
+
+
+def opened_elsewhere(db: Path) -> bool | None:
+    """Whether another process has the database open, whatever program and version it is; None when that cannot be told.
+    Not while this process has it open: looking would end the locks of its own connections."""
+    if sys.platform == "win32":
+        return None
+    import fcntl
+
+    try:
+        with db.open("r+b") as file:
+            try:
+                fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB, _SHARED_SIZE, _SHARED_FIRST)
+            except (BlockingIOError, PermissionError):  # the two answers POSIX allows
+                return True
+            return False
+    except OSError:
+        return None
 
 
 def readable_by_others(path: Path) -> int | None:

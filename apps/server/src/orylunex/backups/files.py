@@ -24,7 +24,7 @@ def check_room(folder: Path, needed: int) -> None:
         raise BackupError(f"The disk of {folder} has not enough free space for it")
 
 
-def _sync(file: int) -> None:
+def sync(file: int) -> None:
     try:
         os.fsync(file)
     except OSError as exc:
@@ -62,7 +62,11 @@ class SavedFiles:
     def add(self, files: Iterable[StoredFile]) -> None:
         """Those that are not there yet. One that is lost or damaged among the attachments is left out."""
         self._folder.mkdir(mode=FOLDER_MODE, exist_ok=True)  # never its parents: the disk may be gone
-        for file in self.lacking(files):
+        self.replace(self.lacking(files))
+
+    def replace(self, files: Iterable[StoredFile]) -> None:
+        """Also those that are there, which somebody found damaged."""
+        for file in files:
             if self._stopping():
                 raise StoppedError
             self._add(file)
@@ -88,7 +92,7 @@ class SavedFiles:
         check_room(self._folder, file.size)
         write_private(draft, data)
         with draft.open("rb") as written:
-            _sync(written.fileno())  # before it gets its name: only its size is looked at later
+            sync(written.fileno())  # before it gets its name: only its size is looked at later
         draft.replace(path)
 
     def remove_unfinished(self) -> None:

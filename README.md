@@ -145,6 +145,9 @@ orylunex service restart      # after a change of config.toml
   your data, and not encrypted: name a folder on another disk with
   [`backups_folder`](https://thanhtham010891.github.io/orylunex/docs/latest/maintenance/#back-up). `config.toml` is not
   in them. For one more copy of the database alone, also while it runs: `orylunex backup <new file>`.
+- **Go back to a backup:** stop Orylunex and the agents that use it, then run `orylunex restore`. It lists the backups that
+  Orylunex made by itself, and `orylunex restore <file>` puts one in the place of your data, after a question. Your data
+  of before is kept in a folder beside the database.
 - **Upgrade:** read what changes in the [changelog](CHANGELOG.md) first: a version may ask for steps before it. Then stop
   Orylunex (`orylunex service stop` in the background), run the install command again, and start it
   again: `serve` or `orylunex service start` first, then `orylunex mcp --transport http` if you use it. When a new version changes the database, `serve` first keeps a copy next
@@ -172,8 +175,8 @@ database, the older one refuses to open it. Then, before you start it again:
 
 Versions before 0.2.2 refuse `backups_kept` and `backups_folder`: take them out of `config.toml` first.
 
-A backup is restored in the same two steps, with its attached files in place of the attachments folder: those of a daily
-backup are in the folder `files` beside it.
+If 0.2.2 or later is still installed, `orylunex restore <file>` can do these two steps for you. Run it before you install
+the older version, and don't start Orylunex in between, as that would upgrade the database again.
 
 </details>
 

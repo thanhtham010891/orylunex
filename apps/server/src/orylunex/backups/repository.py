@@ -1,12 +1,16 @@
-"""What a backup reads: of the database that is served, and of the copies made of one."""
+"""What a backup reads: of the database that is served, and of the copies made of one. And what is changed in a copy
+that takes the place of the database."""
 
 import sqlite3
+from collections.abc import Mapping
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
-from orylunex.backups.models import StoredFile
+from orylunex.backups.models import CopyFacts, StoredFile
 from orylunex.core.db import Database, open_copy
 from orylunex.core.migrations import APPLICATION_ID
+from orylunex.core.repository import utc_iso
 
 FILES = "SELECT storage_key, size, sha256 FROM attachments"
 
@@ -33,3 +37,50 @@ def files_of_copy(path: Path) -> list[StoredFile] | None:
             return [StoredFile(*row) for row in conn.execute(FILES)]
     except (OSError, sqlite3.Error):
         return None
+
+
+def form_of_copy(path: Path) -> tuple[int, int]:
+    """Which app made a database, and the number of its form."""
+    with closing(open_copy(path)) as conn:
+        app: int = conn.execute("PRAGMA application_id").fetchone()[0]
+        form: int = conn.execute("PRAGMA user_version").fetchone()[0]
+        return app, form
+
+
+def facts_of_copy(path: Path) -> CopyFacts | None:
+    """What a copy says of itself, whatever version made it; None when it cannot be read. What is only in a write-ahead
+    log beside it is not seen."""
+    try:
+        with closing(open_copy(path)) as conn:
+            newest = conn.execute("SELECT created_at FROM events ORDER BY id DESC LIMIT 1").fetchone()
+            files = conn.execute("SELECT storage_key, size, sha256, filename, task_id FROM attachments ORDER BY id")
+            return CopyFacts(
+                schema=conn.execute("PRAGMA user_version").fetchone()[0],
+                newest=datetime.fromisoformat(newest[0]) if newest else None,
+                files={StoredFile(*row[:3]): f"{row[3]} of task {row[4]}" for row in files},
+                last_ids=dict(conn.execute("SELECT name, seq FROM sqlite_sequence").fetchall()),
+            )
+    except (OSError, ValueError, sqlite3.Error):
+        return None
+
+
+def make_ready(copy: Database, now: datetime, last_ids: Mapping[str, int]) -> None:
+    """Changes a copy that takes the place of a database whose tables gave `last_ids`. It may have an older schema, so
+    some tables may not be there."""
+    at = utc_iso(now)
+    with copy.transaction() as conn:
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        # Else a sign-in that was ended, or a link that was used, works again.
+        for name in {"sessions", "session_tokens"} & tables:
+            conn.execute(f"DELETE FROM {name}")
+        if "links" in tables:
+            conn.execute("UPDATE links SET withdrawn_at = ? WHERE used_at IS NULL AND withdrawn_at IS NULL", (at,))
+        # Else the first start deletes for good what was in the trash too long by today.
+        for name in ("tasks", "schedules"):
+            conn.execute(f"UPDATE {name} SET deleted_at = ? WHERE deleted_at IS NOT NULL", (at,))
+        # Else a new task gets the number of one that is gone, and an agent goes on with that one's branch.
+        for name, last in last_ids.items():
+            if name in tables:
+                done = conn.execute("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = ?", (last, name))
+                if not done.rowcount:
+                    conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", (name, last))

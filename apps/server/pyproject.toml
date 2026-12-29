@@ -107,6 +107,7 @@ extend-exclude = ["src/orylunex/static"]
 # The command line talks to a terminal.
 "src/orylunex/cli.py" = ["T201"]
 "src/orylunex/config_cli.py" = ["T201"]
+"src/orylunex/restore_cli.py" = ["T201"]
 # It shows the log with journalctl or tail.
 "src/orylunex/service_cli.py" = ["T201", "S603"]
 # `orylunex service` asks launchd and systemd: fixed commands and the paths of the service, never a shell.

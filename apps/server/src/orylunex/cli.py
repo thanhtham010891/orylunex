@@ -1,5 +1,6 @@
 import argparse
 import errno
+import importlib
 import ipaddress
 import os
 import shlex
@@ -23,7 +24,8 @@ from orylunex.backups.folder import folders_elsewhere
 from orylunex.config_cli import add_config_command, choose_settings
 from orylunex.core.db import Database, DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError
-from orylunex.core.files import lock_of, readable_by_others, take, why_no_database
+from orylunex.core.files import lock_of, mcp_lock_of, readable_by_others, take, why_no_database
+from orylunex.restore_cli import add_restore_command, run_restore_command
 from orylunex.runner.cli import add_orbit_command, run_orbit_command
 from orylunex.sample import NotEmptyError, add_sample_data
 from orylunex.service_cli import add_service_command, run_service_command
@@ -66,6 +68,8 @@ def build_parser() -> argparse.ArgumentParser:
         " that never change: copy it as it is)",
     )
     backup.add_argument("destination", type=Path, help="The new database file")
+
+    add_restore_command(sub)
 
     assistant = sub.add_parser(
         "mcp",
@@ -124,7 +128,10 @@ MCP_MISSING = (
 )
 ADDRESS_ERROR = "Error: cannot listen on {host}, port {port}: {why}. Nothing was changed."
 ADDRESS_TAKEN = " If Orylunex runs there already, stop it first; or choose another port with --port."
-SERVED_ERROR = "Error: Orylunex serves {db} already. Nothing was changed. Stop that one first."
+SERVED_ERROR = (
+    "Error: Orylunex serves {db} already, or orylunex restore replaces it. Nothing was changed. Stop that one first."
+)
+REPLACED_ERROR = "Error: {db} is being replaced, by orylunex restore. Try again when that is done."
 NO_NAME_WARNING = (
     "Warning: on {host} it answers other machines only by the names in ORYLUNEX_ALLOWED_HOSTS, which is not set. Set it"
     " (or allowed_hosts in config.toml) to the address people type, or listen on that address: --host 192.168.1.20"
@@ -220,19 +227,27 @@ def serve_alone(args: argparse.Namespace) -> int:
 def mcp(args: argparse.Namespace) -> int:
     """Everything printed here goes to standard error: standard output is the protocol's."""
     try:
-        from orylunex.assistant import server
+        importlib.import_module("orylunex.assistant.server")
     except ModuleNotFoundError as exc:
         if (exc.name or "").split(".")[0] not in ("mcp", "mcp_types"):
             raise
         print(MCP_MISSING, file=sys.stderr)
         return 1
+    try:
+        lock = take(mcp_lock_of(args.db), shared=True) if args.db.is_file() else None
+    except BlockingIOError:
+        print(REPLACED_ERROR.format(db=args.db), file=sys.stderr)
+        return 1
+    with lock or nullcontext():
+        return mcp_http(args) if args.transport == "http" else mcp_stdio(args)
+
+
+def mcp_stdio(args: argparse.Namespace) -> int:
+    from orylunex.assistant import server
     from orylunex.assistant.errors import ToolError
     from orylunex.assistant.gateway import AgentGateway, Credentials
     from orylunex.assistant.ledger import DEFAULT_MAX_CHANGES
     from orylunex.assistant.policy import StdioPolicy
-
-    if args.transport == "http":
-        return mcp_http(args)
 
     # A token pasted with a space or a line break around it is still the token.
     token = os.environ.get(CREDENTIAL_VARIABLE, "").strip()
@@ -396,6 +411,8 @@ def run_command(argv: list[str] | None) -> int:
         return run_orbit_command(args)
     if args.command == "service":  # it finds the database and the settings of the service, not of this terminal
         return run_service_command(args)
+    if args.command == "restore":  # it asks whether the database was named
+        return run_restore_command(args)
     done = choose_settings(args)
     if done is not None:
         return done
