@@ -1,6 +1,6 @@
 <!--
 Title: what this does, as an order, such as "Read settings from config.toml next to the database". It becomes the commit
-on main.
+on the branch it goes into.
 Write for a reader who has not followed the work. Everything here is public. Delete what does not apply, these notes too.
 A security hole does not belong here: see SECURITY.md.
 For a release, add ?template=release.md to the address of this page.
@@ -33,5 +33,5 @@ looked at in a browser, also 390 pixels wide. -->
 - One topic.
 - The tests come with the change. A correction has a test that failed before it.
 - What users notice has a line under "Unreleased" in CHANGELOG.md.
-- A guide text on a feature that is not released yet waits for the pull request of its release.
+- The guide of the website (apps/website/guide) says what changes, in this pull request too.
 -->

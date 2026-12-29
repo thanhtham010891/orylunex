@@ -417,6 +417,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/history/{event_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Old Description
+     * @description The description before and after one change of it. 404 when the text before it was not kept: only the newest
+     *     50 of a project are, and none from before version 0.2.2.
+     */
+    get: operations["old_description_api_projects__project_id__history__event_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/orbit-file": {
     parameters: {
       query?: never;
@@ -1835,6 +1856,16 @@ export interface components {
       total: number;
     };
     /**
+     * BriefTextsOut
+     * @description A project's description before and after one change of it. `after`: null when that text was not kept.
+     */
+    BriefTextsOut: {
+      /** After */
+      after: string | null;
+      /** Before */
+      before: string;
+    };
+    /**
      * BulkChanges
      * @description The same change for each task. Fields left out stay as they are; `due: null` clears the due date.
      */
@@ -2483,7 +2514,8 @@ export interface components {
     /**
      * ProjectEventOut
      * @description One entry of a project's own history. `changes` depends on `type` (see history.models.PROJECT_EVENT_TYPES).
-     *     `actor`: who made it; null for a change recorded without one.
+     *     `actor`: who made it; null for a change recorded without one. `text_kept`: the description this change replaced
+     *     can be read at `/history/{event_id}`.
      */
     ProjectEventOut: {
       actor: components["schemas"]["EventActorOut"] | null;
@@ -2497,6 +2529,8 @@ export interface components {
       id: number;
       /** Project Id */
       project_id: number;
+      /** Text Kept */
+      text_kept: boolean;
       /**
        * Type
        * @enum {string}
@@ -4476,6 +4510,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ProjectEventOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  old_description_api_projects__project_id__history__event_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+        event_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BriefTextsOut"];
         };
       };
       /** @description Validation Error */

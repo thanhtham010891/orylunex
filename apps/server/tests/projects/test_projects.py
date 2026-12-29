@@ -6,11 +6,13 @@ import pytest
 
 from orylunex.core.errors import ConflictError
 from orylunex.core.sqlfuncs import count_queries
+from orylunex.history.models import KEPT_BRIEFS
 from orylunex.projects.service import (
     MAX_PROJECT_DESCRIPTION_LENGTH,
     MAX_PROJECT_NAME_LENGTH,
     DuplicateNameError,
     ProjectNotFoundError,
+    TextNotKeptError,
 )
 from orylunex.tasks.fields import MAX_DESCRIPTION_LENGTH
 from orylunex.tasks.models import ANY_PROJECT, TaskSearch
@@ -321,3 +323,93 @@ def test_each_pause_and_resume_of_the_agents_is_recorded_once_with_its_author(pr
     ]
     assert events[0].created_at == clock.now
     assert project_service.last_brief_change(project.id) == events[2]  # not who paused
+
+
+# ---------- the old descriptions ----------
+
+
+def _change_ids(project_service, project_id):
+    """The changes of the description, oldest first."""
+    events, _ = project_service.history(project_id, limit=100)
+    return [e.id for e in reversed(events) if e.type == "brief_changed"]
+
+
+def _forget(db, event_id):
+    """The change as version 0.2.1 records it: without the text it replaced."""
+    with db.transaction() as tx:
+        tx.execute("UPDATE events SET changes = json_remove(changes, '$.before') WHERE id = ?", (event_id,))
+
+
+def test_each_change_gives_the_description_before_and_after_it(project_service):
+    project = project_service.add("P", description="Một “đầu”\n")
+    project_service.update(project.id, description="Two")
+    project_service.set_agents_paused(project.id, True)  # between two changes: not one of them
+    project_service.update(project.id, description="")
+    project_service.update(project.id, description="Four")
+    wrote, second, removed, again = _change_ids(project_service, project.id)
+    texts = {i: project_service.brief_texts(project.id, i) for i in (wrote, second, removed, again)}
+    assert [(t.before, t.after) for t in texts.values()] == [
+        ("", "Một “đầu”"),
+        ("Một “đầu”", "Two"),
+        ("Two", ""),
+        ("", "Four"),
+    ]
+
+
+def test_the_history_says_which_texts_are_kept_and_never_gives_them(project_service, db):
+    project = project_service.add("P", description="The secret")
+    project_service.update(project.id, description="Two")
+    project_service.update(project.id, description="Three")
+    _forget(db, _change_ids(project_service, project.id)[2])
+    events, _ = project_service.history(project.id)
+    assert [(e.text_kept, e.changes) for e in events] == [
+        (False, {"description": {"from": 3, "to": 5}}),
+        (True, {"description": {"from": 10, "to": 3}}),
+        (False, {"description": {"from": 0, "to": 10}}),
+    ]
+    assert "before" not in project_service.last_brief_change(project.id).changes
+
+
+def test_a_text_that_was_not_kept_is_never_replaced_by_another_one(project_service, db):
+    """Version 0.2.1 opened the database in between, and changed the description without keeping the text."""
+    project = project_service.add("P", description="One")
+    for text in ("Two", "Three", "Four"):
+        project_service.update(project.id, description=text)
+    _, to_two, to_three, to_four = _change_ids(project_service, project.id)
+    _forget(db, to_three)
+    texts = project_service.brief_texts(project.id, to_two)
+    assert (texts.before, texts.after) == ("One", None)
+    with pytest.raises(TextNotKeptError):
+        project_service.brief_texts(project.id, to_three)
+    texts = project_service.brief_texts(project.id, to_four)
+    assert (texts.before, texts.after) == ("Three", "Four")
+
+
+def test_only_the_newest_old_descriptions_of_each_project_are_kept(project_service):
+    other = project_service.add("Q", description="Old")
+    project_service.update(other.id, description="New")
+    project = project_service.add("P", description="0")
+    for n in range(1, KEPT_BRIEFS + 3):
+        project_service.update(project.id, description=str(n))
+    ids = _change_ids(project_service, project.id)[1:]  # the first one replaced nothing
+    for lost in ids[:2]:
+        with pytest.raises(TextNotKeptError):
+            project_service.brief_texts(project.id, lost)
+    texts = [project_service.brief_texts(project.id, i) for i in ids[2:]]
+    assert [(t.before, t.after) for t in texts] == [(str(n), str(n + 1)) for n in range(2, KEPT_BRIEFS + 2)]
+    assert project_service.history(project.id)[1] == KEPT_BRIEFS + 3  # who and when stay for all of them
+    assert project_service.brief_texts(other.id, _change_ids(project_service, other.id)[1]).before == "Old"
+
+
+def test_the_texts_of_a_project_are_read_only_as_its_own(project_service):
+    project = project_service.add("P", description="One")
+    project_service.update(project.id, description="Two")
+    other = project_service.add("Q")
+    change = _change_ids(project_service, project.id)[1]
+    project_service.set_agents_paused(project.id, True)
+    paused = project_service.history(project.id)[0][0].id
+    for project_id, event_id in ((other.id, change), (project.id, paused), (project.id, 999)):
+        with pytest.raises(TextNotKeptError):
+            project_service.brief_texts(project_id, event_id)
+    with pytest.raises(ProjectNotFoundError):
+        project_service.brief_texts(99, change)

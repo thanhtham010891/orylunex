@@ -1,6 +1,6 @@
 /** The words of a proposal and of what it would change. */
 import { formatDay, plural } from "../../shared/lib/format";
-import { visible } from "./allShown";
+import { visible } from "../../shared/lib/allShown";
 import type { Change, Proposal, ProjectOfProposals } from "./types";
 
 /** By the agents' tool that was called. */

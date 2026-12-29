@@ -171,3 +171,16 @@ def test_the_history_of_a_project_says_who_changed_the_description(client):
     assert event["actor"]["kind"] == "human"
     assert client.get("/api/projects/99/history").status_code == 404
     assert client.get(f"/api/projects/{project['id']}/history", params={"limit": 101}).status_code == 422
+
+
+def test_the_old_description_is_read_by_the_change_that_replaced_it(client):
+    project = add_project(client, "Website", description="Redesign")
+    client.patch(f"/api/projects/{project['id']}", json={"description": "Redesign it", "version": 1})
+    history = f"/api/projects/{project['id']}/history"
+    changed, wrote = client.get(history).json()
+    assert (changed["text_kept"], wrote["text_kept"]) == (True, False)
+    res = client.get(f"{history}/{changed['id']}")
+    assert (res.status_code, res.json()) == (200, {"before": "Redesign", "after": "Redesign it"})
+    other = add_project(client, "Shop")
+    assert client.get(f"/api/projects/{other['id']}/history/{changed['id']}").status_code == 404
+    assert client.get(f"{history}/999").status_code == 404

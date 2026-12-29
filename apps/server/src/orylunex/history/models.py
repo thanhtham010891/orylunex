@@ -52,11 +52,16 @@ SCHEDULE_EVENT_TYPES = Literal["created", "updated", "paused", "resumed", "ended
 ORG_EVENT_TYPES = ("settings_changed",)
 
 # History event types of projects:
-#   brief_changed         {"description": {"from": int, "to": int}}, its lengths in characters (0: none), not its
-#                         text; recorded when a project is made with a description, and each time it changes;
-#                         with "agreed_by", {"id", "name", "kind"} of a person, when an agent proposed the change
+#   brief_changed         {"description": {"from": int, "to": int}}, its lengths in characters (0: none); recorded when
+#                         a project is made with a description, and each time it changes; with "agreed_by",
+#                         {"id", "name", "kind"} of a person, when an agent proposed the change. The newest ones are
+#                         stored with "before", the text they replaced. It never comes with a ProjectEvent, which only
+#                         says whether it is kept: EventRepository.brief_before reads it, no tool of the agents does
 #   agents_paused / agents_resumed   {}
 PROJECT_EVENT_TYPES = Literal["brief_changed", "agents_paused", "agents_resumed"]
+
+# The old descriptions kept for each project, the newest ones, however old they are.
+KEPT_BRIEFS = 50
 
 
 @dataclass
@@ -97,7 +102,8 @@ class ScheduleEvent:
 
 @dataclass
 class ProjectEvent:
-    """One entry of a project's history. `changes` depends on `type`, see PROJECT_EVENT_TYPES."""
+    """One entry of a project's history. `changes` depends on `type`, see PROJECT_EVENT_TYPES. `text_kept`: the
+    description this change replaced can still be read."""
 
     id: int | None
     project_id: int
@@ -106,8 +112,17 @@ class ProjectEvent:
     created_at: datetime | None = None
     via: Via | None = None
     actor: EventActor | None = None
+    text_kept: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["created_at"] = self.created_at.isoformat() if self.created_at else None
         return data
+
+
+@dataclass
+class BriefTexts:
+    """The description of a project before and after one change of it. `after` is None when it was not kept."""
+
+    before: str
+    after: str | None

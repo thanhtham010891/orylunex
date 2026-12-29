@@ -25,6 +25,8 @@ export interface DescribedEvent {
   icon: IconName;
   lines: ReactNode[];
   body?: ReactNode;
+  /** What can be opened below the lines, with no box around it. Not shown in a `boxed` history. */
+  more?: ReactNode;
 }
 
 /** A history loaded a page at a time; `total` is unknown when the server does not count it. */
@@ -113,7 +115,7 @@ export function ActivityTimeline<E extends TimelineEvent>({
           className={`relative grid grid-cols-[minmax(0,1fr)] gap-3.5 ${boxed ? "" : "before:absolute before:top-2 before:bottom-2 before:left-[11px] before:w-px before:bg-line"}`}
         >
           {events.map((event) => {
-            const { icon, lines, body } = describe(event);
+            const { icon, lines, body, more: opens } = describe(event);
             const by = byWhom(event);
             if (boxed)
               return (
@@ -148,6 +150,7 @@ export function ActivityTimeline<E extends TimelineEvent>({
                     {formatDateTime(event.created_at)}
                   </time>
                   {by && <span className="text-xs text-muted"> · by {by}</span>}
+                  {opens}
                 </div>
               </li>
             );

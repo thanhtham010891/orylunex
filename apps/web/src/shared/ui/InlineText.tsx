@@ -21,6 +21,10 @@ interface Props<T extends { version: number }> {
   /** A save is on its way. */
   saving: boolean;
   max: number;
+  /** What the editor opens with, instead of the saved text: not saved until the person saves it. */
+  draft?: string;
+  /** What to know before saving, above the field. */
+  note?: string;
   /** One line that cannot be empty, instead of a markdown text. */
   line?: boolean;
   /** What a markdown text can mention, and the files it can name. */
@@ -35,12 +39,26 @@ interface Props<T extends { version: number }> {
  * replaces it. Leaving the page with unsaved text asks first.
  */
 export function InlineText<T extends { version: number }>(props: Props<T>) {
-  const { saved, what, name, textOf, save: send, saving, max, line = false, mentions, files, onClose } = props;
+  const {
+    saved,
+    what,
+    name,
+    textOf,
+    save: send,
+    saving,
+    max,
+    draft,
+    note,
+    line = false,
+    mentions,
+    files,
+    onClose,
+  } = props;
   const { toast, fail } = useActionToast();
   // The object as it was when the editor opened: a save is based on its version, so a change saved by someone else in
   // the meantime (and refetched behind the editor) is a conflict, not silently replaced.
   const [base, setBase] = useState(() => ({ version: saved.version, text: textOf(saved) }));
-  const [text, setText] = useState(base.text);
+  const [text, setText] = useState(draft ?? base.text);
   const [error, setError] = useState("");
   // Their text, after a save refused because the object had changed; the next save is based on the new version.
   const [theirs, setTheirs] = useState<string | null>(null);
@@ -102,7 +120,7 @@ export function InlineText<T extends { version: number }>(props: Props<T>) {
     autoFocus: true,
     "aria-label": name,
     "aria-invalid": !!error,
-    "aria-describedby": error ? `${id}-error` : undefined,
+    "aria-describedby": [note && `${id}-note`, error && `${id}-error`].filter(Boolean).join(" ") || undefined,
     disabled: saving,
     className: `input ${line ? "text-lg font-semibold" : "max-h-[70vh] min-h-40 [field-sizing:content]"}`,
     onKeyDown: (e: KeyboardEvent) => {
@@ -128,6 +146,11 @@ export function InlineText<T extends { version: number }>(props: Props<T>) {
         void save();
       }}
     >
+      {note && (
+        <p id={`${id}-note`} className="text-[13px] text-fg-2">
+          {note}
+        </p>
+      )}
       {theirs !== null && (
         <div role="alert" className="rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[13px]">
           <p className="font-medium text-warning">Someone else changed this {what} while you were editing.</p>

@@ -3,7 +3,7 @@ import { blockingError } from "../../shared/api/refresh";
 import { formatDateTime } from "../../shared/lib/format";
 import { QueryError } from "../../shared/ui/Feedback";
 import { Markdown } from "../../shared/ui/Markdown";
-import { allShown } from "./allShown";
+import { allShown } from "../../shared/lib/allShown";
 import { Answer } from "./Answer";
 import { useProposal } from "./api";
 import { about, notTried, proposes, waits } from "./describe";

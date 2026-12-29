@@ -8,8 +8,8 @@
 // are all that is read.
 //
 // The guide (guide/, this folder) of the newest version is that of the working copy, so a correction needs no release. An
-// old version keeps the guide as it was just before the next line began. So what a coming version does differently gets
-// into the guide in the pull request of that release, and not before.
+// old version keeps the guide as it was just before the next line began. So what a coming version does differently is
+// written on the branch of that release, and reaches main with it, not before.
 //
 // Needs git with the tags, uv, and Node.js. ORYLUNEX_SITE_TAGS names the released tags, for the workflow that publishes
 // the site: a tag whose release is still a draft must not show. By default, every tag is taken.
