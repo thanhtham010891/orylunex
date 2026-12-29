@@ -148,7 +148,10 @@ orylunex service restart      # after a change of config.toml
 - **Go back to a backup:** stop Orylunex and the agents that use it, then run `orylunex restore`. It lists the backups that
   Orylunex made by itself, and `orylunex restore <file>` puts one in the place of your data, after a question. Your data
   of before is kept in a folder beside the database.
-- **Upgrade:** read what changes in the [changelog](CHANGELOG.md) first: a version may ask for steps before it. Then stop
+- **Upgrade:** run `orylunex upgrade`. It shows where to read what changes, asks, makes a backup, and starts the service
+  again. Stop `orylunex mcp`, `orylunex orbit` and each `orylunex serve` in a terminal first, also those on another
+  database. Before 0.2.2 there is no such
+  command. By hand: read the [changelog](CHANGELOG.md) first, as a version may ask for steps before it. Then stop
   Orylunex (`orylunex service stop` in the background), run the install command again, and start it
   again: `serve` or `orylunex service start` first, then `orylunex mcp --transport http` if you use it. When a new version changes the database, `serve` first keeps a copy next
   to it, such as `orylunex.schema-24.db`.

@@ -70,6 +70,7 @@ jobs:
           ORYLUNEX_INSTALL_FROM="file://$PWD/dist" sh < dist/install.sh
           PATH="$(uv tool dir --bin):$PATH"
           cd "$RUNNER_TEMP"
+          test "$(orylunex --version)" = "orylunex ${GITHUB_REF_NAME#v}" # orylunex upgrade reads it
           orylunex mcp --help > /dev/null
           orylunex serve &
           curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8764/ \

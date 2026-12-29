@@ -110,6 +110,10 @@ extend-exclude = ["src/orylunex/static"]
 "src/orylunex/restore_cli.py" = ["T201"]
 # It shows the log with journalctl or tail.
 "src/orylunex/service_cli.py" = ["T201", "S603"]
+# It starts the service with the command of the new version: a fixed command and the path of the installation.
+"src/orylunex/upgrade_cli.py" = ["T201", "S603"]
+# It runs curl, and the install.sh of a release: fixed commands and folders of its own.
+"src/orylunex/upgrade/*.py" = ["S603", "S607"]
 # `orylunex service` asks launchd and systemd: fixed commands and the paths of the service, never a shell.
 "src/orylunex/background/*.py" = ["S603", "S607"]
 "src/orylunex/*/cli.py" = ["T201"]
