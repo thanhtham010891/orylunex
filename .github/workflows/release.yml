@@ -1,5 +1,6 @@
 # A pushed tag such as v0.1.0 makes the draft of a release: nothing is public until someone reads the draft and
-# publishes it. It does not run the tests again: tag a commit of main whose CI is green. It needs no secret.
+# publishes it, and then the wheel goes to PyPI too (pypi.yml). It does not run the tests again: tag a commit of main whose
+# CI is green. It needs no secret.
 name: Release
 
 on:
@@ -25,7 +26,8 @@ jobs:
         run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" apps/server/pyproject.toml
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          # This uv builds the wheel. The checksum is of uv-x86_64-unknown-linux-gnu.tar.gz in uv's release: raise both.
+          # This uv builds the wheel. The checksum is of uv-x86_64-unknown-linux-gnu.tar.gz in uv's release: raise both,
+          # also in website.yml and pypi.yml.
           version: "0.14.0"
           checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
           require-checksums: true # also for a uv that the runner has already

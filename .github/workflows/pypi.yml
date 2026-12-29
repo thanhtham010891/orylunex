@@ -1,0 +1,44 @@
+# A published release goes to PyPI too: its own wheel, byte for byte, and not one built again. A version on PyPI can never
+# be replaced. It needs no secret: PyPI knows this workflow (Trusted Publishing).
+#
+# PyPI must have this repository, pypi.yml and the environment pypi as a trusted publisher of orylunex, and the environment
+# must let only the tags v* deploy.
+name: PyPI
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+# The actions are pinned to a commit: a tag can be moved. Nothing comes from a cache, which other runs can write to.
+jobs:
+  # It may publish, so it runs nothing of the repository or of the package.
+  publish:
+    name: Put the wheel on PyPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: pypi
+      url: https://pypi.org/project/orylunex/
+    steps:
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0" # with its checksum, as in release.yml
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+          require-checksums: true
+          enable-cache: false
+      - name: Take the wheel from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          wheel="orylunex-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "$wheel" --pattern SHA256SUMS
+          grep -F "  $wheel" SHA256SUMS | sha256sum --check --strict
+      # Run again, it leaves what PyPI has already, and fails if that is another file.
+      - run: >-
+          uv publish --trusted-publishing always --check-url https://pypi.org/simple/
+          "orylunex-${GITHUB_REF_NAME#v}-py3-none-any.whl"
