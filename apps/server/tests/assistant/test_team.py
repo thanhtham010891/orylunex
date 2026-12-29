@@ -96,6 +96,25 @@ def test_comments_are_read_whole_and_apart_from_the_history(services, add, do):
     assert services.tasks.get(task.stored_id).version == 1
 
 
+def test_a_long_comment_of_a_person_is_read_whole_and_the_next_ones_come_in_pages(services, add, do):
+    task = add("Build")
+    for letter in "abc":
+        services.comments.add(task.stored_id, letter * 30_000)
+    first = do("get_task", id=task.id)
+    assert [c["body"] for c in first["comments"]] == ["c" * 30_000]
+    assert (first["comments_left_out"], first["comments_next_offset"]) == (2, 1)
+    second = do("get_task", id=task.id, comments_offset=1)
+    assert [c["body"][0] for c in second["comments"]] == ["b"]
+    services.comments.add(task.stored_id, "d" * 50_000)  # more than one answer holds: alone, and whole
+    assert do("get_task", id=task.id)["comments"][0]["body"] == "d" * 50_000
+
+
+def test_an_agent_writes_shorter_comments_than_a_person(add, do):
+    task = add("Build")
+    with pytest.raises(ToolError):
+        do("add_comment", id=task.id, body="x" * 10_001)
+
+
 def test_a_comment_needs_an_active_task(services, add, do):
     task = add("Build")
     services.tasks.delete(task.stored_id)

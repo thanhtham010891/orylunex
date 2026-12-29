@@ -16,7 +16,8 @@ from orylunex.tasks.lookup import active_task
 from orylunex.tasks.models import ProjectsIn
 from orylunex.tasks.repository import TaskRepository
 
-MAX_COMMENT_LENGTH = 10_000
+MAX_COMMENT_LENGTH = 50_000
+"""As long as a task's description."""
 COMMENTED = "commented"
 # `@7`, on its own and outside code: not inside a word, an e-mail address or a longer token. ASCII digits only, as
 # the web UI reads it.

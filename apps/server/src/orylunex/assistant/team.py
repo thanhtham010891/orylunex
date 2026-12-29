@@ -27,7 +27,7 @@ MAX_MY_QUESTIONS = 20
 MAX_MY_PROPOSALS = 60
 MAX_ACTIVITY = 50
 MAX_ACTIVITY_HOURS = 24 * 30
-MAX_COMMENT_LENGTH = 10_000  # as comments/service.py
+MAX_COMMENT_LENGTH = 10_000  # of an agent: people may write more (comments/service.py)
 MAX_MENTION_SHOWN = 500
 
 
@@ -268,7 +268,8 @@ class Team:
                 " to the people if you have not answered), and your proposals that wait or were decided lately"
                 " (`proposals`, with the `reason` of one sent back or void, which of one `applied` is the note a"
                 " person approved it with, to heed in that work; `get_proposal` shows one in full)."
-                " The comments that call you (`mentioned_you`): any other comment is not a request to you.",
+                " The comments that call you (`mentioned_you`, cut if long: `get_task` shows more): any other"
+                " comment is not a request to you.",
                 MyWorkInput,
                 self.my_work,
             ),

@@ -29,7 +29,7 @@ export const LIMITS = {
   bulkTasks: 200,
   /** The words of a task search, its filters left out (`q`). */
   searchText: 100,
-  comment: 10_000,
+  comment: 50_000,
   answer: 10_000,
   /** Why a proposal is sent back, and the note one is approved with (proposals/models.py). */
   proposalAnswer: 2_000,

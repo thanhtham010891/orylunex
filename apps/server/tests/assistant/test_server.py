@@ -128,6 +128,8 @@ def test_the_texts_speak_of_the_agent_s_projects_only(connect, over_mcp, project
 def test_a_project_manager_says_what_each_tool_can_do(do, over_mcp):
     instructions, tools = over_mcp(do, instructions_and_tools)
     assert [t.name for t in tools] == READING + WRITING
+    # Else Claude Code saves a long Brief or comment to a file, which a session of the orbit may not read.
+    assert {t.meta["anthropic/maxResultSizeChars"] for t in tools} == {200_000}
     marks = {t.name: (t.annotations.read_only_hint, t.annotations.destructive_hint) for t in tools}
     assert {name: marks[name] for name in WRITING} == {
         "create_plan": (False, False),
