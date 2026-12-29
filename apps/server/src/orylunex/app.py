@@ -1,4 +1,5 @@
-"""The web app: builds the services, mounts the API routes of every feature and the UI, runs the scheduler."""
+"""The web app: builds the services, mounts the API routes of every feature and the UI, runs the scheduler and the
+daily backup."""
 
 import json
 import sqlite3
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import anyio
+import anyio.to_thread
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -21,6 +23,11 @@ from orylunex.actors import roster_api
 from orylunex.actors.models import Actor, ActorKind, Team
 from orylunex.agents import proposal_executor
 from orylunex.attachments import api as attachments_api
+from orylunex.attachments.storage import FileStore
+from orylunex.backups import api as backups_api
+from orylunex.backups.daily import DailyBackup
+from orylunex.backups.folder import BackupFolder, folders_elsewhere
+from orylunex.backups.service import BackupService
 from orylunex.comments import api as comments_api
 from orylunex.core.busy import is_busy
 from orylunex.core.clock import Clock, utcnow
@@ -88,6 +95,12 @@ def create_app(
         executor=proposal_executor(db, server.files_dir, clock or utcnow),
     )
     data_folders = [str(Path(server.db_path).resolve().parent), str(Path(server.files_dir).resolve())]
+    backups = BackupService(
+        BackupFolder(server.db_path, server.backups_folder, chosen=server.backups_elsewhere),
+        FileStore(server.files_dir),
+        services.settings.today,
+        server.backups_kept,
+    )
     serializer = TaskSerializer(
         services.task_queries,
         services.projects,
@@ -123,12 +136,17 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, Any]]:
         scheduler.start()  # runs, resumes and purges that came due while the app was stopped, then the loop
+        daily = DailyBackup(backups) if server.backups_kept else None
+        if daily:
+            daily.start()
         async with anyio.create_task_group() as tasks:
             tasks.start_soon(live.run)
             yield {LIVE: live}
             tasks.cancel_scope.cancel()
         live.close()
         await scheduler.stop()
+        if daily:
+            await anyio.to_thread.run_sync(daily.stop)
         checks.close()
         db.close()
 
@@ -205,8 +223,9 @@ def create_app(
         roster_api.router(services.roster, guarded, admin),
         accounts_api.router(services.accounts, guarded, checks, server.secure_cookies),
         settings_api.router(services.settings, guarded, admin),
+        backups_api.router(backups, admin),
         team_api.router(services.team, guarded, live, lambda request: still_signed_in(services.accounts, request)),
-        launch_api.router(services.launch, guarded, admin, data_folders),
+        launch_api.router(services.launch, guarded, admin, lambda: [*data_folders, *folders_elsewhere(server.db_path)]),
     ):
         app.include_router(router)
 

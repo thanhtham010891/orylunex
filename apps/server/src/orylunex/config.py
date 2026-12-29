@@ -4,6 +4,9 @@ under the name after ORYLUNEX_ in lowercase: `config_file.py` fills the variable
 ORYLUNEX_DB     SQLite database file (default: ~/.orylunex/orylunex.db)
 ORYLUNEX_FILES  directory of attachment files (default: attachments/ next to the database)
 ORYLUNEX_MAX_FILES_MB        megabytes all attachment files may take together (default 10240; 0: no limit)
+ORYLUNEX_BACKUPS_KEPT        how many daily backups are kept (default 7; 0: none is made)
+ORYLUNEX_BACKUPS_FOLDER      an existing folder the daily backups go to, such as one on another disk (default: backups/
+                             next to the database, which is made)
 ORYLUNEX_SCHEDULER_INTERVAL  seconds between two passes of the scheduler (default 60; 0: only at startup)
 ORYLUNEX_SLOW_REQUEST_MS     requests that take at least this long are logged (default 200; 0 logs every request)
 ORYLUNEX_READ_CONNECTIONS    read-only connections, so that reads run in parallel (default 2; 0: the writer's is used)
@@ -84,6 +87,27 @@ def max_files_mb(environ: Mapping[str, str] = os.environ) -> int:
 def max_files_bytes(environ: Mapping[str, str] = os.environ) -> int | None:
     """Bytes all attachment files may take together; None: no limit."""
     return max_files_mb(environ) * 1024 * 1024 or None
+
+
+DEFAULT_BACKUPS_KEPT = 7
+MAX_BACKUPS_KEPT = 365
+
+
+def backups_kept(environ: Mapping[str, str] = os.environ) -> int:
+    """How many daily backups are kept; 0: none is made, and none deleted."""
+    return _integer(environ, "ORYLUNEX_BACKUPS_KEPT", DEFAULT_BACKUPS_KEPT, MAX_BACKUPS_KEPT)
+
+
+def named_backups_folder(environ: Mapping[str, str] = os.environ) -> Path | None:
+    """ORYLUNEX_BACKUPS_FOLDER, or None when it is not set."""
+    named = environ.get("ORYLUNEX_BACKUPS_FOLDER", "").strip()
+    return Path(named).absolute() if named else None
+
+
+def backups_folder(db_path: Path | str, environ: Mapping[str, str] = os.environ) -> Path:
+    """Where the daily backups go: the folder that is named, or one beside the database file itself, whatever links
+    lead to it."""
+    return named_backups_folder(environ) or Path(os.path.realpath(db_path)).parent / "backups"
 
 
 DEFAULT_SCHEDULER_INTERVAL = 60
@@ -224,6 +248,9 @@ class ServerConfig:
     files_dir: Path
     read_connections: int
     max_files_bytes: int | None
+    backups_kept: int
+    backups_folder: Path
+    backups_elsewhere: bool  # whether somebody chose that folder
     trusted_proxy: str | None
     scheduler_interval: int
     slow_request_ms: int
@@ -245,6 +272,9 @@ def load(
         files_dir=Path(files_dir_path or files_dir(db, environ)),
         read_connections=read_connections(environ),
         max_files_bytes=max_files_bytes(environ),
+        backups_kept=backups_kept(environ),
+        backups_folder=backups_folder(db, environ),
+        backups_elsewhere=named_backups_folder(environ) is not None,
         trusted_proxy=trusted_proxy(environ),
         scheduler_interval=scheduler_interval(environ),
         slow_request_ms=slow_request_ms(environ),

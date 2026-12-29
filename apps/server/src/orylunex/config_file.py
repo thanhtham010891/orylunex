@@ -47,6 +47,8 @@ class Setting:
 SETTINGS = (  # in the order `orylunex config` prints them
     Setting("files", str, lambda environ, db: config.files_dir(db, environ)),
     Setting("max_files_mb", int, lambda environ, _: config.max_files_mb(environ)),
+    Setting("backups_kept", int, lambda environ, _: config.backups_kept(environ)),
+    Setting("backups_folder", str, lambda environ, db: config.backups_folder(db, environ)),
     Setting("host", str, lambda environ, _: config.web_host(environ)),
     Setting("port", int, lambda environ, _: config.web_port(environ)),
     Setting("mcp_host", str, lambda environ, _: config.mcp_host(environ)),
@@ -157,8 +159,8 @@ def _text(setting: Setting, value: Any, folder: Path) -> str:
             raise ValueError(f"{key} must not be empty: leave the line out instead")
         if isinstance(part, str) and any(ord(c) < 32 or ord(c) == 127 for c in part):
             raise ValueError(f"{key} must not hold a line break or another control character")
-    if key == "files":
-        return str(folder / _at_home(value))
+    if key in ("files", "backups_folder"):
+        return str(folder / _at_home(key, value))
     if key == "mcp_url":
         try:
             return clean_mcp_url(value)
@@ -176,11 +178,11 @@ def _text(setting: Setting, value: Any, folder: Path) -> str:
     return text
 
 
-def _at_home(value: str) -> Path:
+def _at_home(key: str, value: str) -> Path:
     try:
         return Path(value).expanduser()
     except RuntimeError:  # ~name, of nobody here
-        raise ValueError(f"files: there is no home folder for {value}") from None
+        raise ValueError(f"{key}: there is no home folder for {value}") from None
 
 
 def _host(key: str, name: str, *, named: bool) -> str:

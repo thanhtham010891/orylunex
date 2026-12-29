@@ -41,7 +41,7 @@ const server = spawn("uv", ["run", "orylunex", "--db", join(folder, "b.db"), "se
   cwd: root,
   stdio: "ignore",
   detached: true,
-  env: { ...process.env, ORYLUNEX_SCHEDULER_INTERVAL: "0" },
+  env: { ...process.env, ORYLUNEX_SCHEDULER_INTERVAL: "0", ORYLUNEX_BACKUPS_KEPT: "0" },
 });
 
 const ROW = "ul[aria-label=Tasks] > li";

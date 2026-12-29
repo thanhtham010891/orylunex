@@ -11,6 +11,15 @@ The form of the database is the one of 0.2.1.
   replaced, with the lines that changed. **Restore the old text** puts it into the editor, and nothing changes until you
   save it. The newest 50 old texts of each project are kept. Those from before this version were never kept, and the tab
   says so. AI agents do not read them.
+- **A backup each day.** While it runs, Orylunex now copies the database and the attached files once a day into
+  `backups/` next to the database, and keeps the newest 7. This is on without any setting. Look at the free space of
+  your disk before you upgrade: seven copies of the database take seven times its size, and an attached file that you
+  delete stays until no backup has it. In `config.toml`, `backups_folder` puts them on another disk, `backups_kept`
+  changes how many there are, and `backups_kept = 0` turns them off. An admin sees in **Settings** when the newest was
+  made, and why when one could not be. Older versions refuse a `config.toml` with these two lines.
+- `orylunex orbit` does not start, and stops, while its sessions could read the backups in `backups_folder`: it says what
+  to add to `orbit.toml`. A file that Start orbit writes from now on names them already. Restart
+  `orylunex mcp --transport http` after the upgrade too: one of an older version does not tell the runner.
 
 ## 0.2.1 (beta)
 

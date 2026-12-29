@@ -140,8 +140,11 @@ orylunex service restart      # after a change of config.toml
 
 ### Later
 
-- **Back up:** `orylunex backup <new file>`, also while it runs. Copy the attachments folder next to the database
-  too, and `config.toml` if you made one.
+- **Back up:** Orylunex makes a backup each day while it runs, of the database and the attached files, and keeps the
+  newest 7 in `backups/` next to the database. An admin sees in **Settings** how that goes. They are on the same disk as
+  your data, and not encrypted: name a folder on another disk with
+  [`backups_folder`](https://thanhtham010891.github.io/orylunex/docs/latest/maintenance/#back-up). `config.toml` is not
+  in them. For one more copy of the database alone, also while it runs: `orylunex backup <new file>`.
 - **Upgrade:** read what changes in the [changelog](CHANGELOG.md) first: a version may ask for steps before it. Then stop
   Orylunex (`orylunex service stop` in the background), run the install command again, and start it
   again: `serve` or `orylunex service start` first, then `orylunex mcp --transport http` if you use it. When a new version changes the database, `serve` first keeps a copy next
@@ -167,7 +170,10 @@ database, the older one refuses to open it. Then, before you start it again:
    for 0.1.1. If you upgraded from it more than once, the last is the one with the highest number at its end, such as
    `orylunex.schema-28-2.db`. What was done since the upgrade is not in it.
 
-A backup is restored in the same two steps, with its attachments folder in place of the other.
+Versions before 0.2.2 refuse `backups_kept` and `backups_folder`: take them out of `config.toml` first.
+
+A backup is restored in the same two steps, with its attached files in place of the attachments folder: those of a daily
+backup are in the folder `files` beside it.
 
 </details>
 
@@ -196,6 +202,8 @@ checks the file, and shows each setting and where it comes from.
 | `ORYLUNEX_DB` | `~/.orylunex/orylunex.db` | the database file; `--db <file>` before a command names another. Not in `config.toml` |
 | `ORYLUNEX_FILES` | `attachments/` next to the database | attachment files; in `config.toml`, a relative path starts at its folder |
 | `ORYLUNEX_MAX_FILES_MB` | `10240` | megabytes all attachments may take together; `0`: no limit |
+| `ORYLUNEX_BACKUPS_KEPT` | `7` | how many daily backups are kept; `0`: none is made |
+| `ORYLUNEX_BACKUPS_FOLDER` | `backups/` next to the database | where they go: a folder that exists; in `config.toml`, a relative path starts at its folder |
 | `ORYLUNEX_HOST`, `ORYLUNEX_PORT` | `127.0.0.1`, `8764` | where the server listens |
 | `ORYLUNEX_MCP_HOST`, `ORYLUNEX_MCP_PORT` | `127.0.0.1`, `8765` | where `orylunex mcp --transport http` listens |
 | `ORYLUNEX_MCP_URL` | none | the address agents reach that server at, such as `http://127.0.0.1:8765`: the web UI then shows an agent's settings over HTTP too |

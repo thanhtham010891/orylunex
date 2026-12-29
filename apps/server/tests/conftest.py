@@ -124,6 +124,7 @@ def test_client_host(environment_put_back, monkeypatch):
     """FastAPI's TestClient sends `Host: testserver`: the tests' server answers to that name besides the local ones
     (tests/core/test_same_origin.py checks the names a real server answers to)."""
     monkeypatch.setenv("ORYLUNEX_ALLOWED_HOSTS", "testserver")
+    monkeypatch.setenv("ORYLUNEX_BACKUPS_KEPT", "0")  # no thread writes beside a test's database (tests/backups)
     for name in ("ORYLUNEX_HOST", "ORYLUNEX_PORT", "ORYLUNEX_MCP_HOST", "ORYLUNEX_MCP_PORT"):
         monkeypatch.delenv(name, raising=False)
 

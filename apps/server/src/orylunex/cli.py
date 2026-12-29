@@ -19,6 +19,7 @@ from orylunex.actors.connection import CREDENTIAL_VARIABLE
 from orylunex.actors.repository import ActorRepository
 from orylunex.actors.service import NotAllowedError
 from orylunex.agents import agent_features
+from orylunex.backups.folder import folders_elsewhere
 from orylunex.config_cli import add_config_command, choose_settings
 from orylunex.core.db import Database, DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError
@@ -288,6 +289,7 @@ def mcp_http(args: argparse.Namespace) -> int:
         SharedPolicy(args.db),
         args.max_changes or DEFAULT_MAX_CHANGES,
         agent_features(config.files_dir(args.db)),
+        private_folders=lambda: folders_elsewhere(args.db),
     )
     try:
         http.serve_http(gateway, args.host, args.port, allowed_hosts, config.full_tracebacks())
@@ -362,6 +364,7 @@ def backup(args: argparse.Namespace) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     try:
+        args.destination.parent.mkdir(parents=True, exist_ok=True)
         db.backup(args.destination)
     except (OSError, sqlite3.DatabaseError) as exc:  # OSError: also a drive that cannot hold hard links
         print(f"Error: {exc}", file=sys.stderr)

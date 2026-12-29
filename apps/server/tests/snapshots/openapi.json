@@ -470,6 +470,55 @@
         "title": "AttachmentOut",
         "type": "object"
       },
+      "BackupsOut": {
+        "additionalProperties": false,
+        "description": "`kept`: how many daily backups are kept, 0 when none is made. `latest`: the day of the newest, null when none is\nknown. `missing_files`: the attached files it names and does not have. `problem`: why today has none.",
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "kept": {
+            "title": "Kept",
+            "type": "integer"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest"
+          },
+          "missing_files": {
+            "title": "Missing Files",
+            "type": "integer"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "required": [
+          "kept",
+          "folder",
+          "latest",
+          "missing_files",
+          "problem"
+        ],
+        "title": "BackupsOut",
+        "type": "object"
+      },
       "BaselineSavedOut": {
         "additionalProperties": false,
         "properties": {
@@ -6627,6 +6676,24 @@
           }
         },
         "summary": "New Token"
+      }
+    },
+    "/api/backups": {
+      "get": {
+        "operationId": "get_backups_api_backups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Backups"
       }
     },
     "/api/join": {

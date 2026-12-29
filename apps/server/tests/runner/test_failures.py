@@ -284,6 +284,22 @@ def test_the_command_refuses_a_lead_without_the_role(command):
         cli.work(s.team)
 
 
+def test_the_command_refuses_a_folder_of_backups_the_file_does_not_name(command, tmp_path):
+    s = command
+    real = s.client.ready
+    s.client.ready = lambda project: real(project) | {"private_folders": [str(tmp_path)]}
+    with pytest.raises(cli.InvalidError, match="private_paths"):
+        cli.work(s.team)
+
+
+def test_a_team_at_work_stops_when_the_backups_go_to_a_folder_it_may_read(stage, tmp_path):
+    s = stage({40: [1]})
+    real = s.client.ready
+    s.client.ready = lambda project: real(project) | {"private_folders": [str(tmp_path)]}
+    s.again()
+    assert "private_paths" in s.runner.failed and not s.calls()
+
+
 def test_the_command_refuses_the_state_of_an_older_orylunex(command):
     folder = cli.folder_of(command.team)
     Store(folder).file.write_text('{"version": 1}')

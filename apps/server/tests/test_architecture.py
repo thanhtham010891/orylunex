@@ -30,6 +30,8 @@ ALLOWED = {
     "ordering": {"core", "tasks"},
     "dependencies": {"core", "history", "tasks"},
     "attachments": {"core", "history", "tasks"},
+    # Copies the attached files with the database, by their names in it.
+    "backups": {"core", "attachments"},
     "mentions": {"core", "tasks"},
     "comments": {"core", "history", "tasks"},
     "questions": {"core", "history", "tasks"},

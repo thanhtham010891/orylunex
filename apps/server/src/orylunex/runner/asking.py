@@ -5,7 +5,7 @@ from collections.abc import Callable
 from queue import Queue
 
 from orylunex.runner.choose import View, members
-from orylunex.runner.orbitfile import MODELS, Team
+from orylunex.runner.orbitfile import MODELS, Team, not_named
 from orylunex.runner.owner import Owner
 from orylunex.runner.server import Client, NotFoundError, RefusedError, UnavailableError
 from orylunex.runner.state import State
@@ -55,6 +55,10 @@ class Asking:
             self._owner.once(words, "role")
             return None
         self._owner.over("role")
+        self.refused = not_named(self._team, found.get("private_folders"))
+        if self.refused:
+            self.view = None
+            return None
         self.view = found
         self._note_team(found)
         return found

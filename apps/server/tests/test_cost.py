@@ -269,6 +269,7 @@ FLAT = [
     pytest.param("/api/proposals?project={small_project}", id="proposals-of-small-project"),
     pytest.param("/api/proposals/{proposal}", id="proposal"),
     pytest.param("/api/settings", id="settings"),
+    pytest.param("/api/backups", id="backups"),
     pytest.param("/api/session", id="session"),
     pytest.param("/api/people/links", id="open-links"),
     pytest.param("/api/actors", id="actors"),

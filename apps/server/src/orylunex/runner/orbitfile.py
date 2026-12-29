@@ -221,6 +221,30 @@ def _check(team: Team, private: tuple[str, ...]) -> None:
         )
 
 
+def not_named(team: Team, folders: Any) -> str:
+    """What to change in the orbit file: `folders` are those where Orylunex says that its backups are, which may be
+    newer than the file. Empty when the sessions can read none of them, or when it is on another machine."""
+    wrong = _open_among(team, folders) if isinstance(folders, list) else ""
+    return wrong if wrong and on_this_machine(team.server) else ""
+
+
+def _open_among(team: Team, folders: list[Any]) -> str:
+    # As they are written: of a link the sandbox may close the link alone. The server sends the folders themselves.
+    closed = [Path(p).expanduser() for p in (*PRIVATE, *team.private_paths)]
+    opened = [Path(p).resolve() for p in team.allow_read]
+    for path in (Path(str(folder)) for folder in folders):
+        if not path.is_dir():  # its disk is not connected, or it is in a container, with paths of its own
+            continue
+        if not any(path.is_relative_to(p) for p in closed):
+            return (
+                f"Orylunex keeps backups of its data in {path}, which the sessions could read: add that folder to"
+                f" private_paths in {team.path}"
+            )
+        if any(path.is_relative_to(p) or p.is_relative_to(path) for p in opened):
+            return f"allow_read opens {path}, where Orylunex keeps backups of its data: take that out of {team.path}"
+    return ""
+
+
 def load(path: Path) -> Team:
     """The team of a file only its owner can read, and no repository holds: one `git add .` would commit its tokens."""
     inside = next((p for p in path.resolve().parents if (p / ".git").exists()), None)

@@ -17,7 +17,7 @@ project = "WEB"
 server = "http://127.0.0.1:8765"
 repository = "{repository}"
 base_branch = "main"
-private_paths = ["/work/data"]
+{named}
 {more}
 [lead]
 id = "act_pm000000"
@@ -29,8 +29,8 @@ token = "oryl_pm"
 
 @pytest.fixture
 def make_team(tmp_path):
-    def make(more="", limits="", repository=None):
-        text = TEXT.format(repository=repository or tmp_path / "shop", more=more, limits=limits)
+    def make(more="", limits="", repository=None, named='private_paths = ["/work/data"]'):
+        text = TEXT.format(repository=repository or tmp_path / "shop", more=more, limits=limits, named=named)
         return parse(text, tmp_path / "orbit.toml")
 
     return make

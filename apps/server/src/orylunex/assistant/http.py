@@ -169,7 +169,10 @@ def build_app(
             watching.end_all()
             tasks.cancel_scope.cancel()
 
-    routes = [Route("/mcp", StreamableHTTPASGIApp(manager)), *agent_routes(limiter, presence, watching)]
+    routes = [
+        Route("/mcp", StreamableHTTPASGIApp(manager)),
+        *agent_routes(limiter, presence, watching, gateway.private_folders),
+    ]
     inner = Starlette(routes=routes, lifespan=lifespan)
     authenticated = Authenticate(inner, gateway, limiter, FailureLimit(), presence)
     checked = HostOrigin(authenticated, allowed_hosts)
