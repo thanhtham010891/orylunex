@@ -65,7 +65,7 @@ jobs:
           printf 'server=%s\nweb=%s\n' "$server" "$web" | tee -a "$GITHUB_OUTPUT"
 
   server:
-    name: Server, Python ${{ matrix.python }}
+    name: Server # GitHub adds the version of Python; a name that holds it shows as "${{ … }}" when the job is skipped
     needs: changes
     if: ${{ needs.changes.outputs.server == 'true' }}
     runs-on: ubuntu-latest

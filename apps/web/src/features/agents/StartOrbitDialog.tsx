@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { describeError } from "../../shared/api/errors";
 import { blockingError } from "../../shared/api/refresh";
 import { QueryError } from "../../shared/ui/Feedback";
@@ -93,7 +93,8 @@ function StartOrbit({
   const [late, setLate] = useState(false);
   const writing = file.isPending;
   const held = writing && !late;
-  useEffect(() => {
+  // In the same step as the page shows it: a moment later, the dialog could close on a file that is still to come.
+  useLayoutEffect(() => {
     onHeld(held);
     return () => onHeld(false);
   }, [held, onHeld]);
