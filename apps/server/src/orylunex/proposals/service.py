@@ -11,7 +11,7 @@ from orylunex.core.acting import current
 from orylunex.core.clock import Clock, utcnow
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError
 from orylunex.core.repository import unit_of_work
-from orylunex.core.text import clean_required
+from orylunex.core.text import clean_optional, clean_required
 from orylunex.proposals.models import MAX_REASON_LENGTH, MAX_WHY_LENGTH, Basis, Merge, Proposal, Shown, State
 from orylunex.proposals.repository import ProposalRepository
 from orylunex.tasks.models import ProjectsIn
@@ -189,24 +189,26 @@ class ProposalService:
             raise MergingError(f"The code of proposal {proposal.id} is being merged: try again in a minute")
 
     @unit_of_work
-    def approve(self, proposal_id: int) -> Proposal:
-        """The signed-in person agrees: the call runs now, as its proposer. When a rule refuses it, or it would do
-        something else than what was proposed, nothing changes and the proposal is void, with the reason."""
+    def approve(self, proposal_id: int, note: str = "") -> Proposal:
+        """The signed-in person agrees, with a note its proposer reads, if any: the call runs now, as its proposer.
+        When a rule refuses it, or it would do something else than what was proposed, nothing changes and the proposal
+        is void, with the reason, and the note after it."""
+        note = clean_optional(note, "A note", MAX_REASON_LENGTH)
         found = self._to_decide(proposal_id)
         if found.state == State.WAITS_MERGE:
             raise ConflictError(f"Proposal {proposal_id} is agreed: it waits for the merge of its code")
-        return self._run(found, _person())
+        return self._run(found, _person(), note)
 
-    def _run(self, found: Proposal, decided_by: int | None) -> Proposal:
+    def _run(self, found: Proposal, decided_by: int | None, note: str = "") -> Proposal:
         if self._executor is None:
             raise RuntimeError("These services run no proposals")
         # Ended first: what the call changes may end the proposals that wait for the same tasks.
-        self._proposals.end(found.id, State.APPLIED, "", decided_by, self._clock())
+        self._proposals.end(found.id, State.APPLIED, note, decided_by, self._clock())
         try:
             with self._unit():
                 self._executor.run(found)
         except CannotRunError as exc:
-            self._proposals.failed(found.id, str(exc))
+            self._proposals.failed(found.id, f"{exc}\n\nApproved with the note: {note}" if note else str(exc))
         return self.get(found.id)
 
     @unit_of_work

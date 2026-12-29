@@ -135,6 +135,34 @@ describe("the proposals on Waiting for you", () => {
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ reason: "One milestone first" });
   });
 
+  it("are approved with a note for the agent, which is no rule for later", async () => {
+    let waiting = [makeProposal()];
+    let paused = true;
+    const calls = open(() => waiting, {
+      "POST /api/proposals/1/approve": () => {
+        if (paused) return { status: 409, body: { code: "agents_paused", detail: "x" } };
+        waiting = [];
+        return makeProposal({ state: "applied", decided_by: ALICE, reason: "Ship the search first" });
+      },
+    });
+    await waitFor(async () => expect((await button("Approve with a note")).disabled).toBe(false));
+    fireEvent.click(await button("Approve with a note"));
+    fireEvent.click(await button("Cancel"));
+    expect(document.activeElement).toBe(await button("Approve with a note"));
+    fireEvent.click(await button("Approve with a note"));
+    const box = screen.getByLabelText("Note for approving proposal 1");
+    expect(document.activeElement).toBe(box);
+    expect(screen.getByText(/belongs in the project's description/).id).toBe(box.getAttribute("aria-describedby"));
+    expect((await button("Approve")).disabled).toBe(true);
+    fireEvent.change(box, { target: { value: "Ship the search first" } });
+    fireEvent.click(await button("Approve"));
+    expect(await screen.findByText(/^Could not approve\. .*paused/)).toBeTruthy();
+    paused = false;
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(await screen.findByText("Approved: the changes are made")).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST").at(-1)?.body).toEqual({ note: "Ship the search first" });
+  });
+
   it("say that nothing changed when it could no longer be done, or why the answer was refused", async () => {
     const all = [makeProposal(), makeProposal({ id: 2 })];
     open(() => all, {
@@ -353,6 +381,48 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
     const box = screen.getByLabelText<HTMLTextAreaElement>(/^Why proposal/);
     expect([box.value, box.readOnly]).toEqual(["Keep M1", true]);
     expect(screen.queryByRole("button", { name: "Send back" })).toBeNull();
+  });
+
+  it("show the note somebody else approved one with, and send none that was not written", async () => {
+    const { now, client, calls } = serve([1, 2]);
+    await screen.findByRole("listitem", { name: name(1) });
+    await ready(2);
+    fireEvent.click(approve(2));
+    expect(await within(card(2)).findByText("Approved by alice")).toBeTruthy();
+    expect(calls.find((c) => c.method === "POST")?.body).toBeUndefined();
+    now.set(1, makeDetail(trash(1), { ...DECIDED, state: "applied", reason: "Keep its files" }));
+    await refresh(client);
+    expect(await within(card(1)).findByText("Keep its files")).toBeTruthy();
+  });
+
+  it("keep a note that was being written when something stops the proposal", async () => {
+    const { now, client } = serve([1]);
+    await screen.findByRole("listitem", { name: name(1) });
+    await ready(1);
+    fireEvent.click(await button("Approve with a note"));
+    const box = screen.getByLabelText<HTMLTextAreaElement>(/^Note for/);
+    fireEvent.change(box, { target: { value: "Keep its files" } });
+    now.set(1, makeDetail(trash(1), { problem: "Task 11 is finished" }));
+    await refresh(client);
+    expect(await screen.findByText(/Task 11 is finished/)).toBeTruthy();
+    expect([approve(1).disabled, box.value]).toEqual([true, "Keep its files"]);
+    fireEvent.click(await button("Cancel"));
+    expect(document.activeElement).toBe(await button("Send back"));
+  });
+
+  it("say, also to who only hears the page, that a note changed nothing", async () => {
+    const fault = "Task 11 is finished\n\nApproved with the note: Keep its files";
+    serve([1], {
+      routes: { "POST /api/proposals/1/approve": () => ({ ...trash(1), ...DECIDED, state: "void", reason: fault }) },
+    });
+    await screen.findByRole("listitem", { name: name(1) });
+    await ready(1);
+    fireEvent.click(await button("Approve with a note"));
+    const box = screen.getByLabelText(/^Note for/);
+    fireEvent.change(box, { target: { value: "Keep its files" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    const said = await screen.findByText(/^Nothing was changed\. Task 11 is finished\s+Approved with the note: Keep/);
+    expect(said.closest("[aria-live]")?.getAttribute("aria-live")).toBe("polite");
   });
 
   it("cannot be approved while something stops them, and can again once nothing does", async () => {

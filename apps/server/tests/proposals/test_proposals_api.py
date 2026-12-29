@@ -70,6 +70,23 @@ def test_approve_makes_the_changes_as_the_proposer(client, pm, held):
     assert (again.status_code, again.json()["code"]) == (409, "already_decided")
 
 
+def test_approve_takes_a_note_its_proposer_reads(client, pm, held):
+    url = f"/api/proposals/{held[0]}/approve"
+    assert client.post(url, json={"note": "x" * 2_001}).status_code == 422
+    assert client.post(url, json={"reason": "Go on"}).status_code == 422
+    answer = client.post(url, json={"note": " Next time, one milestone\n"}).json()
+    assert (answer["state"], answer["reason"]) == ("applied", "Next time, one milestone")
+    [mine] = pm("my_work")["proposals"]
+    assert (mine["state"], mine["reason"]) == ("applied", "Next time, one milestone")
+
+
+@pytest.mark.parametrize("body", [{}, {"note": ""}, {"note": "  "}])
+def test_a_blank_note_is_none(client, pm, held, body):
+    answer = client.post(f"/api/proposals/{held[0]}/approve", json=body).json()
+    assert (answer["state"], answer["reason"]) == ("applied", "")
+    assert "reason" not in pm("my_work")["proposals"][0]
+
+
 def test_send_back_needs_a_reason(client, pm, held):
     proposal, _ = held
     assert client.post(f"/api/proposals/{proposal}/send-back", json={"reason": " "}).status_code == 422

@@ -120,7 +120,9 @@ class Stage:
 
     def calls(self):
         path = self.folder / "calls.jsonl"
-        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        written = path.read_text() if path.exists() else ""
+        # A long call is written in parts: what comes after the last line break is not whole yet.
+        return [json.loads(line) for line in written.split("\n")[:-1]]
 
     def until(self, true, seconds=60):
         end = time.monotonic() + seconds

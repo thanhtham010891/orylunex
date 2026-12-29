@@ -26,8 +26,9 @@ class ProposalTaskOut(ResponseModel):
 
 class ProposalOut(ResponseModel):
     """A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
-    its call is no longer kept). `reason`: of one sent back or void.
-    `not_tried`: what its proposer says nobody ran or looked at, if anything."""
+    its call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if
+    any, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran
+    or looked at, if anything."""
 
     id: int
     project_id: int
@@ -106,6 +107,10 @@ class ProposalDetailOut(ProposalOut):
     earlier: list[ProposalOut]
 
 
+class ApproveIn(StrictBody):
+    note: Annotated[StrictStr, Field(max_length=MAX_REASON_LENGTH, description="What its proposer should know")] = ""
+
+
 class SendBackIn(StrictBody):
     reason: Annotated[StrictStr, Field(min_length=1, max_length=MAX_REASON_LENGTH, description="What should change")]
 
@@ -171,10 +176,11 @@ def router(proposals: ProposalService, titles: Titles, guarded: Guard) -> APIRou
         return guarded(run)
 
     @api.post("/proposals/{proposal_id}/approve", response_model=ProposalOut, dependencies=allow_query())
-    def approve(proposal_id: PathId) -> dict[str, Any]:
-        """Agree: its changes are made now, as its proposer's. When they no longer can be as proposed, nothing changes
-        and its state is `void`, with the reason. 409 if it was already decided, or while the agents are paused."""
-        return guarded(lambda: out([proposals.approve(proposal_id)])[0])
+    def approve(proposal_id: PathId, body: ApproveIn | None = None) -> dict[str, Any]:
+        """Agree, with a note its proposer reads, if any: its changes are made now, as its proposer's. When they no
+        longer can be as proposed, nothing changes and its state is `void`, with the reason. 409 if it was already
+        decided, or while the agents are paused."""
+        return guarded(lambda: out([proposals.approve(proposal_id, body.note if body else "")])[0])
 
     @api.post("/proposals/{proposal_id}/send-back", response_model=ProposalOut, dependencies=allow_query())
     def send_back(proposal_id: PathId, body: SendBackIn) -> dict[str, Any]:
