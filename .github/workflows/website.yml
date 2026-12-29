@@ -1,8 +1,11 @@
 # The website (apps/website/): built from the released versions, and put on GitHub Pages when a release is published or when
 # its looks change on main. A pull request only builds it. It needs no secret.
 #
+# A published release only starts this again on main: what a run of the event "release" deploys does not reach the site,
+# although that run is green (https://github.com/actions/deploy-pages/issues/383).
+#
 # The settings of the repository must have GitHub Actions as the source of Pages, and the environment github-pages must let
-# both main and the tags v* deploy.
+# main deploy.
 name: Website
 
 on:
@@ -36,21 +39,35 @@ on:
 permissions:
   contents: read
 
-# One at a time; a deployment that has begun is not cut off.
+# One at a time; a deployment that has begun is not cut off. The run of a release is not among them: it starts one.
 concurrency:
-  group: website-${{ github.event_name == 'pull_request' && github.ref || 'live' }}
+  group: website-${{ github.event_name == 'pull_request' && github.ref || github.event_name == 'release' && 'release' || 'live' }}
 
 # The actions are pinned to a commit: a tag can be moved. Nothing comes from a cache, which other runs can write to.
 jobs:
+  again:
+    name: Start it on main
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run website.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
     name: Build it
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      mark: ${{ steps.mark.outputs.mark }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The looks and the newest guide are those of main, also for a release or by hand; the other words are those of
-          # the tags.
+          # The looks and the newest guide are those of main, also by hand; the other words are those of the tags.
           ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
           fetch-depth: 0
           persist-credentials: false
@@ -85,6 +102,12 @@ jobs:
             ORYLUNEX_SITE_TAGS="$ORYLUNEX_SITE_TAGS v999.0.0"
           fi
           pnpm run build
+      - name: Mark this build, so that its deployment can look for it on the site
+        id: mark
+        run: |
+          mark="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "$mark" > apps/website/dist/build.txt
+          echo "mark=$mark" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: github.event_name != 'pull_request'
         with:
@@ -93,10 +116,10 @@ jobs:
   # The only job that may publish, and it runs nothing of the repository.
   deploy:
     name: Put it on GitHub Pages
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'release'
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     permissions:
       pages: write
       id-token: write
@@ -106,3 +129,20 @@ jobs:
     steps:
       - id: pages
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      # A deployment can be green and the site stay as it was. Pages keeps an answer for 10 minutes, whatever the query of the
+      # address is, so this looks for longer than that.
+      - name: Look for this build on the site
+        env:
+          MARK: ${{ needs.build.outputs.mark }}
+          SITE: ${{ steps.pages.outputs.page_url }}
+        run: |
+          for _ in $(seq 50); do
+            found=$(curl -fsS --max-time 5 "${SITE%/}/build.txt" || true)
+            if [ "$found" = "$MARK" ]; then
+              echo "The site shows this build."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::The site still shows another build (${found:-none}), although the deployment is green."
+          exit 1

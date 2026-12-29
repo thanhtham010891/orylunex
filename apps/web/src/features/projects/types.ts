@@ -53,6 +53,9 @@ export interface ProjectRef {
   name: string;
 }
 
+/** A project's description before and after one change of it. */
+export type OldDescription = Schemas["BriefTextsOut"];
+
 /** One entry of a project's own history; a change of its description by its lengths in characters (0: none), with
  * the person who agreed to it when an agent proposed it. */
 export type ProjectEvent = Omit<Schemas["ProjectEventOut"], "type" | "changes"> &

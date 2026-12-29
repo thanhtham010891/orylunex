@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { json, page, qs, request, send } from "../../shared/api/http";
 import { keys, useInvalidateAll } from "../../shared/api/keys";
 import { usePages } from "../../shared/api/usePages";
-import type { Project, ProjectEvent, ProjectInput, ProjectStatusInput } from "./types";
+import type { OldDescription, Project, ProjectEvent, ProjectInput, ProjectStatusInput } from "./types";
 
 /** Entries of a project's history loaded at a time. */
 const HISTORY_PAGE = 20;
@@ -47,6 +47,13 @@ export function useListedProject(id: number) {
 
 export const useProjectHistory = (id: number) =>
   usePages(keys.projectHistory(id), (offset, signal) => projectsApi.history(id, offset, signal));
+
+/** The description before and after one change of it. */
+export const useOldDescription = (id: number, event: number) =>
+  useQuery({
+    queryKey: keys.oldDescription(id, event),
+    queryFn: () => json<OldDescription>(`/api/projects/${id}/history/${event}`),
+  });
 
 export function useSaveProject() {
   const invalidate = useInvalidateAll();

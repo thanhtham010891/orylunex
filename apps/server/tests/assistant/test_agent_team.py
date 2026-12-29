@@ -1,6 +1,7 @@
 """An agent team that runs a project on its own:
 the PM, routed questions, the Brief, the pause."""
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -311,6 +312,30 @@ def test_get_brief_says_which_person_last_changed_the_brief(services, db, work, 
         services.projects.update(work.id, description="Ship it")
     services.projects.set_agents_paused(work.id, True)  # by someone else: the Brief is still Lan's
     assert ask("get_brief", project="WK")["updated_by"] == {"id": lan.lastrowid, "name": "Lan", "kind": "person"}
+
+
+def test_an_agent_reads_the_brief_of_now_and_never_an_older_one(services, work, add, team):
+    """What was taken out of the Brief is no longer the people's word, and may be what should not have been in it."""
+    task = add("Build")
+    services.projects.update(work.id, description="The password is hunter2")
+    services.projects.update(work.id, description="Build the shop")
+    [event, _], _ = services.projects.history(work.id)
+    assert services.projects.brief_texts(work.id, event.id).before == "The password is hunter2"
+    pm, dev, _ = team
+    proposal = pm("set_brief", project="WK", brief="Build the shop, in red", why="You said so")["proposal"]
+    of_both = [("get_brief", {"project": "WK"}), ("overview", {}), ("get_task", {"id": task.id})]
+    of_the_pm = [
+        ("my_work", {}),
+        ("has_work", {}),
+        ("team_status", {"project": "WK"}),
+        ("get_proposal", {"id": proposal}),
+        ("recent_activity", {"hours": 48}),
+        ("find_tasks", {"text": "hunter2", "status": "all"}),
+        ("get_plan", {"project": "WK"}),
+    ]
+    for agent, calls in ((pm, of_both + of_the_pm), (dev, of_both)):
+        for tool, arguments in calls:
+            assert "hunter2" not in json.dumps(agent(tool, **arguments)), tool
 
 
 def test_overview_cuts_the_brief_and_says_where_the_rest_is(services, work, ask):

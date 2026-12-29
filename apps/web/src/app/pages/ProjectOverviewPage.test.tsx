@@ -8,7 +8,7 @@ import { ProjectOverviewPage } from "./ProjectOverviewPage";
 
 const stats = { total: 4, open: 2, in_progress: 1, pending: 0, done: 1, overdue: 1, percent_done: 25 };
 
-const change = (id: number, from: number, to: number, actor: string | null) => ({
+const change = (id: number, from: number, to: number, actor: string | null, text_kept = false) => ({
   id,
   project_id: 3,
   type: "brief_changed",
@@ -16,6 +16,7 @@ const change = (id: number, from: number, to: number, actor: string | null) => (
   created_at: "2026-12-20T09:00:00Z",
   via: null,
   actor: actor ? { id: 1, name: actor, kind: "human" } : null,
+  text_kept,
 });
 
 const pause = (id: number, type: "agents_paused" | "agents_resumed", actor: string) => ({
@@ -86,7 +87,7 @@ describe("ProjectOverviewPage", () => {
     const entries = within(screen.getByRole("tabpanel", { name: /^History/ })).getAllByRole("listitem");
     const read = [
       /^Let the agents work again.* by Lan$/,
-      /^Changed the description.* by Minh$/,
+      /^Changed the description.* by MinhThe text before was not kept$/,
       /^Paused the agents.* by Mai$/,
       /^Wrote the description.* by Minh$/,
     ];
@@ -107,6 +108,111 @@ describe("ProjectOverviewPage", () => {
     fireEvent.click(screen.getByRole("tab", { name: "History" }));
     fireEvent.click(screen.getByRole("tab", { name: "Description" }));
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Description" }).value).toBe("Mine");
+  });
+
+  /** A project whose description was changed twice; the first of these changes by 0.2.1, which kept no text. */
+  function changed(after: string | null | (() => unknown)) {
+    const calls = fakeApi({
+      "GET /api/projects/3": () => makeProject({ id: 3, name: "Website", description: "Sell\nto all", version: 4 }),
+      "GET /api/stats": () => stats,
+      "GET /api/projects/3/reports": () => ({ total: 0, body: [] }),
+      "GET /api/projects/3/history": () => ({
+        total: 3,
+        body: [change(3, 13, 11, "Lan", true), change(2, 7, 13, "Minh"), change(1, 0, 7, "Minh")],
+      }),
+      "GET /api/projects/3/history/3": () =>
+        typeof after === "function" ? after() : { before: "Sell\nto a few", after },
+      "PATCH /api/projects/3": ({ body }) => ({ body: makeProject({ id: 3, ...(body as object), version: 5 }) }),
+    });
+    renderApp(
+      <Routes>
+        <Route path="/projects/:projectId" element={<ProjectOverviewPage />} />
+      </Routes>,
+      { route: "/projects/3#history", path: "*" },
+    );
+    return calls;
+  }
+
+  it("opens the text a change replaced, only when asked, and says which were not kept", async () => {
+    const calls = changed("Sell\nto all");
+    const show = await screen.findByRole("button", { name: "Show what changed" });
+    const entries = within(screen.getByRole("tabpanel", { name: /^History/ })).getAllByRole("listitem");
+    expect(entries.map((e) => /was not kept/.test(e.textContent ?? ""))).toEqual([false, true, false]);
+    expect(calls.some((c) => c.path.endsWith("/history/3"))).toBe(false);
+    fireEvent.click(show);
+    const removed = await screen.findByText("to a few", { selector: "del span" });
+    expect(removed).toBeTruthy();
+    expect(screen.getByText("to all", { selector: "ins span" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Hide what changed" }));
+    expect(screen.queryByText("What changed")).toBeNull();
+  });
+
+  it("puts an old text into the editor, and saves it only when the person does", async () => {
+    const calls = changed("Sell\nto all");
+    fireEvent.click(await screen.findByRole("button", { name: "Show what changed" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore the old text" }));
+    const field = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Description" });
+    expect(field.value).toBe("Sell\nto a few");
+    expect(document.activeElement).toBe(field);
+    const note = document.getElementById(field.getAttribute("aria-describedby") ?? "");
+    expect(note?.textContent).toMatch(/^This is the old text/);
+    expect(calls.some((c) => c.method === "PATCH")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Description saved")).toBeTruthy();
+    expect(saved(calls)).toEqual([{ description: "Sell\nto a few", version: 4 }]);
+  });
+
+  it("takes the focus into the editor once, and not each time its tab is shown", async () => {
+    changed("Sell\nto all");
+    fireEvent.click(await screen.findByRole("button", { name: "Show what changed" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore the old text" }));
+    const tab = await screen.findByRole("tab", { name: "Description", selected: true });
+    tab.focus();
+    fireEvent.keyDown(tab, { key: "ArrowRight" });
+    fireEvent.keyDown(await screen.findByRole("tab", { name: /^History/, selected: true }), { key: "ArrowLeft" });
+    await screen.findByRole("tab", { name: "Description", selected: true });
+    expect(document.activeElement).toBe(tab);
+  });
+
+  it("asks again for an old text that could not be loaded", async () => {
+    let down = true;
+    changed(() => (down ? { status: 500, body: {} } : { before: "Sell\nto a few", after: "Sell\nto all" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show what changed" }));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    down = false;
+    fireEvent.click(retry);
+    expect(await screen.findByText("What changed")).toBeTruthy();
+    expect(screen.queryByText(/Could not load/)).toBeNull();
+  });
+
+  it("forgets the old text once the editor is cancelled", async () => {
+    changed("Sell\nto all");
+    fireEvent.click(await screen.findByRole("button", { name: "Show what changed" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore the old text" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Description" }).value).toBe("Sell\nto all");
+    expect(screen.queryByText(/This is the old text/)).toBeNull();
+  });
+
+  it("does not replace a text being typed with an old one", async () => {
+    changed("Sell\nto all");
+    fireEvent.click(await screen.findByRole("tab", { name: "Description" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit description" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "Mine" } });
+    fireEvent.click(screen.getByRole("tab", { name: /^History/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show what changed" }));
+    const restore = await screen.findByRole<HTMLButtonElement>("button", { name: "Restore the old text" });
+    expect(restore.disabled).toBe(true);
+    expect(screen.getByText("Save or cancel your edit of the description first.")).toBeTruthy();
+  });
+
+  it("shows the old text alone when what came after it was not kept", async () => {
+    changed(null);
+    fireEvent.click(await screen.findByRole("button", { name: "Show what changed" }));
+    expect(await screen.findByText("The text after this change was not kept.")).toBeTruthy();
+    expect(screen.getByText(/to a few/)).toBeTruthy();
+    expect(screen.queryByText("What changed")).toBeNull();
   });
 
   it("shows what the project is, its description in markdown, and adds a task to it", async () => {

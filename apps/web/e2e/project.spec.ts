@@ -31,3 +31,25 @@ test("the description of a project is edited on its Overview", async ({ page, re
   await page.getByRole("tab", { name: /^History/ }).click();
   await expect(page.getByRole("tabpanel", { name: /^History/ }).getByText("Wrote the description")).toBeVisible();
 });
+
+test("an old description is read in the history and put back", async ({ page, request }) => {
+  const made = await request.post("/api/projects", {
+    data: { name: `Restored ${Date.now()}`, description: "Sell\nto a few" },
+  });
+  const { id, version } = (await made.json()) as { id: number; version: number };
+  await request.patch(`/api/projects/${id}`, { data: { description: "Sell\nto all", version } });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/projects/${id}#history`);
+  await page.getByRole("button", { name: "Show what changed" }).click();
+  await expect(page.locator("del")).toContainText("to a few");
+  await expect(page.locator("ins")).toContainText("to all");
+  await page.getByRole("button", { name: "Restore the old text" }).click();
+  const field = page.getByRole("textbox", { name: "Description" });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Sell\nto a few");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Description saved")).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "Description" })).toContainText("to a few");
+  await page.getByRole("tab", { name: /^History/ }).click();
+  await expect(page.getByText("Changed the description")).toHaveCount(2);
+});

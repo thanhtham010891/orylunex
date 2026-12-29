@@ -13,7 +13,7 @@ from orylunex.core.errors import DuplicateNameError, InvalidError, NotFoundError
 from orylunex.core.patch import changed_by_someone, check_fields, expect_version
 from orylunex.core.repository import unit_of_work
 from orylunex.core.text import clean_optional, clean_required
-from orylunex.history.models import MAX_HISTORY_PAGE, ProjectEvent
+from orylunex.history.models import MAX_HISTORY_PAGE, BriefTexts, ProjectEvent
 from orylunex.history.repository import EventRepository
 from orylunex.projects.models import (
     Project,
@@ -34,6 +34,10 @@ PROJECT_UPDATABLE_FIELDS = frozenset(get_type_hints(ProjectPatch))
 
 
 class ProjectNotFoundError(NotFoundError):
+    pass
+
+
+class TextNotKeptError(NotFoundError):
     pass
 
 
@@ -184,13 +188,13 @@ class ProjectService:
         return replace(updated, version=project.version + 1)
 
     def _brief_changed(self, project_id: int, before: str, after: str, at: datetime) -> None:
-        """Records who changed the description, by its lengths: the text itself is the project's. A change an agent
-        proposed names the person who agreed to it, who is acting while it is made."""
+        """Records who changed the description, with its lengths and the text it replaced: the new one is the project's.
+        A change an agent proposed names the person who agreed to it, who is acting while it is made."""
         changes: dict[str, Any] = {"description": {"from": len(before), "to": len(after)}}
         now = current()
         if now is not None and now.actor is not None and now.actor["id"] != self._events.actor_id:
             changes["agreed_by"] = now.actor
-        self._events.add_for_project(project_id, "brief_changed", changes, at)
+        self._events.add_brief_change(project_id, changes, before, at)
 
     def history(self, project_id: int, limit: int = 50, offset: int = 0) -> tuple[builtins.list[ProjectEvent], int]:
         """Who changed the project's description, paused its agents or resumed them, and when, newest first, and how
@@ -203,6 +207,20 @@ class ProjectService:
                 self._events.list_for_project(project_id, limit, offset),
                 self._events.count_for_project(project_id),
             )
+
+    def brief_texts(self, project_id: int, event_id: int) -> BriefTexts:
+        """The description before and after one change of it. Each change keeps the text it replaced, so the text after
+        it is the one the next change replaced, or today's. An older version of the app records a change without its
+        text: then what came after the change before that one is not known."""
+        with self._projects.snapshot():
+            project = self.get(project_id)
+            before = self._events.brief_before(project_id, event_id)
+            if before is None:
+                raise TextNotKeptError(f"Project {project_id} keeps no old description of the change {event_id}")
+            following = self._events.next_brief_change(project_id, event_id)
+            if following is None:
+                return BriefTexts(before, project.description)
+            return BriefTexts(before, self._events.brief_before(project_id, following))
 
     def last_brief_change(self, project_id: int) -> ProjectEvent | None:
         """The latest change of the project's description, if any was recorded."""

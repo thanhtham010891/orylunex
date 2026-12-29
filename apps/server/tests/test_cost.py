@@ -61,7 +61,10 @@ def seed(path: Path, n: int) -> dict[str, int]:
     app = make_app(path, static_dir=static, files_dir=path.parent / "files")
     with signed_in(app, base_url=LOCAL, headers={"X-Requested-With": "test"}) as c:
         big = [c.post("/api/projects", json={"name": f"Big {i}"}).json()["id"] for i in range(10)]
-        ids["small_project"] = c.post("/api/projects", json={"name": "Small"}).json()["id"]
+        made = c.post("/api/projects", json={"name": "Small", "description": "Old"}).json()
+        ids["small_project"] = made["id"]
+        c.patch(f"/api/projects/{made['id']}", json={"description": "", "version": made["version"]})
+        ids["change"] = c.get(f"/api/projects/{made['id']}/history").json()[0]["id"]
         small = [
             c.post(
                 "/api/tasks",
@@ -275,6 +278,7 @@ FLAT = [
     pytest.param("/api/projects/{small_project}/team", id="agents-of-small-project"),
     pytest.param("/api/projects/{small_project}/reports", id="reports-of-small-project"),
     pytest.param("/api/projects/{small_project}/history", id="history-of-small-project"),
+    pytest.param("/api/projects/{small_project}/history/{change}", id="old-description-of-small-project"),
     pytest.param("/api/activity?limit=50", id="newest-activity"),
     pytest.param("/api/activity?project={small_project}&limit=50", id="activity-of-small-project"),
     pytest.param("/api/activity?project=none&limit=50", id="activity-of-home"),

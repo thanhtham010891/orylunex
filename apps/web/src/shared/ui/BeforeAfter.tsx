@@ -1,14 +1,16 @@
 import { useMemo, useState } from "react";
-import { plural } from "../../shared/lib/format";
-import { Collapsible } from "../../shared/ui/Collapsible";
-import { Markdown } from "../../shared/ui/Markdown";
-import { allShown, codeOf, visible } from "./allShown";
-import { type DiffRow, differBySpaces, type LineDiff, lineDiff } from "./lineDiff";
+import { plural } from "../lib/format";
+import { Collapsible } from "./Collapsible";
+import { Markdown } from "./Markdown";
+import { allShown, codeOf, visible } from "../lib/allShown";
+import { type DiffRow, differBySpaces, type LineDiff, lineDiff } from "../lib/lineDiff";
 
 interface Versions {
   before: string;
   after: string;
   labels: [string, string];
+  /** What the lines that change are said to be. */
+  title?: string;
 }
 
 /** How many lines show at once: tens of thousands would hold the page up for seconds. */
@@ -17,7 +19,7 @@ const SHOWN = 300;
 /** Two versions of a description: the lines that change, then both in full, closed. Both at once when they have no line
  * in common. */
 export function BeforeAfter(versions: Versions) {
-  const { before, after } = versions;
+  const { before, after, title = "What changes in the description" } = versions;
   const diff = useMemo(() => lineDiff(before, after), [before, after]);
   const only = before !== after && before.replaceAll("\r\n", "\n") === after.replaceAll("\r\n", "\n");
   const endings = only || before.includes("\r\n") !== after.includes("\r\n");
@@ -26,7 +28,7 @@ export function BeforeAfter(versions: Versions) {
       {endings && <p className="text-xs text-muted">The line endings change too (CRLF or LF).</p>}
       {diff ? (
         <>
-          <Lines {...diff} />
+          <Lines {...diff} title={title} />
           <details>
             <summary className="cursor-pointer text-xs font-medium text-primary">Both texts in full</summary>
             <div className="mt-2">
@@ -41,13 +43,13 @@ export function BeforeAfter(versions: Versions) {
   );
 }
 
-function Lines({ rows, replaced }: LineDiff) {
+function Lines({ rows, replaced, title }: LineDiff & { title: string }) {
   const [all, setAll] = useState(false);
   const spaced = useMemo(() => differBySpaces(rows), [rows]);
   const left = rows.length - SHOWN;
   return (
     <div className="min-w-0 rounded-lg border border-line bg-surface-2 px-3 py-2">
-      <p className="mb-1 text-xs font-medium text-muted">What changes in the description</p>
+      <p className="mb-1 text-xs font-medium text-muted">{title}</p>
       {replaced && (
         <p className="mb-1 text-warning">
           Too long to compare line by line: all between the first and the last change shows as replaced.
@@ -98,13 +100,20 @@ function SideBySide({ before, after, labels }: Versions) {
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       {[before, after].map((text, i) => (
-        <div key={labels[i]} className="min-w-0 rounded-lg border border-line bg-surface-2 px-3 py-2">
-          <p className="mb-1 text-xs font-medium text-muted">{labels[i]}</p>
-          <Collapsible compact counted>
-            {text ? <Markdown text={text} plugin={allShown} /> : <p className="text-muted">Empty</p>}
-          </Collapsible>
-        </div>
+        <Version key={labels[i]} text={text} label={labels[i] ?? ""} />
       ))}
+    </div>
+  );
+}
+
+/** One version of a description, alone: when the other one is not known. */
+export function Version({ text, label }: { text: string; label: string }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-line bg-surface-2 px-3 py-2">
+      <p className="mb-1 text-xs font-medium text-muted">{label}</p>
+      <Collapsible compact counted>
+        {text ? <Markdown text={text} plugin={allShown} /> : <p className="text-muted">Empty</p>}
+      </Collapsible>
     </div>
   );
 }

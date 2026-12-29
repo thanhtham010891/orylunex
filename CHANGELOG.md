@@ -3,6 +3,15 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
+## Unreleased
+
+The form of the database is the one of 0.2.1.
+
+- **The old text of a project's description.** The **History** tab beside the description now opens what each change
+  replaced, with the lines that changed. **Restore the old text** puts it into the editor, and nothing changes until you
+  save it. The newest 50 old texts of each project are kept. Those from before this version were never kept, and the tab
+  says so. AI agents do not read them.
+
 ## 0.2.1 (beta)
 
 There is nothing to do before you upgrade. The form of the database is the one of 0.2.0.
