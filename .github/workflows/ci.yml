@@ -1,6 +1,9 @@
 # The checks of scripts/, on pull requests into main and on main itself. It only reads the repository: no secret, no
 # deployment. The end-to-end tests are left out, as they take many minutes: run `pnpm -C apps/web run e2e` yourself.
 # The website has checks of its own, in website.yml.
+#
+# A pull request that changes only the web UI runs, of the server's checks, only the tests that read the web UI. On main
+# everything runs.
 name: CI
 
 on:
@@ -21,8 +24,34 @@ concurrency:
 
 # The actions are pinned to a commit: a tag can be moved.
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      server: ${{ steps.look.outputs.server }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # a pull request is checked out merged into its base, the first parent
+      # A file this does not know counts as the server's.
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          server=true
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            others=$(printf '%s\n' "$changed" | grep -vE '^(apps/web|apps/website|scripts/web|assets)/|\.md$' || true)
+            if [ -z "$others" ]; then server=false; fi
+          fi
+          echo "server=$server" | tee -a "$GITHUB_OUTPUT"
+
   server:
     name: Server, Python ${{ matrix.python }}
+    needs: changes
+    if: ${{ needs.changes.outputs.server == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -42,7 +71,8 @@ jobs:
   # A job of its own, to skip it in a private repository: there, minutes on macOS cost several times those on Linux.
   server-macos:
     name: Server on macOS, Python 3.14
-    if: ${{ !github.event.repository.private }}
+    needs: changes
+    if: ${{ needs.changes.outputs.server == 'true' && !github.event.repository.private }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -54,6 +84,24 @@ jobs:
           python-version: "3.14"
       - run: uv sync --locked
       - run: scripts/server/check.sh
+
+  # The tests of the server that read apps/web, when its other tests are skipped.
+  server-web:
+    name: Server, the tests of the web UI
+    needs: changes
+    if: ${{ needs.changes.outputs.server == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked
+      - run: uv run pytest -q tests/test_web_ui.py
+        working-directory: apps/server
 
   web:
     name: Web UI, Node.js 22
