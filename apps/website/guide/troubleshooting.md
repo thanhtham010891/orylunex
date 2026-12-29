@@ -48,6 +48,16 @@ Ten wrong passwords came from one address within a minute. Wait a minute and try
 - Does the firewall of the machine let port 8764 through?
 - If you use a proxy, is the name in `allowed_hosts`?
 
+## No notifications arrive
+
+- Is a tab of Orylunex still open? Without one, nothing can tell you.
+- Were you looking at Orylunex at that moment? Then no notification comes, because the number beside **Waiting for you**
+  already shows it.
+- Does **Waiting for you** still say **Turn on notifications**? Then they are off in this browser. If pressing the button
+  shows an error, allow notifications for this site in the settings of the browser.
+- Does your system let the browser show them? On a Mac, open **System Settings** → **Notifications**, choose your
+  browser and turn on **Allow notifications**. Also check that no Focus is on.
+
 ## An agent cannot connect
 
 - **"Unknown agent id or wrong token".** Look at the agent in **Settings** → **Agents**. If it is disabled, choose
