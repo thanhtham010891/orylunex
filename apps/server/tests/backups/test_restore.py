@@ -2,6 +2,7 @@
 any moment leaves whole data."""
 
 import os
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -696,6 +697,31 @@ def test_it_removes_what_a_stopped_one_left(org, backup, command):
     left.mkdir()
     code, said = command(backup, answer="no")
     assert code == 1 and "stopped before it replaced the database" in said and not left.exists()
+
+
+def test_a_link_with_the_name_of_what_it_writes_leads_nowhere(org, backup, command):
+    victim = org.folder.parent / "victim"
+    (org.folder / ".orylunex.db.restoring").symlink_to(victim)
+    code, said = command(backup, answer="no")
+    assert code == 1 and "Nothing was changed" in said and not victim.exists()
+    assert not os.path.lexists(org.folder / ".orylunex.db.restoring")
+
+
+def test_the_list_prints_nothing_a_terminal_obeys(org, command):
+    own = org.folder / "backups" / "orylunex-0123456789ab"
+    org.backup(own).rename(own / "orylunex.\x1b]0;x\x07.db")
+    (own / "orylunex.\x1b[2J\nbad.db").write_bytes(b"no database")
+    said = command()[1]
+    assert "\x1b" not in said and "orylunex.?]0;x?.db" in said and "orylunex.?[2J?bad.db" in said
+
+
+def test_a_path_of_the_list_can_be_copied_into_the_command(org, command):
+    own = org.folder / "backups" / "orylunex-0123456789ab"
+    path = org.backup(own)
+    path = path.rename(own / "orylunex.Sao lưu\u202f👨\u200d👩 của tôi.db")
+    said = command()[1]
+    listed = next(line for line in said.splitlines() if "Sao lưu" in line)
+    assert shlex.split(listed)[-1] == str(path)
 
 
 def test_a_stop_after_the_replacement_does_not_say_that_nothing_changed(org, backup, command, monkeypatch):

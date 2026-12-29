@@ -17,6 +17,7 @@ from orylunex.config_cli import choose_settings
 from orylunex.core.clock import utcnow
 from orylunex.core.files import lock_of, mcp_lock_of, opened_elsewhere, take, why_no_database
 from orylunex.core.migrations import SCHEMA_VERSION
+from orylunex.core.text import printable
 from orylunex.service_cli import named, system_manager, whole
 
 MOST_SHOWN = 10
@@ -73,12 +74,7 @@ def run_restore_command(args: argparse.Namespace) -> int:
 
 
 def say_error(text: str) -> None:
-    print(f"Error: {clean(text)}", file=sys.stderr)
-
-
-def clean(text: str) -> str:
-    """Without what a terminal obeys: a backup of a stranger may hold it."""
-    return "".join(c if c.isprintable() else "?" for c in text)
+    print(f"Error: {printable(text)}", file=sys.stderr)
 
 
 def list_backups(db: Path) -> int:
@@ -87,13 +83,13 @@ def list_backups(db: Path) -> int:
     if config.named_backups_folder() is not None and not folder.is_dir():
         print(f"The folder of the daily backups, {folder}, is not there. Is its disk connected?\n")
     if unreadable:
-        print(f"These cannot be read: {', '.join(map(str, unreadable))}\n")
+        print(f"These cannot be read: {', '.join(printable(str(path)) for path in unreadable)}\n")
     if not found:
         print(f"Orylunex has made no backup of {db} that is still there. If you have one elsewhere: {command}")
         return 1
     print("Backups that Orylunex made, by the last change in them:\n")
     for path, facts in found:
-        print(f"{moment(facts.newest):16}  {path}")
+        print(f"{moment(facts.newest):16}  {printable(shlex.quote(str(path)))}")
     print(f"\nTo go back to one, or to one you made yourself: {command}")
     return 0
 
@@ -164,7 +160,7 @@ def check_service(db: Path, *, was_named: bool) -> bool:
 
 def agreed(plan: Plan, work: Restore, *, can_tell: bool) -> bool:
     """Says what will happen, and asks."""
-    print(f"\nBackup    {plan.backup}\n          its last change: {moment(plan.of_backup.newest)}")
+    print(f"\nBackup    {printable(str(plan.backup))}\n          its last change: {moment(plan.of_backup.newest)}")
     print(f"Database  {work.database}")
     if plan.there:
         print(f"          its last change: {moment(plan.of_now.newest) if plan.of_now else 'it cannot be read'}")
@@ -218,6 +214,6 @@ def moment(at: datetime | None) -> str:
 
 
 def names(facts: CopyFacts, files: list[StoredFile]) -> str:
-    shown = [clean(facts.files[file]) for file in files[:MOST_SHOWN]]
+    shown = [printable(facts.files[file]) for file in files[:MOST_SHOWN]]
     more = f" and {len(files) - MOST_SHOWN} more" if len(files) > MOST_SHOWN else ""
     return f"{', '.join(shown)}{more}"

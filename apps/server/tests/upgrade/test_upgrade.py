@@ -353,7 +353,8 @@ def test_an_installation_without_uv(world, capsys, monkeypatch):
     monkeypatch.setattr(sys, "prefix", str(world.tool))
     receipt.write_text("[tool]")
     assert main(["upgrade"]) == 1
-    assert "does not say how" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert "does not say how" in said and "releases/latest/download/install.sh | sh" in said
     receipt.unlink()
     assert main(["upgrade"]) == 1
     assert "git pull" in capsys.readouterr().err  # the tests run from a clone

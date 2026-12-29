@@ -10,6 +10,7 @@ from pathlib import Path
 from orylunex.backups.computer import computer_id
 from orylunex.backups.models import BackupError
 from orylunex.core.files import FOLDER_MODE, private_folder, write_private
+from orylunex.core.text import printable
 
 log = logging.getLogger("orylunex.backups")
 
@@ -69,7 +70,7 @@ class BackupFolder:
             if str(own) in self._remembered():
                 raise BackupError(
                     f"The folder {own}, which held the backups, is gone. Is its disk connected? To begin again without"
-                    f" them, take its line out of {self._memory}"
+                    f" them, take it out of the list in {self._memory}, with a comma beside it if there is one"
                 )
             own.mkdir(mode=FOLDER_MODE)  # not its parents: they were there a moment ago
         self._claim(own)
@@ -97,7 +98,7 @@ class BackupFolder:
         except (ValueError, KeyError, TypeError):
             raise BackupError(f"{note} cannot be read. Delete it if only this Orylunex writes there") from None
         if not self._is_mine(me, theirs):
-            where = f"{theirs['database']} on {found.get('name') or 'another computer'}"
+            where = printable(f"{theirs['database']} on {found.get('name') or 'another computer'}")
             raise BackupError(
                 f"{own} holds the backups of {where}. Choose another backups_folder, or delete {note} if that one is no"
                 " longer used"

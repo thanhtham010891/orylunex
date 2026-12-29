@@ -30,7 +30,7 @@ export function CommentBox({ taskId, files, agents }: { taskId: number; files?: 
     if (empty || add.isPending) return;
     add.mutate(body, {
       onSuccess: () => {
-        setBody("");
+        setBody((now) => (now === body ? "" : now)); // not what was typed while it was sent
         // The button is off again, and would drop the focus: to the box, for the next comment.
         const box = form.current?.querySelector("textarea");
         box?.style.removeProperty("height"); // one dragged by hand no longer follows its text

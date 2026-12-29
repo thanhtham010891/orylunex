@@ -348,6 +348,23 @@ def test_beside_the_database_is_beside_the_real_file(org, tmp_path):
     assert config.backups_folder(link, {}) == org.path.resolve().parent / "backups"
 
 
+def test_a_database_of_a_stranger_does_not_choose_where_its_backups_go(org, tmp_path):
+    with org.db.transaction() as conn:
+        conn.execute("UPDATE org SET cookie = 'orylunex_x/../../../escaped'")
+    backups = org.backups()
+    assert not backups.look() and "has no mark" in backups.status.problem
+    assert not list(tmp_path.rglob("escaped*"))
+
+
+def test_the_note_of_somebody_else_writes_no_line_into_the_log(org, tmp_path, caplog):
+    folder = own(org, tmp_path)
+    folder.mkdir()
+    note = {"computer": "", "database": "/x\x1b[2J.db", "name": "evil\r\nINFO: all is well"}
+    (folder / NOTE).write_text(json.dumps(note))
+    assert not org.backups(tmp_path).look()
+    assert "/x?[2J.db on evil??INFO: all is well" in caplog.text
+
+
 def test_a_backup_that_is_interrupted_is_no_failure(org):
     org.attach(b"hello")
     backups = org.backups()

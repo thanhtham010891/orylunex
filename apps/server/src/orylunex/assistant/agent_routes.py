@@ -148,7 +148,8 @@ def agent_routes(
 
         def ask() -> str:
             """With the folders of the backups for a runner on this machine, whose sessions must not read them
-            (runner/orbitfile.py). Another machine is not told a path of this one."""
+            (runner/orbitfile.py). Another machine is not told a path of this one,
+            unless a proxy here asks for it: its caller cannot be told from a runner of this machine."""
             text, folders = session.ask("ready", {"project": code}), private_folders()
             if not folders or request.client is None or not is_this_machine(request.client.host):
                 return text

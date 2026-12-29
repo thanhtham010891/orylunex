@@ -1,17 +1,19 @@
 """What a backup reads: of the database that is served, and of the copies made of one. And what is changed in a copy
 that takes the place of the database."""
 
+import re
 import sqlite3
 from collections.abc import Mapping
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from orylunex.backups.models import CopyFacts, StoredFile
+from orylunex.backups.models import BackupError, CopyFacts, StoredFile
 from orylunex.core.db import Database, open_copy
 from orylunex.core.migrations import APPLICATION_ID
 from orylunex.core.repository import utc_iso
 
+MARK = re.compile("orylunex_([0-9a-f]{12})")
 FILES = "SELECT storage_key, size, sha256 FROM attachments"
 
 
@@ -20,9 +22,13 @@ class BackupRepository:
         self._db = db
 
     def mark(self) -> str:
-        """12 random hex characters this database got when it was made: its copies have the same."""
-        cookie: str = self._db.query("SELECT cookie FROM org")[0][0]
-        return cookie.removeprefix("orylunex_")
+        """12 random hex characters this database got when it was made: its copies have the same. It names a folder,
+        and a backup of a stranger could hold anything."""
+        cookie = str(self._db.query("SELECT cookie FROM org")[0][0])
+        found = MARK.fullmatch(cookie)
+        if found is None:
+            raise BackupError("The database has no mark that can name the folder of its backups")
+        return found[1]
 
     def files(self) -> list[StoredFile]:
         return [StoredFile(*row) for row in self._db.query(FILES)]

@@ -18,6 +18,9 @@ SCRIPT = "install.sh"
 CURL = (
     *("--silent", "--show-error", "--fail", "--location", "--proto-redir", "=https", "--no-include"),
     *("--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "60", "--retry", "2"),
+    # Else it waits for as long as GitHub asks, without a word. Longer than speed-time, so that a download that hangs is
+    # tried again.
+    *("--retry-max-time", "150"),
 )
 
 Version = tuple[int, int, int]

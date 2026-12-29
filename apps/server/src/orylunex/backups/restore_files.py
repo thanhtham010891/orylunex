@@ -11,7 +11,7 @@ from pathlib import Path
 
 from orylunex.backups.files import check_room, sync
 from orylunex.backups.models import StoredFile
-from orylunex.core.files import private_file
+from orylunex.core.files import write_private
 
 LOGS = ("-wal", "-journal")  # what holds a part of the data, beside the database of a process that was killed
 BESIDE = (*LOGS, "-shm")
@@ -24,11 +24,11 @@ def logs_of(database: Path) -> list[Path]:
 
 def copy_whole(database: Path, copy: Path) -> None:
     """With its log, if there is one, which is a part of the data. The database is not opened: SQLite would write
-    beside it."""
+    beside it. The copy must not be there yet, not even as a link that leads elsewhere."""
     parts = [(database, copy), *((log, Path(f"{copy}{str(log)[len(str(database)) :]}")) for log in logs_of(database))]
     check_room(copy.parent, sum(source.stat().st_size for source, _ in parts))
     for source, target in parts:
-        private_file(target)
+        write_private(target, b"")
         shutil.copyfile(source, target)
 
 
