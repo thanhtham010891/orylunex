@@ -9,7 +9,7 @@ from typing import Any, Literal
 from orylunex.core.acting import FIRST_ADMIN, current
 from orylunex.core.db import Database
 from orylunex.core.repository import Repository, dt, id_chunks, inserted_id, scalar_int
-from orylunex.history.models import EventActor, ProjectEvent, ScheduleEvent, TaskEvent, Via
+from orylunex.history.models import KEPT_BRIEFS, EventActor, ProjectEvent, ScheduleEvent, TaskEvent, Via
 
 # Who made an event: its actor, or the first admin for one recorded without an author before people signed in. None for
 # the scheduler, and for an assistant that did not name itself.
@@ -17,6 +17,11 @@ MADE_BY = f"COALESCE(e.actor_id, CASE WHEN e.via IS NULL THEN {FIRST_ADMIN} END)
 # The columns of an event read back, with its actor (actors, migration 5).
 EVENT_COLUMNS = (
     "e.id, e.type, e.changes, e.created_at, e.via, a.id AS actor_id, a.name AS actor_name, a.kind AS actor_kind"
+)
+# The same of a project's event: without the old description it may keep, only whether it does.
+PROJECT_EVENT_COLUMNS = EVENT_COLUMNS.replace(
+    "e.changes",
+    "json_remove(e.changes, '$.before') AS changes, json_type(e.changes, '$.before') IS NOT NULL AS text_kept",
 )
 JOIN_ACTOR = f"LEFT JOIN actors a ON a.id = {MADE_BY}"
 WITH_ACTOR = f"e {JOIN_ACTOR}"
@@ -359,10 +364,11 @@ class EventRepository(Repository):
     def list_for_project(
         self, project_id: int, limit: int, offset: int = 0, type: str | None = None
     ) -> builtins.list[ProjectEvent]:
-        """The events of a project itself, newest first; only those of `type` when it is given."""
+        """The events of a project itself, newest first; only those of `type` when it is given. The old descriptions
+        stay out of them."""
         only, params = ("", ()) if type is None else (" AND e.type = ?", (type,))
         rows = self._db.query(
-            f"SELECT {EVENT_COLUMNS}, e.project_id FROM events {WITH_ACTOR} WHERE e.project_id = ?{only}"
+            f"SELECT {PROJECT_EVENT_COLUMNS}, e.project_id FROM events {WITH_ACTOR} WHERE e.project_id = ?{only}"
             " ORDER BY e.id DESC LIMIT ? OFFSET ?",
             (project_id, *params, limit, offset),
         )
@@ -375,9 +381,43 @@ class EventRepository(Repository):
                 created_at=dt(r["created_at"]),
                 via=r["via"],
                 actor=actor_of(r),
+                text_kept=bool(r["text_kept"]),
             )
             for r in rows
         ]
 
     def count_for_project(self, project_id: int) -> int:
         return scalar_int(self._db.query("SELECT COUNT(*) FROM events WHERE project_id = ?", (project_id,)))
+
+    def add_brief_change(self, project_id: int, changes: dict[str, Any], before: str, created_at: datetime) -> None:
+        """A change of a project's description, with the text it replaced (none: ""). Only the newest KEPT_BRIEFS
+        texts of the project stay; what is older keeps who, when and the lengths."""
+        with self._db.transaction() as conn:
+            self.add_for_project(
+                project_id, "brief_changed", {**changes, "before": before} if before else changes, created_at
+            )
+            conn.execute(
+                "UPDATE events SET changes = json_remove(changes, '$.before') WHERE id IN (SELECT id FROM events"
+                " WHERE project_id = ? AND type = 'brief_changed' AND json_type(changes, '$.before') IS NOT NULL"
+                " ORDER BY id DESC LIMIT -1 OFFSET ?)",
+                (project_id, KEPT_BRIEFS),
+            )
+
+    def brief_before(self, project_id: int, event_id: int) -> str | None:
+        """The description this change of the project's description replaced ("": there was none); None when it was not
+        kept, or there is no such change."""
+        rows = self._db.query(
+            "SELECT COALESCE(json_extract(changes, '$.before'),"
+            " CASE WHEN json_extract(changes, '$.description.from') = 0 THEN '' END) AS before FROM events"
+            " WHERE id = ? AND project_id = ? AND type = 'brief_changed'",
+            (event_id, project_id),
+        )
+        return rows[0]["before"] if rows else None
+
+    def next_brief_change(self, project_id: int, event_id: int) -> int | None:
+        """The change of the project's description that followed this one."""
+        rows = self._db.query(
+            "SELECT id FROM events WHERE project_id = ? AND type = 'brief_changed' AND id > ? ORDER BY id LIMIT 1",
+            (project_id, event_id),
+        )
+        return rows[0]["id"] if rows else None

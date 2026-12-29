@@ -553,6 +553,33 @@
         "title": "BlockerCountsOut",
         "type": "object"
       },
+      "BriefTextsOut": {
+        "additionalProperties": false,
+        "description": "A project's description before and after one change of it. `after`: null when that text was not kept.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "BriefTextsOut",
+        "type": "object"
+      },
       "BulkChanges": {
         "additionalProperties": false,
         "description": "The same change for each task. Fields left out stay as they are; `due: null` clears the due date.",
@@ -2270,7 +2297,7 @@
       },
       "ProjectEventOut": {
         "additionalProperties": false,
-        "description": "One entry of a project's own history. `changes` depends on `type` (see history.models.PROJECT_EVENT_TYPES).\n`actor`: who made it; null for a change recorded without one.",
+        "description": "One entry of a project's own history. `changes` depends on `type` (see history.models.PROJECT_EVENT_TYPES).\n`actor`: who made it; null for a change recorded without one. `text_kept`: the description this change replaced\ncan be read at `/history/{event_id}`.",
         "properties": {
           "actor": {
             "anyOf": [
@@ -2298,6 +2325,10 @@
           "project_id": {
             "title": "Project Id",
             "type": "integer"
+          },
+          "text_kept": {
+            "title": "Text Kept",
+            "type": "boolean"
           },
           "type": {
             "enum": [
@@ -2331,7 +2362,8 @@
           "changes",
           "created_at",
           "via",
-          "actor"
+          "actor",
+          "text_kept"
         ],
         "title": "ProjectEventOut",
         "type": "object"
@@ -7190,6 +7222,59 @@
           }
         },
         "summary": "Project History"
+      }
+    },
+    "/api/projects/{project_id}/history/{event_id}": {
+      "get": {
+        "description": "The description before and after one change of it. 404 when the text before it was not kept: only the newest\n50 of a project are, and none from before version 0.2.2.",
+        "operationId": "old_description_api_projects__project_id__history__event_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Event Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefTextsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Old Description"
       }
     },
     "/api/projects/{project_id}/orbit-file": {

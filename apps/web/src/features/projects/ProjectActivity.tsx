@@ -1,15 +1,21 @@
 import { ActivityTimeline, type DescribedEvent } from "../../shared/ui/ActivityTimeline";
 import { Section } from "../../shared/ui/Feedback";
 import { useProjectHistory } from "./api";
-import type { ProjectEvent } from "./types";
+import { OldDescription, type Restore } from "./OldDescription";
+import type { Project, ProjectEvent } from "./types";
 
-function describe(event: ProjectEvent): DescribedEvent {
+function describe(event: ProjectEvent, project: Project, restore: Restore): DescribedEvent {
   switch (event.type) {
     case "brief_changed": {
       const { from, to } = event.changes.description;
       const did = from === 0 ? "Wrote" : to === 0 ? "Removed" : "Changed";
       const agreed = event.changes.agreed_by ? `, agreed to by ${event.changes.agreed_by.name}` : "";
-      return { icon: "edit", lines: [`${did} the description${agreed}`] };
+      const more = event.text_kept ? (
+        <OldDescription project={project} event={event.id} restore={restore} />
+      ) : (
+        from > 0 && <p className="mt-0.5 text-xs text-muted">The text before was not kept</p>
+      );
+      return { icon: "edit", lines: [`${did} the description${agreed}`], more };
     }
     case "agents_paused":
       return { icon: "pause", lines: ["Paused the agents"] };
@@ -19,9 +25,9 @@ function describe(event: ProjectEvent): DescribedEvent {
 }
 
 /** Who changed the project's description, which its agents read as the people's word, and who paused them or let them
- * work again; newest first. */
-export function ProjectActivity({ projectId }: { projectId: number }) {
-  const history = useProjectHistory(projectId);
+ * work again; newest first. Each change of the description opens the text it replaced, which `restore` puts back. */
+export function ProjectActivity({ project, restore }: { project: Project; restore: Restore }) {
+  const history = useProjectHistory(project.id);
   return (
     <Section
       id="project-history"
@@ -30,7 +36,11 @@ export function ProjectActivity({ projectId }: { projectId: number }) {
       count={history.total || undefined}
       bodyClassName="px-4 py-4"
     >
-      <ActivityTimeline history={history} describe={describe} empty="No changes yet." />
+      <ActivityTimeline
+        history={history}
+        describe={(event) => describe(event, project, restore)}
+        empty="No changes yet."
+      />
     </Section>
   );
 }

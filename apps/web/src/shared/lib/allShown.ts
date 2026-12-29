@@ -21,7 +21,8 @@ const KEPT = [
 /** Any other such character, a space of another width included: a text may hide words in them, or turn the text around
  * them. */
 const NOTHING = /(?![\t\n\r \u00A0\u202F\u3000])[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Co}\p{Cc}\p{Z}\u2800]/u;
-const UNSEEN = new RegExp(`(${KEPT.map((r) => r.source).join("|")})|${NOTHING.source}`, "gu");
+// Marked as pure: otherwise the bundler puts this file into the first visit, where nothing uses it.
+const UNSEEN = /* @__PURE__ */ (() => new RegExp(`(${KEPT.map((r) => r.source).join("|")})|${NOTHING.source}`, "gu"))();
 
 export const codeOf = (c: string) => `⟨U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
 
@@ -63,7 +64,7 @@ const losesNumbers = ({ ordered, children: items = [] }: Node, source: (node: No
 };
 
 /**
- * For a text somebody agrees to, a plugin of the markdown: nothing written in it goes unseen. HTML, comments, images and
+ * For a text somebody agrees to or puts back, a plugin of the markdown: nothing written in it goes unseen. HTML, comments, images and
  * references show as they were written, and a link is followed by its address.
  */
 export function allShown() {

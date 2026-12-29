@@ -1,6 +1,6 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { Markdown } from "../../shared/ui/Markdown";
+import { Markdown } from "../ui/Markdown";
 import { allShown, visible } from "./allShown";
 
 const show = (text: string) => render(<Markdown text={text} plugin={allShown} />).container;

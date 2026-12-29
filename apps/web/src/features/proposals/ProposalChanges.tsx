@@ -4,8 +4,8 @@ import { formatDay, plural } from "../../shared/lib/format";
 import { Collapsible } from "../../shared/ui/Collapsible";
 import { Icon } from "../../shared/ui/Icon";
 import { Markdown } from "../../shared/ui/Markdown";
-import { allShown } from "./allShown";
-import { BeforeAfter } from "./BeforeAfter";
+import { allShown } from "../../shared/lib/allShown";
+import { BeforeAfter } from "../../shared/ui/BeforeAfter";
 import {
   byTask,
   counts,

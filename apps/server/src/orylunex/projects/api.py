@@ -18,7 +18,7 @@ from orylunex.core.http import (
     allow_query,
 )
 from orylunex.core.status import StatusCategory
-from orylunex.history.models import MAX_HISTORY_PAGE, PROJECT_EVENT_TYPES, Via
+from orylunex.history.models import MAX_HISTORY_PAGE, PROJECT_EVENT_TYPES, BriefTexts, Via
 from orylunex.projects.models import (
     MAX_CODE_LENGTH,
     MAX_PROJECT_STATUSES,
@@ -119,7 +119,8 @@ class EventActorOut(ResponseModel):
 
 class ProjectEventOut(ResponseModel):
     """One entry of a project's own history. `changes` depends on `type` (see history.models.PROJECT_EVENT_TYPES).
-    `actor`: who made it; null for a change recorded without one."""
+    `actor`: who made it; null for a change recorded without one. `text_kept`: the description this change replaced
+    can be read at `/history/{event_id}`."""
 
     id: int
     project_id: int
@@ -128,6 +129,14 @@ class ProjectEventOut(ResponseModel):
     created_at: str
     via: Via | None
     actor: EventActorOut | None
+    text_kept: bool
+
+
+class BriefTextsOut(ResponseModel):
+    """A project's description before and after one change of it. `after`: null when that text was not kept."""
+
+    before: str
+    after: str | None
 
 
 NO_TASKS = {"task_count": 0, "unfinished_count": 0}
@@ -223,6 +232,12 @@ def router(projects: ProjectService, guarded: Guard, admin: Sequence[DependsPara
             return [e.to_dict() for e in events]
 
         return guarded(run)
+
+    @api.get("/projects/{project_id}/history/{event_id}", response_model=BriefTextsOut, dependencies=allow_query())
+    def old_description(project_id: PathId, event_id: PathId) -> BriefTexts:
+        """The description before and after one change of it. 404 when the text before it was not kept: only the newest
+        50 of a project are, and none from before version 0.2.2."""
+        return guarded(lambda: projects.brief_texts(project_id, event_id))
 
     @api.delete("/projects/{project_id}", status_code=204, dependencies=[*admin, *allow_query()])
     def delete_project(project_id: PathId) -> Response:
