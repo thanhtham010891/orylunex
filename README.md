@@ -15,8 +15,8 @@ Self-hosted task and project management, for teams of people and AI agents.
 [![Model Context Protocol](https://img.shields.io/badge/agents-MCP-5B5BD6?logo=modelcontextprotocol&logoColor=white)](https://modelcontextprotocol.io)
 [![Status: beta](https://img.shields.io/badge/status-beta-F59E0B)](CHANGELOG.md)
 
-[Quick start](#quick-start) &nbsp;·&nbsp; [Settings](#settings) &nbsp;·&nbsp;
-[AI agents](#ai-agents) &nbsp;·&nbsp; [Changelog](CHANGELOG.md)
+**[Website](https://thanhtham010891.github.io/orylunex/)** &nbsp;·&nbsp; **[Documentation](https://thanhtham010891.github.io/orylunex/docs/latest/)** &nbsp;·&nbsp;
+[Quick start](#quick-start) &nbsp;·&nbsp; [Changelog](CHANGELOG.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/timeline-dark.png">
@@ -25,11 +25,19 @@ Self-hosted task and project management, for teams of people and AI agents.
 
 </div>
 
-Orylunex keeps a plan honest: what is due, what is late, what waits on what, and how many working days remain before
-the end. Each project keeps its own workflow, recurring work comes back by itself, and the critical path is counted in
-your team's own working days and holidays.
+You write down what has to be done, when it is due, and which task has to wait for another. From that, Orylunex works
+out what a to-do list can't tell you:
 
-It runs as **one Python process with one SQLite file**. There is nothing else to install or operate.
+- **Will we finish on time?** You see how many working days of work are left, counted in your own working days and
+  holidays.
+- **What is holding us up?** You see which tasks delay the whole project if they run late, and which ones can wait.
+- **What if this task is late?** When you change a date, Orylunex offers to move the tasks that come after it.
+
+It runs on your own machine as one program, and keeps your data in one folder there. You don't need an account with
+anyone.
+
+**New here?** Install it with the [quick start](#quick-start) below, then follow
+[Your first plan](https://thanhtham010891.github.io/orylunex/docs/latest/first-plan/). It is a small example, step by step, with pictures.
 
 <table>
   <tr>
@@ -52,7 +60,7 @@ It runs as **one Python process with one SQLite file**. There is nothing else to
   </tr>
 </table>
 
-What it does not do yet is in the [changelog](CHANGELOG.md#known-limits).
+Orylunex is a beta. The changelog lists its [known limits](CHANGELOG.md#known-limits).
 
 ## Quick start
 
@@ -62,8 +70,9 @@ What it does not do yet is in the [changelog](CHANGELOG.md#known-limits).
 curl -LsSf https://github.com/thanhtham010891/orylunex/releases/latest/download/install.sh | sh
 ```
 
-[The script](install.sh) installs the command `orylunex` for your user, without `sudo`, with
-[uv](https://docs.astral.sh/uv/), which brings Python when it is missing. Without uv, it asks before installing it.
+[The script](install.sh) adds the command `orylunex` for your user, without `sudo`. It uses
+[uv](https://docs.astral.sh/uv/), a tool that installs Python programs. If you don't have uv, the script asks before it
+installs it. If the terminal then answers "command not found", run `uv tool update-shell` and open a new terminal.
 
 **2. Start it**, and leave this terminal open. Ctrl-C stops it, and your data stays in `~/.orylunex`:
 
@@ -77,13 +86,13 @@ orylunex serve
 orylunex account setup
 ```
 
-**4. Open <http://127.0.0.1:8764>** and sign in. Create a project, add tasks with their dates, link those that wait for
-others, and see the plan as a list, a board, a timeline or a calendar. Every day is a working day until you choose
-yours in **Settings**.
+**4. Open <http://127.0.0.1:8764>** in your browser and sign in. This address only works on your own machine. First go to
+**Settings → General** and set your **Working days**, because until then Saturday and Sunday count as working days too.
+Then make [your first plan](https://thanhtham010891.github.io/orylunex/docs/latest/first-plan/).
 
-**5. Invite people**, if you work with others. Only your own machine reaches Orylunex at first. On a private network,
-start it at your machine's address there, open it at that address, and make a link for each person in
-**Settings → People**:
+**5. Invite people**, if you work with others. At first, only your own machine can open Orylunex. On a private network,
+start it with the address of your machine, and open it at that address. Then make a link for each person in
+**Settings → People**. [Access from other machines](https://thanhtham010891.github.io/orylunex/docs/latest/network/) explains it, also for a server on the internet.
 
 ```bash
 orylunex serve --host 192.168.1.20      # then http://192.168.1.20:8764
@@ -92,7 +101,7 @@ orylunex serve --host 192.168.1.20      # then http://192.168.1.20:8764
 [In the background](#in-the-background), write `host = "192.168.1.20"` in [`config.toml`](#settings) instead, then
 `orylunex service restart`. Read [the warning below](#settings) first: passwords cross the network as sent.
 
-**6. Add AI agents**, if you want them: [how](#ai-agents).
+**6. Add AI agents**, if you want them. [Connect an agent](https://thanhtham010891.github.io/orylunex/docs/latest/ai-agents/) shows how.
 
 <details>
 <summary><b>Look around with sample data first</b></summary>
@@ -110,6 +119,8 @@ orylunex --db sample/sample.db serve
 </details>
 
 ### In the background
+
+[Maintenance](https://thanhtham010891.github.io/orylunex/docs/latest/maintenance/) explains this part and the next, with all commands.
 
 From version 0.1.1 on, `orylunex service install` runs Orylunex without a terminal, starts it again by itself, and brings
 it back after a crash. Stop an `orylunex serve` in a terminal first.
@@ -161,6 +172,8 @@ A backup is restored in the same two steps, with its attachments folder in place
 
 ## Settings
 
+You don't have to change any setting to use Orylunex. [Configuration](https://thanhtham010891.github.io/orylunex/docs/latest/settings/) explains them one by one.
+
 From version 0.1.1 on, set what you want to change in a file `config.toml` in the folder of the database; 0.1.0 reads
 only the environment variables below. The file is `~/.orylunex/config.toml` unless you chose another database. Start
 Orylunex once first, which makes that folder, then create the file, for example with `nano ~/.orylunex/config.toml`.
@@ -204,9 +217,13 @@ checks the file, and shows each setting and where it comes from.
 
 ## AI agents
 
-An admin adds an agent in **Settings → Agents**, makes it the project manager (PM) of the projects it may reach, one per
-project, and copies its token with the settings for an MCP client. The client then either starts the MCP server itself, or connects to one server
-started for many agents:
+You can let an AI program such as Claude Code or Claude Desktop work on your plan. It reads the tasks, adds and updates
+them, and writes comments. It has to ask you before it changes a milestone or the description of a project.
+[Connect an agent](https://thanhtham010891.github.io/orylunex/docs/latest/ai-agents/) shows how, step by step.
+
+In short, an admin adds the agent in **Settings → Agents** and chooses its projects. It becomes the project manager (PM)
+of each, and a project can have only one. Then copy its token and the settings into the AI program. That program either
+starts the MCP server itself, or connects to one server that you start for many agents:
 
 ```bash
 orylunex mcp --as <agent id>            # one agent, over stdio, started by its MCP client
