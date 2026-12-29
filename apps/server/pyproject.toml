@@ -25,6 +25,8 @@ mcp = [
 ]
 
 [project.urls]
+Homepage = "https://thanhtham010891.github.io/orylunex/"
+Documentation = "https://thanhtham010891.github.io/orylunex/docs/latest/"
 Repository = "https://github.com/thanhtham010891/orylunex"
 Changelog = "https://github.com/thanhtham010891/orylunex/blob/main/CHANGELOG.md"
 Issues = "https://github.com/thanhtham010891/orylunex/issues"
