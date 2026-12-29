@@ -10,7 +10,9 @@ export const proposalsApi = {
     json<Proposal[]>(`/api/proposals${qs({ project, person: person ? "true" : undefined })}`, { signal }),
   ofTask: (task: number, signal?: AbortSignal) => json<Proposal[]>(`/api/proposals${qs({ task })}`, { signal }),
   one: (id: number, signal?: AbortSignal) => json<ProposalDetail>(`/api/proposals/${id}`, { signal }),
-  approve: (id: number) => json<Proposal>(`/api/proposals/${id}/approve`, send("POST")),
+  /** `note`: what its proposer reads with the approval, if anything. */
+  approve: (id: number, note?: string) =>
+    json<Proposal>(`/api/proposals/${id}/approve`, send("POST", note ? { note } : undefined)),
   sendBack: (id: number, reason: string) => json<Proposal>(`/api/proposals/${id}/send-back`, send("POST", { reason })),
 };
 
@@ -48,7 +50,11 @@ export const useProposal = (id: number, enabled: boolean, gone: boolean) =>
  * at the proposal any more. So does sending back. */
 export function useApprove() {
   const invalidate = useInvalidateAll();
-  return useMutation({ mutationFn: proposalsApi.approve, networkMode: "always", onSettled: invalidate });
+  return useMutation({
+    mutationFn: ({ id, note }: { id: number; note?: string }) => proposalsApi.approve(id, note),
+    networkMode: "always",
+    onSettled: invalidate,
+  });
 }
 
 export function useSendBack() {

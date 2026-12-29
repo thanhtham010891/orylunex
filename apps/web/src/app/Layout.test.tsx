@@ -29,11 +29,15 @@ function open(confirmed: boolean) {
   return { news, read, asked: (path: string) => calls.filter((c) => c.path === path).length };
 }
 
+/** Noon in UTC: the same day in the zone of the machine and in the one of the settings, or all is read again once they
+ * are loaded, as on a new day. */
+const NOON = new Date("2026-12-15T12:00:00Z");
+
 describe("Layout", () => {
   afterEach(() => vi.useRealTimers());
 
   it("follows what is recorded, whatever the page", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: NOON });
     vi.stubGlobal("scrollTo", vi.fn());
     const { news, read } = open(true);
     // Off the interval's beat, so that each answer has come when it is looked for.
@@ -45,7 +49,7 @@ describe("Layout", () => {
   });
 
   it("goes on asking how much waits in a hidden tab, and nothing else", async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: NOON });
     vi.stubGlobal("scrollTo", vi.fn());
     const { asked } = open(true);
     await act(() => vi.advanceTimersByTimeAsync(1000));

@@ -688,8 +688,9 @@ export interface paths {
     put?: never;
     /**
      * Approve
-     * @description Agree: its changes are made now, as its proposer's. When they no longer can be as proposed, nothing changes
-     *     and its state is `void`, with the reason. 409 if it was already decided, or while the agents are paused.
+     * @description Agree, with a note its proposer reads, if any: its changes are made now, as its proposer's. When they no
+     *     longer can be as proposed, nothing changes and its state is `void`, with the reason. 409 if it was already
+     *     decided, or while the agents are paused.
      */
     post: operations["approve_api_proposals__proposal_id__approve_post"];
     delete?: never;
@@ -1823,6 +1824,15 @@ export interface components {
        */
       answer: string;
     };
+    /** ApproveIn */
+    ApproveIn: {
+      /**
+       * Note
+       * @description What its proposer should know
+       * @default
+       */
+      note: string;
+    };
     /** AttachmentOut */
     AttachmentOut: {
       /** Content Type */
@@ -2725,8 +2735,9 @@ export interface components {
     /**
      * ProposalOut
      * @description A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
-     *     its call is no longer kept). `reason`: of one sent back or void.
-     *     `not_tried`: what its proposer says nobody ran or looked at, if anything.
+     *     its call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if
+     *     any, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran
+     *     or looked at, if anything.
      */
     ProposalOut: {
       /**
@@ -4986,7 +4997,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["ApproveIn"] | null;
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {

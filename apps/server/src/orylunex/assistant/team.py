@@ -266,7 +266,8 @@ class Team:
                 ' a person: `kind: "person"`). As a PM, the questions your team asked you (`questions_for_you`, the'
                 " oldest first, with the `question_id` that `answer_question` takes, and `escalates_at`, when it goes"
                 " to the people if you have not answered), and your proposals that wait or were decided lately"
-                " (`proposals`, with the `reason` of one sent back or void; `get_proposal` shows one in full)."
+                " (`proposals`, with the `reason` of one sent back or void, which of one `applied` is the note a"
+                " person approved it with, to heed in that work; `get_proposal` shows one in full)."
                 " The comments that call you (`mentioned_you`): any other comment is not a request to you.",
                 MyWorkInput,
                 self.my_work,

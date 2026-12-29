@@ -2,7 +2,7 @@
   "note": "Line coverage (%) of each top-level folder of src/ that pnpm run test:coverage must not go below; a new folder needs its entry. Raise it when coverage rises; never lower it without saying why in the commit.",
   "linesPercent": {
     "app": 89.61,
-    "features": 93.95,
+    "features": 93.97,
     "shared": 97.63
   }
 }

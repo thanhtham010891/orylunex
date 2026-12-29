@@ -40,9 +40,9 @@ def people(db, tmp_path, clock):
 
 @pytest.fixture
 def approve(people):
-    def run(proposal_id):
+    def run(proposal_id, note=""):
         with acting(actor_ref(people.actors.get(1))):
-            return people.proposals.approve(proposal_id)
+            return people.proposals.approve(proposal_id, note)
 
     return run
 
@@ -243,6 +243,15 @@ def test_a_field_changed_in_between_voids_it_and_a_new_assignee_does_not(service
     assert stored() == before
     [mine] = do("my_work")["proposals"]
     assert (mine["state"], mine["reason"], mine["decided_by"]["kind"]) == ("void", reason, "person")
+
+
+def test_a_note_stays_readable_beside_what_voided_the_proposal(services, goal, do, approve):
+    held = do("update_tasks", **move(goal))
+    services.tasks.update(goal.id, due=date(2026, 12, 22))
+    decided = approve(held["proposal"], "Tell the shop")
+    fault = f"The due of task {goal.id} is no longer as it was when this was proposed"
+    assert (decided.state, decided.reason) == (State.VOID, f"{fault}\n\nApproved with the note: Tell the shop")
+    assert do("my_work")["proposals"][0]["reason"] == decided.reason
 
 
 def test_a_text_changed_in_between_voids_the_end_of_a_milestone(services, goal, do, approve):

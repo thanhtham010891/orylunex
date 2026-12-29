@@ -27,6 +27,9 @@ The form of the database is the one of 0.2.1.
   It refuses while `orylunex mcp` or an `orylunex serve` in a terminal uses the same database, and while
   `orylunex orbit` runs. To come to this version,
   run the install command as before.
+- **Approve with a note.** Beside **Approve** on **Waiting for you**, a second button takes a text for the agent, such as
+  what to look out for in this work. The agent reads it with your approval. It counts for this time only: what should
+  always hold belongs in the project's description.
 - `orylunex orbit` does not start, and stops, while its sessions could read the backups in `backups_folder`: it says what
   to add to `orbit.toml`. A file that Start orbit writes from now on names them already. Restart
   `orylunex mcp --transport http` after the upgrade too: one of an older version does not tell the runner.
