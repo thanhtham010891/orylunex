@@ -47,7 +47,8 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.8,<0.13"]
+# The uv of release.yml must be in this range: it then builds with the uv_build inside it (scripts/release.sh).
+requires = ["uv_build>=0.8,<0.15"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
