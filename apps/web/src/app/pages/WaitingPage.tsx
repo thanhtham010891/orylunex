@@ -1,6 +1,6 @@
 import { useProjects } from "../../features/projects";
 import { useProposalsForPeople, WaitingProposals } from "../../features/proposals";
-import { WaitingQuestions } from "../../features/questions";
+import { NotifyButton, WaitingQuestions } from "../../features/questions";
 import { PageHeader } from "../../shared/ui/Feedback";
 import { useScope } from "./scope";
 
@@ -14,6 +14,7 @@ export function WaitingPage() {
         title="Waiting for you"
         crumbs={crumbs}
         subtitle="What the agents propose or ask, the oldest first. Each waits for everyone, until one of you answers."
+        actions={<NotifyButton />}
       />
       <div key={project} className="grid gap-3">
         <WaitingProposals project={project} of={of} />

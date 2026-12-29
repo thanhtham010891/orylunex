@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { focusManager, useQuery } from "@tanstack/react-query";
 import { act, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeSettings } from "../features/settings/testing";
@@ -9,7 +9,7 @@ import { Layout } from "./Layout";
 
 function open(confirmed: boolean) {
   const news = { id: 5 };
-  fakeApi({
+  const calls = fakeApi({
     "GET /api/settings": () => makeSettings({ confirmed }),
     "GET /api/projects": () => [],
     "GET /api/questions/counts": () => [],
@@ -26,7 +26,7 @@ function open(confirmed: boolean) {
       <Shown />
     </>,
   );
-  return { news, read };
+  return { news, read, asked: (path: string) => calls.filter((c) => c.path === path).length };
 }
 
 describe("Layout", () => {
@@ -42,6 +42,18 @@ describe("Layout", () => {
     news.id = 6;
     await act(() => vi.advanceTimersByTimeAsync(LIVE_EVERY_MS));
     expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("goes on asking how much waits in a hidden tab, and nothing else", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("scrollTo", vi.fn());
+    const { asked } = open(true);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    const before = [asked("/api/questions/counts"), asked("/api/activity/latest")];
+    act(() => focusManager.setFocused(false));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    act(() => focusManager.setFocused(undefined));
+    expect([asked("/api/questions/counts"), asked("/api/activity/latest")]).toEqual([(before[0] ?? 0) + 1, before[1]]);
   });
 
   it("offers to set the time zone on Home until the settings are saved once", async () => {
