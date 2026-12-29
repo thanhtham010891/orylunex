@@ -138,11 +138,13 @@ describe("Comments", () => {
     const send = screen.getByRole("button", { name: "Comment" });
     expect((send as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(box, { target: { value: "Looks good" } });
+    box.style.height = "300px"; // dragged by hand
     // Sent from its preview, the box opens on Write again, ready for the next one.
     fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
     fireEvent.click(send);
     expect(await screen.findByText("Looks good")).toBeTruthy();
     expect((box as HTMLTextAreaElement).value).toBe("");
+    expect(box.style.height).toBe("");
     await waitFor(() => expect(screen.getByRole("tab", { name: "Write" }).getAttribute("aria-selected")).toBe("true"));
     expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ body: "Looks good" }]);
   });
@@ -153,8 +155,10 @@ describe("Comments", () => {
       "POST /api/tasks/1/comments": () => ({ status: 404, body: { detail: "Task 1 not found" } }),
     });
     renderApp(<Comments task={{ id: 1 }} />);
-    fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "x".repeat(10_001) } });
-    expect(screen.getByText(/At most 10,000 characters: remove 1/)).toBeTruthy();
+    expect(screen.getByText(/ 0\/50,000/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "x".repeat(50_001) } });
+    expect(screen.getByText(/At most 50,000 characters: remove 1/)).toBeTruthy();
+    expect(screen.getByText(/50,001\/50,000/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "late" } });
     fireEvent.click(screen.getByRole("button", { name: "Comment" }));
     expect(await screen.findByText(/Could not comment/)).toBeTruthy();

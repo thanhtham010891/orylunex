@@ -48,6 +48,11 @@ log = logging.getLogger(__name__)
 # handlers of a stateless HTTP request get no headers from the SDK, so this is how they find the agent.
 current_session: ContextVar[AgentSession] = ContextVar("current_session")
 
+RESULT_CHARACTERS = 200_000
+"""How long an answer Claude Code hands to the model as it is. A longer one it saves to a file, and the sessions of
+`orylunex orbit` may not read there. Without this it is 50,000: a Brief alone, or a description with a long comment, is
+more."""
+
 Resolve = Callable[[], Awaitable[AgentSession]]
 
 
@@ -62,6 +67,7 @@ def describe(tool: OwnTool[Any]) -> Tool:
             idempotent_hint=False if tool.writes else None,
             open_world_hint=False,
         ),
+        _meta={"anthropic/maxResultSizeChars": RESULT_CHARACTERS},
     )
 
 

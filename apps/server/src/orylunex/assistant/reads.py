@@ -7,13 +7,14 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, StrictBool, StrictInt, StrictStr
 
-from orylunex.actors.models import Actor
+from orylunex.actors.models import Actor, ActorKind
 from orylunex.assistant.access.binding import Access
 from orylunex.assistant.access.membership import Membership
 from orylunex.assistant.access.refs import ProjectCode, StatusRef, TaskRef
 from orylunex.assistant.access.view import MAX_SESSION_COMMENTS, MemberView
 from orylunex.assistant.toolbox import Tool
 from orylunex.assistant.views import (
+    MAX_COMMENT_SHOWN,
     actor_view,
     attachment_view,
     comment_view,
@@ -34,8 +35,9 @@ MAX_OVERDUE = 10
 MAX_FILTER_PROJECTS = 20
 HISTORY_ENTRIES = 10
 COMMENTS = 5
-SESSION_COMMENT_CHARACTERS = 40_000
-"""What a session of one task reads of its comments at once: they are its only memory, and longer answers are cut."""
+COMMENT_CHARACTERS = 40_000
+"""How much of the comments of a task one answer holds, but for a single longer one: longer answers are cut. To a
+session of one task they are its only memory."""
 HOLIDAYS_AHEAD = timedelta(days=90)
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 COMMENTED = "commented"  # the history's comments, read apart (comments/service.py)
@@ -211,7 +213,7 @@ class Reads:
                 ],
                 "questions_left_out": question_count - len(questions) or None,
                 "attachments": [attachment_view(a, zone) for a in attachments],
-                "comments": [comment_view(e, zone, whole=self._own(data.id)) for e in comments],
+                "comments": [comment_view(e, zone, whole=self._whole(data.id, e)) for e in comments],
                 "comments_left_out": comments_left or None,
                 "comments_next_offset": comments_next,
                 "history": [event_view(e, zone) for e in events],
@@ -223,21 +225,26 @@ class Reads:
         """Whether the calling session works on this task alone."""
         return self._a.scope == task_id
 
+    def _whole(self, task_id: int, comment: TaskEvent) -> bool:
+        """Whether a comment is read in full: those of people, and all of the calling session's own task."""
+        return self._own(task_id) or (comment.actor or {}).get("kind") == ActorKind.HUMAN
+
     def _comments(self, data: GetTaskInput) -> tuple[list[TaskEvent], int, int | None]:
-        """The comments to show, how many are left out after them, and where the next ones start. The newest ones; for
-        the session of the task, those of people first, as many as fit in SESSION_COMMENT_CHARACTERS."""
-        start = data.comments_offset
-        if not self._own(data.id):
-            found, total = self._a.view.comments(data.id, start + COMMENTS)
-            shown = found[start:]
+        """The comments to show, as many as fit in COMMENT_CHARACTERS, how many are left out after them, and where the
+        next ones start. The newest ones, COMMENTS at most; for the session of the task all, those of people first."""
+        start, view = data.comments_offset, self._a.view
+        if self._own(data.id):
+            found, total = view.session_comments(data.id)
         else:
-            found, total = self._a.view.session_comments(data.id)
-            shown, characters = [], 0
-            for event in found[start:]:
-                characters += len(str(event.changes.get("body", "")))
-                if shown and characters > SESSION_COMMENT_CHARACTERS:
-                    break
-                shown.append(event)
+            found, total = view.comments(data.id, start + COMMENTS)
+        shown: list[TaskEvent] = []
+        characters = 0
+        for event in found[start:]:
+            length = len(str(event.changes.get("body", "")))
+            characters += length if self._whole(data.id, event) else min(length, MAX_COMMENT_SHOWN)
+            if shown and characters > COMMENT_CHARACTERS:
+                break
+            shown.append(event)
         left = max(0, total - start - len(shown))
         return shown, left, start + len(shown) if left and shown else None
 
@@ -314,8 +321,9 @@ class Reads:
                 "One task in full: description, who it is assigned to, the tasks it is blocked by, the tasks it"
                 " blocks, the tasks its description mentions as #12 and those that mention it, its newest questions"
                 ' with their answers and who gave them (`answered_by`: an agent, or a person: `kind: "person"`),'
-                " its newest comments (the next ones with `comments_offset`) and its last changes. Tasks of projects"
-                ' you are not in are only counted (`*_outside`), or shown as {"outside": true} in the history.',
+                " its newest comments (those of people in full; the next ones with `comments_offset`) and its last"
+                " changes. Tasks of projects you are not in are only counted (`*_outside`), or shown as"
+                ' {"outside": true} in the history.',
                 GetTaskInput,
                 self.get_task,
             ),

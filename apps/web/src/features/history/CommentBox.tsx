@@ -32,7 +32,9 @@ export function CommentBox({ taskId, files, agents }: { taskId: number; files?: 
       onSuccess: () => {
         setBody("");
         // The button is off again, and would drop the focus: to the box, for the next comment.
-        form.current?.querySelector("textarea")?.focus();
+        const box = form.current?.querySelector("textarea");
+        box?.style.removeProperty("height"); // one dragged by hand no longer follows its text
+        box?.focus();
       },
     });
   }
@@ -42,7 +44,8 @@ export function CommentBox({ taskId, files, agents }: { taskId: number; files?: 
       <MarkdownField
         aria-label="Comment"
         placeholder="Write a comment (markdown; # mentions a task, @ calls an agent)…"
-        className="input min-h-16 resize-y py-2 text-[13px]"
+        // As the editor of a description: as high as its text.
+        className="input max-h-[70vh] min-h-16 resize-y py-2 [field-sizing:content]"
         rows={2}
         value={body}
         mentions={mentions}
@@ -55,7 +58,10 @@ export function CommentBox({ taskId, files, agents }: { taskId: number; files?: 
       />
       {over && <p className="text-[13px] text-danger">{over}</p>}
       {add.error && <p className="text-[13px] text-danger">Could not comment. {describeError(add.error)}</p>}
-      <div className="flex justify-end">
+      <div className="flex items-center justify-end gap-3">
+        <span className="text-xs text-muted">
+          Ctrl+Enter to send · {body.length.toLocaleString("en-US")}/{LIMITS.comment.toLocaleString("en-US")}
+        </span>
         <button type="submit" className="btn btn-primary btn-sm" disabled={empty || add.isPending}>
           {add.isPending ? "Commenting…" : "Comment"}
         </button>

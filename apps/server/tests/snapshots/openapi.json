@@ -835,7 +835,7 @@
         "properties": {
           "body": {
             "description": "Markdown",
-            "maxLength": 10000,
+            "maxLength": 50000,
             "title": "Body",
             "type": "string"
           }

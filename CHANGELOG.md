@@ -30,6 +30,9 @@ The form of the database is the one of 0.2.1.
 - **Approve with a note.** Beside **Approve** on **Waiting for you**, a second button takes a text for the agent, such as
   what to look out for in this work. The agent reads it with your approval. It counts for this time only: what should
   always hold belongs in the project's description.
+- **Long comments.** The box of a comment grows with its text, as the editor of a description does, and a comment takes
+  50,000 characters instead of 10,000. A PM reads the comments of people in full. Until now it saw the first 2,000
+  characters of each.
 - `orylunex orbit` does not start, and stops, while its sessions could read the backups in `backups_folder`: it says what
   to add to `orbit.toml`. A file that Start orbit writes from now on names them already. Restart
   `orylunex mcp --transport http` after the upgrade too: one of an older version does not tell the runner.
