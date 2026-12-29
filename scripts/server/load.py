@@ -51,6 +51,7 @@ def start_server(db: Path, port: int) -> tuple[subprocess.Popen[bytes], dict[str
         **os.environ,
         "ORYLUNEX_DB": str(db),
         "ORYLUNEX_SCHEDULER_INTERVAL": "0",
+        "ORYLUNEX_BACKUPS_KEPT": "0",
         "ORYLUNEX_SLOW_REQUEST_MS": "60000",
     }
     command = [sys.executable, "-m", "uvicorn", "orylunex.app:create_app", "--factory", "--host", HOST]

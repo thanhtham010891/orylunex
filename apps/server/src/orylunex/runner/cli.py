@@ -16,7 +16,7 @@ from orylunex.runner import git
 from orylunex.runner.choose import View, members
 from orylunex.runner.git import GitError, Repo, can_merge
 from orylunex.runner.loop import Runner
-from orylunex.runner.orbitfile import Team, load
+from orylunex.runner.orbitfile import Team, load, not_named
 from orylunex.runner.owner import HELP, Owner, in_lines, listen, plain
 from orylunex.runner.places import StuckError
 from orylunex.runner.probe import tried_with, try_sandbox, version_of
@@ -176,6 +176,8 @@ def _check_project(runner: Runner) -> View:
         raise InvalidError(f"{team.server}: {exc}. Is `orylunex mcp --transport http` running?") from None
     if "pm" not in answer or "team" not in answer:
         raise InvalidError(f"The lead of {team.path} is not the PM of {team.project} any more: give it that role there")
+    if wrong := not_named(team, answer.get("private_folders")):
+        raise InvalidError(wrong)
     return answer
 
 

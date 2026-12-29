@@ -123,7 +123,10 @@ def one_command(text: str, what: str) -> list[str]:
 
 def on_this_machine(server: str) -> bool:
     """Whether an address is this machine's own: also by its name, or by its address on a network."""
-    host = urlsplit(server).hostname or ""
+    return is_this_machine(urlsplit(server).hostname or "")
+
+
+def is_this_machine(host: str) -> bool:
     if host == "localhost":
         return True
     with suppress(ValueError):

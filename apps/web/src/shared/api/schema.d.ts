@@ -207,6 +207,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/backups": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Backups */
+    get: operations["get_backups_api_backups_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/join": {
     parameters: {
       query?: never;
@@ -1822,6 +1839,23 @@ export interface components {
       size: number;
       /** Task Id */
       task_id: number;
+    };
+    /**
+     * BackupsOut
+     * @description `kept`: how many daily backups are kept, 0 when none is made. `latest`: the day of the newest, null when none is
+     *     known. `missing_files`: the attached files it names and does not have. `problem`: why today has none.
+     */
+    BackupsOut: {
+      /** Folder */
+      folder: string;
+      /** Kept */
+      kept: number;
+      /** Latest */
+      latest: string | null;
+      /** Missing Files */
+      missing_files: number;
+      /** Problem */
+      problem: string | null;
     };
     /** BaselineSavedOut */
     BaselineSavedOut: {
@@ -4064,6 +4098,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_backups_api_backups_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BackupsOut"];
         };
       };
     };

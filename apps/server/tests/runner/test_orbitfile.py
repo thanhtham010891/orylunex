@@ -1,11 +1,12 @@
 import argparse
+import json
 from pathlib import Path
 
 import pytest
 
 from orylunex.core.errors import InvalidError
 from orylunex.runner import cli
-from orylunex.runner.orbitfile import load, parse
+from orylunex.runner.orbitfile import load, not_named, parse
 from orylunex.runner.session import allowed_tools, environment
 
 
@@ -41,6 +42,33 @@ def test_a_file_becomes_a_team(make_team):
 def test_what_is_refused(make_team, more):
     with pytest.raises(InvalidError):
         make_team(more)
+
+
+def test_a_folder_of_backups_the_sessions_could_read(make_team, tmp_path, monkeypatch):
+    disk, home = tmp_path / "disk", tmp_path / "home"
+    copies, at_home = disk / "orylunex-1", home / ".orylunex" / "copies"
+    for folder in (copies / "x", at_home):
+        folder.mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(disk)
+    monkeypatch.setenv("HOME", str(home))
+
+    def said(folder, *private, opened=()):
+        named = f"private_paths = {json.dumps(['/work/data', *map(str, private)])}"
+        text = f"allow_read = {json.dumps([*map(str, opened)])}"
+        return not_named(make_team(text, named=named), [str(folder)])
+
+    assert "private_paths" in said(copies)
+    assert said(copies, disk) == said(copies, copies) == said(at_home) == ""
+    assert "private_paths" in said(copies, link)  # the sandbox may close the link alone
+    assert "allow_read" in said(copies, disk, opened=[copies / "x"])
+    assert said(tmp_path / "unplugged") == ""  # not connected, or the path of a container
+    monkeypatch.setattr("orylunex.runner.orbitfile.on_this_machine", lambda _server: False)
+    assert said(copies) == ""
+
+
+def test_an_answer_without_folders_asks_for_nothing(make_team):
+    assert not_named(make_team(), None) == ""
 
 
 @pytest.mark.parametrize(

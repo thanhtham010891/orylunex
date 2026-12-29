@@ -392,6 +392,7 @@ def test_the_backup_holds_writes_still_in_the_write_ahead_log(tmp_path):
     try:
         _add_project(db, "In the log")
         assert (tmp_path / "o.db-wal").stat().st_size > 0  # not yet moved into the .db file
+        (tmp_path / "backup").mkdir()
         db.backup(tmp_path / "backup" / "copy.db")
         with pytest.raises(FileExistsError):
             db.backup(tmp_path / "backup" / "copy.db")

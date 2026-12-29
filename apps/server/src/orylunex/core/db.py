@@ -6,7 +6,7 @@ import sqlite3
 import stat
 import threading
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -49,6 +49,11 @@ def _check_compatible(conn: sqlite3.Connection, path: Path | str) -> None:
             f"{path} was created by a newer version of Orylunex (schema {version}, this version knows"
             f" {SCHEMA_VERSION})."
         )
+
+
+def open_copy(path: Path) -> sqlite3.Connection:
+    # For a file nobody writes, such as a backup, of any version. SQLite writes nothing beside it either.
+    return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
 
 
 class Database:
@@ -407,18 +412,18 @@ class Database:
         """Copy the database, committed writes still in the write-ahead log included, to a new file with SQLite's
         backup API. It runs while the server runs; a plain copy of the `.db` file could miss committed data.
 
-        The copy is written under a temporary name next to `destination` and checked, then linked to it: the
-        destination appears whole or not at all, and an existing file is never replaced (FileExistsError)."""
+        The copy is written beside `destination` under a temporary name, checked, then linked to it: it appears whole or
+        not at all, and replaces no file (FileExistsError). Its folder must exist: it may be on an unplugged disk."""
         target_path = Path(destination)
         if target_path.exists():
             raise FileExistsError(f"{target_path} exists already")
-        target_path.parent.mkdir(parents=True, exist_ok=True)
         partial = target_path.with_name(f".{target_path.name}.{secrets.token_hex(4)}.partial")
         try:
             # Created private, then given the source's permissions: the copy holds the same data.
             os.close(os.open(partial, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
             if self._on_file:
-                os.chmod(partial, stat.S_IMODE(self._path.stat().st_mode))
+                with suppress(PermissionError):  # a disk without permissions
+                    os.chmod(partial, stat.S_IMODE(self._path.stat().st_mode))
             target = sqlite3.connect(str(partial))
             try:
                 with self._lock:

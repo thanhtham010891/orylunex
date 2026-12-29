@@ -8,7 +8,7 @@ stops on 401: only a refused agent gets it; Orylunex busy, upgraded or failing i
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 import anyio
@@ -34,6 +34,7 @@ from orylunex.assistant.running import (
 from orylunex.assistant.server import current_session
 from orylunex.assistant.watch import TooManyError, Watch
 from orylunex.core.http import StrictBody
+from orylunex.core.machine import is_this_machine
 
 log = logging.getLogger("orylunex.assistant")
 
@@ -132,14 +133,28 @@ def with_its_own_token(route: Handler) -> Handler:
     return run
 
 
-def agent_routes(limiter: anyio.CapacityLimiter, presence: PresenceNotes, watch: Watch) -> list[Route]:
+def agent_routes(
+    limiter: anyio.CapacityLimiter,
+    presence: PresenceNotes,
+    watch: Watch,
+    private_folders: Callable[[], Sequence[str]] = tuple,
+) -> list[Route]:
     async def ready(request: Request) -> Response:
         try:
             code = project_code(one_each(request, frozenset({"project"}))["project"])
         except BadQuery:
             return JSONResponse(BAD_REQUEST, status_code=400)
         session = current_session.get()
-        found = await answer(lambda: session.ask("ready", {"project": code}), limiter)
+
+        def ask() -> str:
+            """With the folders of the backups for a runner on this machine, whose sessions must not read them
+            (runner/orbitfile.py). Another machine is not told a path of this one."""
+            text, folders = session.ask("ready", {"project": code}), private_folders()
+            if not folders or request.client is None or not is_this_machine(request.client.host):
+                return text
+            return json.dumps({**json.loads(text), "private_folders": list(folders)})
+
+        found = await answer(ask, limiter)
         if isinstance(found, Response):
             return found
         note = BackgroundTask(_note, presence, limiter, session)

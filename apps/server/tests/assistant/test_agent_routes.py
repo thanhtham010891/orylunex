@@ -42,6 +42,17 @@ def test_a_wrong_query_is_400(served, query):
     assert answer(client.get(f"/agent/ready?{query}", headers=agent("dev-bot"))) == (400, {"error": "bad request"})
 
 
+def test_a_runner_is_told_where_the_backups_are(served, services, work, gateway_of, clock):
+    client, agent, gateway = served
+    pm = agent()
+    assert "private_folders" not in ready(client, pm).json()
+    gateway.private_folders = lambda: ["/Volumes/Disk"]
+    for address, told in (("127.0.0.1", ["/Volumes/Disk"]), ("192.0.2.7", None)):  # only on this machine
+        app = build_app(gateway, frozenset({"localhost"}), clock=clock)
+        with TestClient(app, base_url="http://localhost", client=(address, 5000)) as asking:
+            assert ready(asking, pm).json().get("private_folders") == told
+
+
 def test_what_the_loops_asked_is_gone(served):
     client, agent, _ = served
     dev = agent("dev-bot")

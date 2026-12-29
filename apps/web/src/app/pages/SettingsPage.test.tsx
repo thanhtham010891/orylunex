@@ -36,6 +36,9 @@ function server() {
   const calls = fakeApi({
     "GET /api/settings": () => ({ body: state }),
     "GET /api/schedules": () => ({ body: [], total: 0 }),
+    "GET /api/backups": () => ({
+      body: { kept: 7, folder: "/data/backups", latest: "2026-12-12", missing_files: 0, problem: null },
+    }),
     "PUT /api/settings/default-statuses": ({ body }) => {
       const b = body as { version: number; statuses: { name: string; color: string; category: string }[] };
       const position: Record<string, number> = {};
@@ -67,6 +70,12 @@ function server() {
 const statusesSection = () => screen.getByRole("region", { name: "Statuses of new projects" });
 
 describe("SettingsPage: hints", () => {
+  it("shows an admin how the backups go", async () => {
+    server();
+    renderApp(<SettingsPage />);
+    expect(await screen.findByText(/kept in/)).toBeTruthy();
+  });
+
   it("says at once what today is in the zone and what a shorter retention does: read before changing", async () => {
     server();
     renderApp(<SettingsPage />);

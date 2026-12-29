@@ -1,7 +1,7 @@
 """HTTP route of Start orbit: `POST /api/projects/{id}/orbit-file`. The answer holds tokens: nothing of it, nor of the
 body, is logged."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Annotated, Any
 
 from fastapi import APIRouter
@@ -79,10 +79,10 @@ class OrbitFile(ResponseModel):
 
 
 def router(
-    launch: LaunchService, guarded: Guard, admin: Sequence[DependsParam], data_folders: Sequence[str]
+    launch: LaunchService, guarded: Guard, admin: Sequence[DependsParam], data_folders: Callable[[], Sequence[str]]
 ) -> APIRouter:
     """`admin`: the dependency that refuses anyone but an admin (app.py). `data_folders`: where this server keeps the
-    database and the attachments."""
+    database, the attachments and the backups, read at each request."""
     api = APIRouter(prefix="/api")
 
     @api.post("/projects/{project_id}/orbit-file", response_model=OrbitFile, dependencies=[*admin, *allow_query()])
@@ -98,7 +98,7 @@ def router(
             body.claude_config_dir,
         )
         lead = (body.lead.id, body.lead.version, body.lead.model)
-        written = guarded(lambda: launch.file(project_id, machine, lead, data_folders))
+        written = guarded(lambda: launch.file(project_id, machine, lead, data_folders()))
         return {"text": written.text, "filename": written.filename, "other_projects": written.other_projects}
 
     return api

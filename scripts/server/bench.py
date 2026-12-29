@@ -36,6 +36,7 @@ from orylunex.actors.repository import ActorRepository
 from orylunex.app import create_app
 from orylunex.core.text import search_key
 
+os.environ["ORYLUNEX_BACKUPS_KEPT"] = "0"  # no copy of the database beside the timed calls
 os.environ.setdefault("ORYLUNEX_SLOW_REQUEST_MS", "60000")  # the log would print every timed call
 BUDGET = Path(__file__).parents[2] / "apps" / "server" / "bench-budget.json"
 NOW = "2026-12-01T09:00:00+00:00"

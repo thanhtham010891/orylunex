@@ -1,11 +1,14 @@
 """Start orbit through the API: the orbit file, which the runner's own reader takes as it is."""
 
 import hashlib
+import json
 import socket
 import sqlite3
 import sys
+import tomllib
 
 import pytest
+from signing import SCRIPT_HEADERS, make_app, signed_in
 
 from orylunex.core.db import Database
 from orylunex.core.errors import InvalidError
@@ -75,6 +78,18 @@ def test_the_runner_reads_the_file_as_it_was_written(client, shop, tmp_path, cap
     assert team.lead.token not in caplog.text
     # On this machine, no session may read the folder of the database.
     assert str(tmp_path.resolve()) in team.private_paths
+
+
+def test_a_chosen_folder_of_backups_is_private_too(tmp_path, static_dir, clock):
+    disk = tmp_path / "disk"
+    path = tmp_path / "org" / "orylunex.db"
+    app = make_app(path, static_dir=static_dir, clock=clock)
+    # As `serve` leaves it once it made a folder there, also when the setting is gone since (orylunex/backups).
+    path.with_name("orylunex.db.backups").write_text(json.dumps([str(disk)]))
+    with signed_in(app, headers=SCRIPT_HEADERS) as client:
+        shop = client.post("/api/projects", json={"name": "Shop", "code": "SHP"}).json()
+        text = write(client, shop, choice(add(client, "pm", (shop, "pm")))).json()["text"]
+    assert str(disk.resolve()) in tomllib.loads(text)["private_paths"]
 
 
 @pytest.mark.parametrize("host", ["[::1]", "LOCALHOST"])

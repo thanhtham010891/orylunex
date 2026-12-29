@@ -4,7 +4,7 @@ adapters (assistant/server.py, assistant/http.py) turn their input into `Credent
 
 import json
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -182,8 +182,18 @@ class AgentSession:
 
 
 class AgentGateway:
-    def __init__(self, policy: ConnectionPolicy, maximum: int, features: FeaturesFactory, clock: Clock = utcnow):
-        """`maximum`: the changes the agents of a project may make per org day (assistant/ledger.py)."""
+    def __init__(
+        self,
+        policy: ConnectionPolicy,
+        maximum: int,
+        features: FeaturesFactory,
+        clock: Clock = utcnow,
+        private_folders: Callable[[], Sequence[str]] = tuple,
+    ):
+        """`maximum`: the changes the agents of a project may make per org day (assistant/ledger.py).
+        `private_folders`: the folders of its backups, read each time: an orbit file may not name them yet, so a
+        runner is told."""
+        self.private_folders = private_folders
         self._policy = policy
         self.maximum = maximum
         self._features = features

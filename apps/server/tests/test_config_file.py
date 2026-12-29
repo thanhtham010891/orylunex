@@ -47,6 +47,8 @@ def shown(capsys, folder, *args):
 EVERY_KEY = """
 files = "papers"
 max_files_mb = 0
+backups_kept = 3
+backups_folder = "copies"
 host = "localhost"
 port = 9000
 mcp_host = "::1"
@@ -79,6 +81,7 @@ def test_the_server_uses_the_file(folder, monkeypatch):
     assert (started["host"], started["port"]) == ("localhost", 9000)
     assert (app.db_path, app.files_dir) == (folder / "orylunex.db", folder / "papers")
     assert (app.max_files_bytes, app.scheduler_interval, app.slow_request_ms, app.read_connections) == (None, 0, 0, 0)
+    assert (app.backups_kept, app.backups_folder, app.backups_elsewhere) == (3, folder / "copies", True)
     assert (app.secure_cookies, app.trusted_proxy, app.mcp_url) == (True, "127.0.0.1", "http://10.8.0.1:9001")
     assert app.allowed_hosts == config.LOCAL_HOSTS | {"plan.example.com", "192.168.1.20", "fd00::1"}
 

@@ -53,6 +53,8 @@ export const keys = {
   schedulePreview: (rule: object | null, count: number, scheduleId?: number) =>
     ["schedule-preview", rule, count, scheduleId ?? "new"] as const,
   settings: ["settings"] as const,
+  /** How the daily backups go, in Settings. */
+  backups: ["backups"] as const,
   /** Who is signed in. */
   session: ["session"] as const,
   /** The invite and reset links that still work, in Settings → People. */
@@ -102,6 +104,7 @@ export const keys = {
  * latest version.
  */
 const IN_BACKGROUND = new Set<string>([
+  "backups",
   "session",
   "stats",
   "tags",

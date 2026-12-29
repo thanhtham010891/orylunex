@@ -1,5 +1,5 @@
 import { useIsAdmin } from "../../features/account";
-import { SettingsForm, SettingsSummary, useSettings } from "../../features/settings";
+import { BackupsCard, SettingsForm, SettingsSummary, useSettings } from "../../features/settings";
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { blockingError } from "../../shared/api/refresh";
 import { PageHeader, QueryError, SkeletonList } from "../../shared/ui/Feedback";
@@ -18,7 +18,10 @@ export function SettingsPage() {
       ) : blockingError(error, data) || !data ? (
         <QueryError error={error} what="Settings" />
       ) : admin ? (
-        <SettingsForm settings={data} />
+        <>
+          <SettingsForm settings={data} />
+          <BackupsCard />
+        </>
       ) : (
         <SettingsSummary settings={data} />
       )}
