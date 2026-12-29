@@ -1,0 +1,82 @@
+---
+// The headings of a page, looking as in the theme. Its own marks a heading only while it crosses the top of the
+// screen: after a jump, or on a page with a banner, the wrong one stays marked.
+const { toc } = Astro.locals.starlightRoute;
+const entries = toc?.items.flatMap((item) => [item, ...item.children.map((child) => ({ ...child, inner: true }))]);
+---
+
+{
+  entries && entries.length > 1 && (
+    <nav data-toc aria-labelledby="on-this-page">
+      <p id="on-this-page">{Astro.locals.t("tableOfContents.onThisPage")}</p>
+      {entries.map(({ slug, text, inner }) => (
+        <a href={`#${slug}`} class:list={{ inner }}>
+          {text}
+        </a>
+      ))}
+    </nav>
+  )
+}
+
+<script>
+  const nav = document.querySelector("[data-toc]");
+  const links = [...(nav?.querySelectorAll("a") ?? [])];
+  const headings = links.map((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))));
+  const mark = () => {
+    // The last heading above this line. At the end of the page, the one that was asked for, else the last of all.
+    const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 2 && scrollY > 0;
+    let current = 0;
+    headings.forEach((heading, i) => {
+      if (end || (heading && heading.getBoundingClientRect().top < 140)) current = i;
+    });
+    const asked = links.findIndex((link) => link.hash === location.hash);
+    if (end && asked >= 0 && (headings[asked]?.getBoundingClientRect().top ?? 0) >= 140) current = asked;
+    links.forEach((link, i) => (i === current ? link.setAttribute("aria-current", "true") : link.removeAttribute("aria-current")));
+    const here = links[current];
+    if (nav && here && (here.offsetTop < nav.scrollTop || here.offsetTop > nav.scrollTop + nav.clientHeight - 40)) {
+      nav.scrollTop = here.offsetTop - nav.clientHeight / 2;
+    }
+  };
+  if (links.length) {
+    addEventListener("scroll", () => requestAnimationFrame(mark), { passive: true });
+    addEventListener("resize", mark);
+    addEventListener("hashchange", mark);
+    mark();
+  }
+</script>
+
+<style>
+  nav {
+    position: sticky;
+    top: calc(var(--header-height) + 1px);
+    max-height: calc(100vh - var(--header-height) - 1px);
+    overflow: auto;
+    padding-block: 1rem 2.5rem;
+    scrollbar-width: none;
+  }
+  p {
+    margin: 0 0 0.875rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  a {
+    display: block;
+    width: fit-content;
+    margin-bottom: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.8rem;
+    line-height: 1.125rem;
+    text-decoration: none;
+  }
+  a:hover,
+  a[aria-current] {
+    color: var(--foreground);
+  }
+  a[aria-current] {
+    font-weight: 500;
+  }
+  .inner {
+    margin-left: 0.75rem;
+  }
+</style>

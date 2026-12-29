@@ -1,0 +1,102 @@
+/* What the theme (lucode-starlight) does not know: our type, and what only these pages have. */
+:root {
+  --content-max-width: 46rem;
+  --sidebar-width: 19.5rem;
+  --sl-font: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, monospace;
+}
+/* Lighter than the gray of the theme: these pages are full of names set as code. */
+:root[data-theme="light"] {
+  --gray-6: oklch(93.5% 0 0);
+}
+/* The theme gives the banner of an old version its text, not its ground: in the dark, white on white. */
+:root {
+  --sl-color-banner-bg: var(--muted);
+}
+/* The links to the previous and the next page: two long names are wider than a phone. */
+:root div.pagination-links {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+:root .pagination-links a {
+  height: auto;
+  white-space: normal;
+}
+/* The theme takes the focus ring away here. */
+:root header :is(a, button, select):focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+:root site-search button[data-open-modal] kbd {
+  color: var(--foreground);
+}
+code,
+pre {
+  font-variant-ligatures: none;
+}
+
+/* A name or a value is never cut in the middle; the table scrolls instead. */
+.sl-markdown-content td:first-child code {
+  white-space: nowrap;
+}
+
+/* An operation of the API: how it is called, before anything else of it. */
+.sl-markdown-content .route {
+  display: flex;
+  align-items: baseline;
+  gap: 0.8rem;
+  padding: 0.7rem 1.1rem;
+  border-radius: var(--radius);
+  background: var(--code-background);
+}
+.sl-markdown-content .route code {
+  padding: 0;
+  background: none;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.route b {
+  color: #4643c4;
+  font-size: 0.85rem;
+}
+.route [data-method="post"] {
+  color: #15703a;
+}
+.route :is([data-method="patch"], [data-method="put"]) {
+  color: #92500a;
+}
+.route [data-method="delete"] {
+  color: #c02a1a;
+}
+:root[data-theme="dark"] .route b {
+  color: #a9a8ff;
+}
+:root[data-theme="dark"] .route [data-method="post"] {
+  color: #6fdc98;
+}
+:root[data-theme="dark"] .route :is([data-method="patch"], [data-method="put"]) {
+  color: #f3c063;
+}
+:root[data-theme="dark"] .route [data-method="delete"] {
+  color: #ff8d7c;
+}
+
+.sl-markdown-content .shot {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+/* The two screenshots side by side in the README are a table there. */
+.sl-markdown-content table:has(.shot) {
+  display: table;
+  table-layout: fixed;
+}
+.sl-markdown-content table:has(.shot) :is(tr, td) {
+  border: 0;
+  background: none;
+}
+.sl-markdown-content table:has(.shot) td {
+  width: 50%;
+  padding: 0.25rem 0.5rem;
+}

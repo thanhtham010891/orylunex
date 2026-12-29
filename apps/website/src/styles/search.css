@@ -1,0 +1,189 @@
+/* The search box (Ctrl or ⌘ K). The theme leaves it as Starlight draws it: gray, with a box in a box. Here it is one line
+   to type in, which grows when there are results. `:root` is there to outweigh the theme's own rules. */
+:root site-search dialog {
+  overflow: hidden;
+  border: 0;
+  background: var(--background);
+  color: var(--foreground);
+}
+:root site-search dialog::backdrop {
+  background: rgb(0 0 0 / 0.35);
+  backdrop-filter: blur(2px);
+}
+:root[data-theme="dark"] site-search dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+/* The field may come a moment after the box, which then has the focus and is empty. */
+:root site-search dialog:focus-visible {
+  outline: none;
+}
+:root site-search .dialog-frame {
+  overflow: hidden;
+  min-height: 56px;
+  gap: 0;
+  padding: 0;
+}
+:root site-search button[data-close-modal] {
+  top: 0;
+  right: 0;
+  height: 56px;
+  padding: 0 16px;
+  color: var(--muted-foreground);
+  font-size: 15px;
+}
+
+:root #starlight__search .pagefind-ui__form::before {
+  top: 20px;
+  left: 20px;
+  width: 16px;
+  height: 16px;
+  background: var(--muted-foreground);
+}
+/* No ring: it is the only field, and the caret is in it. */
+:root #starlight__search .pagefind-ui__search-input {
+  height: 56px;
+  padding: 0 56px 0 48px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  color: var(--foreground);
+  font-size: 16px;
+}
+:root #starlight__search .pagefind-ui__search-input::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+:root #starlight__search .pagefind-ui__search-clear {
+  top: 12px;
+  right: calc(var(--sl-search-cancel-space) + 12px);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+:root #starlight__search .pagefind-ui__search-clear:hover {
+  background: var(--muted);
+}
+:root #starlight__search .pagefind-ui__search-clear::before {
+  background: var(--muted-foreground);
+}
+
+/* The results scroll, the line above them stays. */
+:root #starlight__search .pagefind-ui__drawer {
+  display: block;
+  overflow-y: auto;
+  max-height: calc(100dvh - 56px);
+  padding: 8px;
+  border-top: 1px solid var(--border);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+:root #starlight__search .pagefind-ui__results-area {
+  margin: 0;
+}
+:root #starlight__search .pagefind-ui__message {
+  height: auto;
+  padding: 6px 12px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 400;
+}
+:root #starlight__search .pagefind-ui__results {
+  padding: 0;
+}
+:root #starlight__search .pagefind-ui__results > * + * {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+:root #starlight__search .pagefind-ui__result-inner {
+  gap: 0;
+}
+:root #starlight__search .pagefind-ui__result-inner > .pagefind-ui__result-title,
+:root #starlight__search .pagefind-ui__result-nested {
+  padding: 8px 12px 8px 40px;
+  border-radius: 8px;
+  background: none;
+}
+:root #starlight__search .pagefind-ui__result-inner > .pagefind-ui__result-title::before {
+  left: 12px;
+  width: 16px;
+  background: var(--muted-foreground);
+  mask-size: 16px;
+}
+/* The lines of the tree: the indent says it already. */
+:root #starlight__search .pagefind-ui__result-nested::before {
+  content: none;
+}
+:root
+  #starlight__search
+  :is(.pagefind-ui__result-inner > .pagefind-ui__result-title, .pagefind-ui__result-nested):is(:hover, :focus-within) {
+  outline: none;
+  background: var(--muted);
+}
+:root
+  #starlight__search
+  :is(.pagefind-ui__result-inner > .pagefind-ui__result-title, .pagefind-ui__result-nested):has(:focus-visible) {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+:root #starlight__search .pagefind-ui__result-link {
+  outline: none;
+  color: var(--foreground);
+  font-size: 15px;
+  line-height: 1.4;
+}
+:root #starlight__search .pagefind-ui__result-nested .pagefind-ui__result-link {
+  font-size: 14px;
+  font-weight: 500;
+}
+:root #starlight__search .pagefind-ui__result-excerpt {
+  min-width: 0;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root #starlight__search mark {
+  color: var(--foreground);
+}
+:root #starlight__search .pagefind-ui__button {
+  height: 40px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: none;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
+}
+:root #starlight__search .pagefind-ui__button:hover {
+  background: var(--muted);
+}
+
+@media (min-width: 50rem) {
+  :root site-search dialog {
+    min-height: 0;
+    max-height: none;
+    margin-top: 12vh;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: 0 24px 64px -12px rgb(0 0 0 / 0.35);
+  }
+  :root #starlight__search .pagefind-ui__drawer {
+    max-height: min(32rem, 70vh);
+  }
+  :root site-search .dialog-frame:has(input:placeholder-shown)::after {
+    content: "Esc";
+    position: absolute;
+    top: 17px;
+    right: 16px;
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    line-height: 20px;
+  }
+}

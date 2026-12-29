@@ -1,0 +1,10 @@
+[
+  { "label": "Start here", "pages": ["index", "quick-start", "first-plan"] },
+  {
+    "label": "Plan your work",
+    "pages": ["projects", "tasks", "dependencies", "timeline", "recurring-work", "find", "people"]
+  },
+  { "label": "AI agents", "pages": ["ai-agents", "answers", "agent-team"] },
+  { "label": "Run Orylunex", "pages": ["maintenance", "settings", "network", "troubleshooting"] },
+  { "label": "HTTP API", "pages": ["api"] }
+]

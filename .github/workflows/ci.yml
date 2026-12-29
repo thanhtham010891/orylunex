@@ -1,14 +1,15 @@
 # The checks of scripts/, on pull requests into main and on main itself. It only reads the repository: no secret, no
 # deployment. The end-to-end tests are left out, as they take many minutes: run `pnpm -C apps/web run e2e` yourself.
+# The website has checks of its own, in website.yml.
 name: CI
 
 on:
   pull_request:
     branches: [main]
-    paths-ignore: ["**.md", "assets/**"]
+    paths-ignore: ["**.md", "assets/**", "apps/website/**"]
   push:
     branches: [main]
-    paths-ignore: ["**.md", "assets/**"]
+    paths-ignore: ["**.md", "assets/**", "apps/website/**"]
   workflow_dispatch: # by hand, from the Actions tab
 
 permissions:

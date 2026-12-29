@@ -1,0 +1,104 @@
+# The website (apps/website/): built from the released versions, and put on GitHub Pages when a release is published or when
+# its looks change on main. A pull request only builds it. It needs no secret.
+#
+# The settings of the repository must have GitHub Actions as the source of Pages, and the environment github-pages must let
+# both main and the tags v* deploy.
+name: Website
+
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths:
+      - "apps/website/**"
+      - "assets/**"
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .prettierrc.json
+      - .github/workflows/website.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/website/**"
+      - "assets/**"
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .prettierrc.json
+      - .github/workflows/website.yml
+      - README.md # these three are pages of the next version
+      - CHANGELOG.md
+      - SECURITY.md
+  workflow_dispatch: # by hand, from the Actions tab
+
+permissions:
+  contents: read
+
+# One at a time; a deployment that has begun is not cut off.
+concurrency:
+  group: website-${{ github.event_name == 'pull_request' && github.ref || 'live' }}
+
+# The actions are pinned to a commit: a tag can be moved. Nothing comes from a cache, which other runs can write to.
+jobs:
+  build:
+    name: Build it
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The looks and the newest guide are those of main, also for a release; the other words are those of the tags.
+          ref: ${{ github.event_name == 'release' && 'main' || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      # Its version is the packageManager of package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --filter ./apps/website
+      - run: pnpm run check
+        working-directory: apps/website
+      - name: Build the released versions, without the drafts
+        working-directory: apps/website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ORYLUNEX_SITE_TAGS=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1000 \
+            --json tagName --jq '.[].tagName')
+          export ORYLUNEX_SITE_TAGS
+          unset GH_TOKEN
+          # The README, the changelog and the API of a version come from its tag. A pull request is built as a version too,
+          # so that a mistake in them shows here, and not once it is released.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git tag v999.0.0
+            ORYLUNEX_SITE_TAGS="$ORYLUNEX_SITE_TAGS v999.0.0"
+          fi
+          pnpm run build
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.event_name != 'pull_request'
+        with:
+          path: apps/website/dist
+
+  # The only job that may publish, and it runs nothing of the repository.
+  deploy:
+    name: Put it on GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

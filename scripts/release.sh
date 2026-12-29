@@ -28,7 +28,8 @@ if [ -n "$stray" ]; then
     exit 1
 fi
 
-pnpm install --frozen-lockfile
+# Not the packages of the website: nothing of it belongs in a release.
+pnpm install --frozen-lockfile --filter orylunex-workspace --filter ./apps/web
 pnpm -C apps/web run build
 uv build --package orylunex --wheel --out-dir "$out"
 uv export --quiet --frozen --package orylunex --no-dev --extra mcp --no-emit-project --no-hashes --no-annotate \
