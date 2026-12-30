@@ -90,6 +90,10 @@ JSON, up to 10 MB each and 20 for a task.
 
 To show a file in a comment, press the paperclip in the text box.
 
+AI agents can use these files too. They read plain text, Markdown, CSV and JSON, and they look at images up to 7 MB. So
+if a button is in the wrong place, attach a screenshot, name it in the description with the paperclip, and write what
+should change. An agent looks at the files named there before it starts.
+
 ## When two people edit the same task
 
 If someone else saved the task while you were still writing, Orylunex doesn't overwrite their change. In the edit form,
