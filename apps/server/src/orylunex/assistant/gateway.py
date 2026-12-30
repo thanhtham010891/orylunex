@@ -23,7 +23,7 @@ from orylunex.assistant.policy import ConnectionPolicy
 from orylunex.assistant.prompts import Prompt, prompts
 from orylunex.assistant.repository import SeenMarks
 from orylunex.assistant.roles import tools_for
-from orylunex.assistant.toolbox import Tool, Toolbox, in_session
+from orylunex.assistant.toolbox import Answer, Tool, Toolbox, in_session
 from orylunex.core.clock import Clock, utcnow
 from orylunex.core.db import Database
 
@@ -163,17 +163,21 @@ class AgentSession:
         """The connection its calls use: presence is written there (assistant/presence.py)."""
         return self._toolbox.db
 
-    def call(self, name: str, arguments: dict[str, Any]) -> str:
-        """The answer of a tool as JSON text, or a ToolError. The memberships are read again inside the call."""
+    def answer(self, name: str, arguments: dict[str, Any]) -> Answer:
+        """The answer of a tool, or a ToolError. The memberships are read again inside the call."""
         return self._answer(name, arguments, internal=False)
+
+    def call(self, name: str, arguments: dict[str, Any]) -> str:
+        """The answer of a tool as JSON text, without an image."""
+        return self.answer(name, arguments).text
 
     def ask(self, name: str, arguments: dict[str, Any]) -> str:
         """The answer of an internal tool: for the routes of the runner only."""
         if self.of_a_runner:
             raise NotAllowedError("The token of a session does not open the routes of its runner")
-        return self._answer(name, arguments, internal=True)
+        return self._answer(name, arguments, internal=True).text
 
-    def _answer(self, name: str, arguments: dict[str, Any], *, internal: bool) -> str:
+    def _answer(self, name: str, arguments: dict[str, Any], *, internal: bool) -> Answer:
         try:
             return self._toolbox.call(name, arguments, scope=self.scope, internal=internal)
         except UpgradedError:

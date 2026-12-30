@@ -245,6 +245,9 @@ PLAIN = {
     "offset",
     "text",
     "next_offset",
+    "width",
+    "height",
+    "note",
     # the writes
     "saved",
     "project.name",

@@ -3,6 +3,7 @@ It uses the owner's subscription, never an API key."""
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -31,6 +32,8 @@ READING = ("Read", "Glob", "Grep", "mcp__orylunex")
 NO_KEY = ("none", "oauth")
 """What Claude Code says of the source of its API key when it uses the subscription."""
 MAX_LOG = 10_000_000
+_LONG_DATA = re.compile(rb'(?<=")[A-Za-z0-9+/]{2000,}={0,2}(?=\\?")')
+"""An image in the stream of a session: megabytes, which would end its log early."""
 GRACE = 10
 _LIMIT = ("usage limit", "hit your limit", "limit reached", "hit your session limit", "hit your weekly limit")
 _SERVICE = (
@@ -293,7 +296,8 @@ class Run:
             self.signal(signal.SIGKILL)
 
     def _logged(self, lines: Iterable[bytes]) -> Iterator[bytes]:
-        """The lines, each written to the log first. Without room for it, the log ends there and the lines go on."""
+        """The lines, each written to the log first, but for the data of images. Without room for it, the log ends
+        there and the lines go on."""
         with ExitStack() as opened:
             log = None
             try:
@@ -304,8 +308,9 @@ class Run:
             for raw in lines:
                 if log is not None and written < MAX_LOG:
                     try:
-                        log.write(raw)
-                        written += len(raw)
+                        kept = _LONG_DATA.sub(b"(data left out)", raw)
+                        log.write(kept)
+                        written += len(kept)
                     except OSError as exc:
                         self.log_lost, log = str(exc), None
                 yield raw

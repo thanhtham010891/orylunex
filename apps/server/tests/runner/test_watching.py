@@ -1,6 +1,7 @@
 """A session is watched to its end: a full disk, or an error of the runner's own, leaves none that nobody reads."""
 
 import errno
+import json
 import os
 import sys
 import threading
@@ -74,6 +75,16 @@ def test_a_full_disk_stops_the_log_and_not_the_reading(start, room):
     assert (outcome.end, outcome.said, outcome.tokens) == ("ok", "done", 7)
     assert len(log.lines) == room and log.tries == room + 1  # a log with holes would mislead
     assert "No space left" in run.log_lost
+
+
+def test_the_data_of_an_image_is_left_out_of_the_log(start, tmp_path):
+    shown = '{"type":"image","source":{"type":"base64","data":"%s"}}'
+    data = "aB3+" * 1_000 + "ab=="  # the lines are one argument of a command: Linux takes 128 KB
+    inside = json.dumps(shown)
+    run = start(shown % data, inside % data, "x" * 3000, OK)
+    assert wait_for_its_end(run).end == "ok"
+    kept = (tmp_path / "log").read_text().splitlines()
+    assert kept == [shown % "(data left out)", inside % "(data left out)", "x" * 3000, OK]
 
 
 def test_an_api_key_is_seen_without_a_log(start, tmp_path):

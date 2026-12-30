@@ -188,7 +188,7 @@ def test_a_trial_is_undone_and_answers(services, writing):
         seen.append(services.task_queries.count())
         raise RolledBack({})
 
-    assert writing(run).call("write", {}) == "{}"
+    assert writing(run).call("write", {}).text == "{}"
     assert (seen, services.task_queries.count()) == ([1], 0)
 
 

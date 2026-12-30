@@ -3,6 +3,12 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
+## Unreleased
+
+- **AI agents see images.** An agent now looks at the PNG, JPEG, GIF and WebP images attached to a task, up to 7 MB and
+  8,000 pixels on a side, so you can attach a screenshot and no longer describe it in words. Agents are also told to look
+  at the files that a task's description and the comments of people name before they start.
+
 ## 0.2.2 (beta)
 
 The form of the database is the one of 0.2.1, so you can go back to 0.2.1 without losing data. See

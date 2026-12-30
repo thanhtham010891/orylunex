@@ -143,7 +143,7 @@ def test_a_refusal_never_waits_for_a_running_tool_call(tmp_path, monkeypatch):
     one, two = ({"x-orylunex-agent": m.actor.public_id, "authorization": f"Bearer {m.token}"} for m in made)
     call = {"name": "find_tasks", "arguments": {}}
     started, finish, order = threading.Event(), threading.Event(), []
-    real = AgentSession.call
+    real = AgentSession.answer
 
     def held(self, name, arguments):
         order.append(self.membership.agent.name)
@@ -151,7 +151,7 @@ def test_a_refusal_never_waits_for_a_running_tool_call(tmp_path, monkeypatch):
         assert finish.wait(20)
         return real(self, name, arguments)
 
-    monkeypatch.setattr(AgentSession, "call", held)
+    monkeypatch.setattr(AgentSession, "answer", held)
     gateway = AgentGateway(SharedPolicy(tmp_path / "org.db"), 200, agent_features(tmp_path / "files"))
     try:
         with (

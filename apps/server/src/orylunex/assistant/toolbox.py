@@ -41,7 +41,7 @@ from orylunex.proposals.service import MergingError
 
 log = logging.getLogger("orylunex.assistant")
 
-__all__ = ["RolledBack", "Tool", "ToolError", "Toolbox", "about"]
+__all__ = ["Answer", "Image", "RolledBack", "Tool", "ToolError", "Toolbox", "WithImage", "about"]
 
 
 class RolledBack(Exception):
@@ -50,6 +50,27 @@ class RolledBack(Exception):
     def __init__(self, result: dict[str, Any]):
         super().__init__()
         self.result = result
+
+
+@dataclass(frozen=True)
+class Image:
+    content_type: str
+    content: bytes
+
+
+class WithImage(dict[str, Any]):
+    """The answer of a tool that shows an image: its fields are checked and sent as those of any other, the image after
+    them."""
+
+    def __init__(self, fields: dict[str, Any], image: Image):
+        super().__init__(fields)
+        self.image = image
+
+
+@dataclass(frozen=True)
+class Answer:
+    text: str  # JSON
+    image: Image | None = None
 
 
 @dataclass(frozen=True)
@@ -173,8 +194,8 @@ class Toolbox:
         self._ledger = ledger
         self._gate = gate
 
-    def call(self, name: str, arguments: dict[str, Any], *, scope: int | None = None, internal: bool = False) -> str:
-        """The answer of a tool as JSON text, or a ToolError. `scope`: the one task the calling session works on.
+    def call(self, name: str, arguments: dict[str, Any], *, scope: int | None = None, internal: bool = False) -> Answer:
+        """The answer of a tool, or a ToolError. `scope`: the one task the calling session works on.
         `internal`: the call is a route's, which reaches the internal tools, and only them."""
         tool = (self._internal if internal else self.tools).get(name)
         if tool is None:
@@ -199,7 +220,8 @@ class Toolbox:
             self._unexpected(name, exc)
         except Exception as exc:
             self._unexpected(name, exc)
-        return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        return Answer(text, result.image if isinstance(result, WithImage) else None)
 
     @property
     def db(self) -> Database:
