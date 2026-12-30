@@ -84,10 +84,10 @@ mcp_url = "http://192.168.1.20:8765"
 orylunex service install --mcp
 ```
 
-3. Do you prefer terminals? Then restart `orylunex serve`, run `orylunex mcp --transport http` in a second terminal, and
-   leave both open.
+If you prefer terminals, restart `orylunex serve` instead, run `orylunex mcp --transport http` in a second terminal, and
+leave both open.
 
-4. Add the agent, or give it a new token if you already added it. The dialog now also shows the settings for an agent on
+3. Add the agent, or give it a new token if you already added it. The dialog now also shows the settings for an agent on
    another machine. Copy those. The address in them ends in `/mcp`, which Orylunex adds to your `mcp_url`.
 
 :::caution[Warning]

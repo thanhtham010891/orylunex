@@ -71,8 +71,9 @@ The PM gives its tasks the tag that fits. You can tag a task yourself too.
 - A tag without a rule is only there to find tasks by.
 - If you rename a tag in the rules, change it on the older tasks too.
 
-To try the work, an agent has to be able to start it. In `orbit.toml`, list the commands it may run, and let it reach
-the ports of your machine if it should open a page there:
+To try the work, an agent has to be able to start it. The file `orbit.toml`, which you make in
+[Start the team](#start-the-team), already has these two lines. Change them there. The first lists the commands the agents
+may run, and the second lets them open a page on your machine:
 
 ```toml
 allowed_tools = ["Bash(npm run *)"]
