@@ -15,20 +15,34 @@ orylunex service install
 
 It now starts by itself, and again after a crash.
 
+If you use [`orylunex orbit`](agent-team.md) or have [agents on another
+machine](ai-agents.md#an-agent-on-another-machine), you also need the MCP server. AI agents reach Orylunex through it.
+If it already runs in a terminal, stop it there first. Then run both in the background:
+
+```bash
+orylunex service install --mcp
+```
+
+You can also do this later. The web app restarts then, and your data stays as it is.
+
 | Command                      | Does                                                        |
 | ---------------------------- | ----------------------------------------------------------- |
-| `orylunex service status`    | Says whether it runs, and at which address                  |
+| `orylunex service status`    | Shows what runs, and at which address                       |
 | `orylunex service restart`   | Restarts it, after a change of `config.toml`                |
 | `orylunex service stop`      | Stops it, until you start it, log in or restart the machine |
 | `orylunex service start`     | Starts it again                                             |
 | `orylunex service logs`      | Shows the last 100 lines of its log                         |
 | `orylunex service uninstall` | Removes it from the system. Your data stays                 |
 
+Each of them acts on both the web app and the MCP server, if you have both. To remove only the MCP server, run
+`orylunex service uninstall` and then `orylunex service install`.
+
 - On **macOS**, Orylunex starts when you log in. After a restart, nobody can reach it until you do.
 - On **Linux**, this needs systemd. Orylunex starts with the machine if your user is allowed to do that. If not,
   `install` prints the command that allows it. Without systemd, and in Docker, use `orylunex serve`.
 - It reads its [configuration](settings.md) from `config.toml` only, not from the variables of your terminal.
-- It does not run `orylunex mcp --transport http`. If you use that server, start it yourself in a terminal.
+- In the background, the agents of a project can make 1,000 changes a day. If yours need more, run the MCP server in a
+  terminal instead, with `orylunex mcp --transport http --max-changes 3000`.
 
 ## Where your data is
 
@@ -97,8 +111,8 @@ Don't copy `orylunex.db` by hand while Orylunex runs, because the copy can be in
 This puts an older copy of your data back. **You lose everything that was added or changed after that backup was made.**
 Your current data is not deleted, so you can change your mind.
 
-1. Stop Orylunex with `orylunex service stop`, or with Ctrl-C in its terminal. Stop `orylunex mcp` and `orylunex orbit`
-   too, and close the AI agents that use Orylunex. The command refuses while Orylunex or `orylunex mcp` runs,
+1. Stop Orylunex with `orylunex service stop`, or with Ctrl-C in its terminal. If you run `orylunex mcp` in a
+   terminal, stop that too. Stop `orylunex orbit` and close the AI agents that use Orylunex. The command refuses while Orylunex or `orylunex mcp` runs,
    but it can't see `orylunex orbit`.
 2. List the backups that Orylunex made:
 
@@ -185,8 +199,8 @@ orylunex upgrade
 ```
 
 3. It shows the newest version and a link to what changes. Read that, then type `yes`. Any other answer changes nothing.
-4. Without the service, start `orylunex serve` again. After that, start `orylunex mcp --transport http` and then
-   `orylunex orbit`, if you use them.
+4. What ran in the background is started again for you. Start the rest yourself, if you use it, in this order:
+   `orylunex serve`, `orylunex mcp --transport http`, `orylunex orbit`.
 
 The command downloads the new version and tries it first. Then it stops the service, makes a backup, installs the new
 version and starts the service again. If something fails on the way, it says what happened and starts the service again.
@@ -221,7 +235,8 @@ Sometimes you only have to install the older version again, and you lose nothing
 0.2.2 to 0.2.1 or 0.2.0. In other cases the newer version has changed how the database is built, and the older one
 refuses to open it. You then need the copy from before the upgrade.
 
-1. If it runs in the background, run `orylunex service uninstall`. Stop everything else that uses Orylunex, the agents
+1. If it runs in the background, run `orylunex service uninstall`. Don't skip this when you go back to 0.2.2 or older,
+   because those versions can't stop the MCP server in the background. Stop everything else that uses Orylunex, the agents
    too.
 2. Versions before 0.2.2 don't know `backups_kept` and `backups_folder`, and don't start while one of them is in
    `config.toml`. If you go back to such a version, take those lines out.

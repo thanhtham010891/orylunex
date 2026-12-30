@@ -32,7 +32,8 @@ If the Brief doesn't answer something, the agents [ask you](answers.md).
   works on that subscription and uses up its limits.
 - `git` 2.38 or later, and the repository of the project on the same machine.
 - Orylunex itself, running.
-- A second terminal in which `orylunex mcp --transport http` runs. The agents use it to reach Orylunex.
+- The MCP server of Orylunex. The agents use it to reach Orylunex. The first step of [Start the
+  team](#start-the-team) runs it.
 
 ## Write the Brief
 
@@ -80,7 +81,8 @@ localhost = true
 
 ## Start the team
 
-1. Run `orylunex mcp --transport http` in a terminal, and leave it open.
+1. Run the MCP server in the background with `orylunex service install --mcp`. If you run Orylunex in a terminal
+   instead, open a second one, run `orylunex mcp --transport http` there and leave it open.
 2. In the project's **Settings**, under **Team**, press **Add PM** and give it a name.
 3. More fields appear. Set **Teammates at once** and the models they may use, then press **Save limits**. The default is
    4 teammates. With more of them you reach the limits of your subscription sooner.

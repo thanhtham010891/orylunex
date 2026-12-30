@@ -62,8 +62,9 @@ Ten wrong passwords came from one address within a minute. Wait a minute and try
 
 - **"Unknown agent id or wrong token".** Look at the agent in **Settings** → **Agents**. If it is disabled, choose
   **Enable** in its **⋯** menu. Otherwise the token was replaced or not copied completely, so give the agent a new one.
-- **An agent on another machine gets no answer.** Check that `orylunex mcp --transport http` is running. It stops when
-  its terminal closes.
+- **An agent on another machine gets no answer.** Run `orylunex service status` on the machine of Orylunex. The line
+  **MCP server** says whether it runs, and what to type if it doesn't. One that you started in a terminal stops when that
+  terminal closes.
 - **The agent does not find the command.** Use the full path of `orylunex` in its settings. `which orylunex` shows it.
 - **It connects but sees no project.** No project has this agent as its project manager. Use **Edit projects** in
   **Settings** → **Agents**.

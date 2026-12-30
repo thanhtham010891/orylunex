@@ -31,7 +31,7 @@ This lists every setting, its value, and where the value comes from. If the file
 | ---------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `host`     | `"127.0.0.1"` | The address the web app listens on. The default is reached from this machine only                                                               |
 | `port`     | `8764`        | Its port                                                                                                                                        |
-| `mcp_host` | `"127.0.0.1"` | The address `orylunex mcp --transport http` listens on                                                                                          |
+| `mcp_host` | `"127.0.0.1"` | The address the MCP server for AI agents listens on                                                                                             |
 | `mcp_port` | `8765`        | Its port                                                                                                                                        |
 | `mcp_url`  | none          | The address at which agents reach that server, such as `"http://127.0.0.1:8765"`. The web app then also shows the settings of an agent for HTTP |
 
