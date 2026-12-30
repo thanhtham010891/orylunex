@@ -10,6 +10,10 @@ const visitor = async (browser: Browser) =>
 /** Ends the session of a page behind its back, as its end after 14 days does. */
 const endSession = (page: Page) => page.context().clearCookies();
 
+/** Sends the new task without a session. A request in the background can find its end first: the form to sign in is then
+ * over the button already, where a click of the mouse would wait for ever. */
+const sendForm = (page: Page) => page.getByRole("button", { name: "Create task" }).dispatchEvent("click");
+
 /** Whether the page needs no scrolling sideways. */
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
@@ -45,7 +49,7 @@ test("a form keeps what was typed when its person signs in again, and is empty f
   await title.fill("Half a thought");
 
   await endSession(mine);
-  await mine.getByRole("button", { name: "Create task" }).click();
+  await sendForm(mine);
   const overlay = mine.getByRole("dialog", { name: "Sign in again" });
   await expect(overlay).toContainText("Your session has ended.");
   await expect(overlay.getByLabel("Name")).toHaveValue(ADMIN.name);
@@ -56,7 +60,7 @@ test("a form keeps what was typed when its person signs in again, and is empty f
   await expect(title).toHaveValue("Half a thought");
 
   await endSession(mine);
-  await mine.getByRole("button", { name: "Create task" }).click();
+  await sendForm(mine);
   await fillSignIn(mine, { name, password: PHRASE });
   await expect(title).toHaveValue("");
   await mine.goto("/settings/account");

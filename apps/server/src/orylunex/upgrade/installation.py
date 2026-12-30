@@ -56,7 +56,11 @@ class Installation:
         except FileNotFoundError:
             raise UpgradeError(f"this Orylunex cannot upgrade itself: {why_not(folder)}") from None
         except (OSError, ValueError, KeyError, TypeError, StopIteration):
-            raise UpgradeError(f"{folder / RECEIPT} does not say how Orylunex was installed") from None
+            again = f"curl -LsSf {REPOSITORY}/releases/latest/download/{SCRIPT} | sh"
+            raise UpgradeError(
+                f"{folder / RECEIPT} does not say how Orylunex was installed. If install.sh did it, stop Orylunex and"
+                f' run "{again}" yourself'
+            ) from None
         if folder.name != "orylunex" or needed.keys() != {"orylunex"} or needed["orylunex"].keys() & NOT_A_WHEEL:
             raise UpgradeError(
                 "uv installed this Orylunex in another way than install.sh does, such as with more packages beside it."

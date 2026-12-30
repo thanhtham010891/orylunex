@@ -5,12 +5,14 @@ work; what you must do yourself is said here.
 
 ## Unreleased
 
-The form of the database is the one of 0.2.1.
+The form of the database is the one of 0.2.1, so you can go back to 0.2.1 without losing data. Follow
+"Go back to an older version" in the [README](README.md#later).
 
 - **The old text of a project's description.** The **History** tab beside the description now opens what each change
   replaced, with the lines that changed. **Restore the old text** puts it into the editor, and nothing changes until you
   save it. The newest 50 old texts of each project are kept. Those from before this version were never kept, and the tab
-  says so. AI agents do not read them.
+  says so. AI agents do not read them. A password that you delete from a description can still be read there by
+  everybody who signs in, so change it.
 - **A backup each day.** While it runs, Orylunex now copies the database and the attached files once a day into
   `backups/` next to the database, and keeps the newest 7. This is on without any setting. Look at the free space of
   your disk before you upgrade: seven copies of the database take seven times its size, and an attached file that you
@@ -18,24 +20,24 @@ The form of the database is the one of 0.2.1.
   changes how many there are, and `backups_kept = 0` turns them off. An admin sees in **Settings** when the newest was
   made, and why when one could not be. Older versions refuse a `config.toml` with these two lines.
 - **Go back to a backup with one command.** `orylunex restore` lists the backups that Orylunex made by itself, and
-  `orylunex restore <file>` puts one in the place of your data, with the attached files that are missing or damaged. It refuses while
-  Orylunex runs, checks the backup, says what will be lost, and asks. Your data of before is not deleted: it goes into a
-  folder beside the database, and the same command takes you back to it. Everybody signs in again afterwards.
-- **Upgrade with one command, from this version on.** `orylunex upgrade` finds the newest version, shows where its changes
-  are, and asks. It downloads the new version and starts it once on the side while Orylunex still runs. Then it stops the
-  service, makes a backup, installs, and starts the service again, also when something fails. It says how to go back.
-  It refuses while `orylunex mcp` or an `orylunex serve` in a terminal uses the same database, and while
-  `orylunex orbit` runs. To come to this version,
-  run the install command as before.
-- **Approve with a note.** Beside **Approve** on **Waiting for you**, a second button takes a text for the agent, such as
-  what to look out for in this work. The agent reads it with your approval. It counts for this time only: what should
+  `orylunex restore <file>` puts one in the place of your data, with the attached files that are missing or damaged. It
+  refuses while Orylunex runs, checks the backup, says what will be lost, and asks. Your data of before is not deleted:
+  it goes into a folder beside the database, and the same command takes you back to it. Everybody signs in again
+  afterwards.
+- **Upgrade with one command, from this version on.** `orylunex upgrade` finds the newest version, shows where its
+  changes are, and asks. It downloads the new version and starts it once on the side while Orylunex still runs. Then it
+  stops the service, makes a backup, installs, and starts the service again, also when something fails. It says how to
+  go back. It refuses while `orylunex mcp` or an `orylunex serve` in a terminal uses the same database, and while
+  `orylunex orbit` runs. To come to this version, run the install command as before.
+- **Approve with a note.** Beside **Approve** on **Waiting for you**, a second button takes a text for the agent, such
+  as what to look out for in this work. The agent reads it with your approval. It counts for this time only: what should
   always hold belongs in the project's description.
-- **Long comments.** The box of a comment grows with its text, as the editor of a description does, and a comment takes
-  50,000 characters instead of 10,000. A PM reads the comments of people in full. Until now it saw the first 2,000
-  characters of each.
-- `orylunex orbit` does not start, and stops, while its sessions could read the backups in `backups_folder`: it says what
-  to add to `orbit.toml`. A file that Start orbit writes from now on names them already. Restart
-  `orylunex mcp --transport http` after the upgrade too: one of an older version does not tell the runner.
+- **Long comments.** The box of a comment grows with its text, as the editor of a description does, and a comment of a
+  person takes 50,000 characters instead of 10,000. A PM reads the comments of people in full. Until now it saw the
+  first 2,000 characters of each.
+- `orylunex orbit` does not start, and stops, while its sessions could read the backups in `backups_folder`: it says
+  what to add to `orbit.toml`. A file that Start orbit writes from now on names them already. Restart `orylunex mcp
+  --transport http` after the upgrade too: one of an older version does not tell the runner.
 
 ## 0.2.1 (beta)
 

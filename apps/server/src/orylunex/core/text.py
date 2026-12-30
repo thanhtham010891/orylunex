@@ -50,6 +50,15 @@ def clean_optional(value: str | None, label: str, max_length: int) -> str:
     return value
 
 
+_JOINERS = "\u200c\u200d"
+
+
+def printable(text: str) -> str:
+    """Without what a terminal obeys, or a line of its own in a log: for names somebody else may have chosen. Every
+    space stays, and what joins letters or emoji, so that the path of a file can be copied."""
+    return "".join(c if c.isprintable() or c in _JOINERS or unicodedata.category(c) == "Zs" else "?" for c in text)
+
+
 def outside_code(text: str) -> str:
     """The text with its code blanked, as markdown shows it: what a mention may be read in."""
     return _CODE.sub(" ", text)

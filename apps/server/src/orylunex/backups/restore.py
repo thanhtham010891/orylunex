@@ -81,7 +81,7 @@ class Restore:
         """What a restore that was killed left, which had not replaced the database: whether there was anything, and the
         folders that hold what is nowhere else any more. Those stay."""
         scratch = Path(f"{self._draft}.now")
-        found = [p for base in (self._draft, scratch) for p in (base, *self._beside(base)) if p.exists()]
+        found = [p for base in (self._draft, scratch) for p in (base, *self._beside(base)) if os.path.lexists(p)]
         for path in found:
             path.unlink()
         name = f"{glob.escape(self._stem)}.before-restore-*"

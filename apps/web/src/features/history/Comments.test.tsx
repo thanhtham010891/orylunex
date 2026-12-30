@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Link } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeApi, renderApp } from "../../shared/test/render";
 import { makeTask } from "../tasks/testing";
 import { ActivityList } from "./ActivityList";
@@ -147,6 +147,27 @@ describe("Comments", () => {
     expect(box.style.height).toBe("");
     await waitFor(() => expect(screen.getByRole("tab", { name: "Write" }).getAttribute("aria-selected")).toBe("true"));
     expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ body: "Looks good" }]);
+  });
+
+  it("keeps what is typed while a comment is sent", async () => {
+    let answer = () => {};
+    const sent = new Promise<void>((done) => (answer = done));
+    fakeApi({ "GET /api/tasks/1/history": () => ({ total: 0, body: [] }) });
+    const now = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return now(url, init);
+      await sent;
+      return new Response(JSON.stringify({ ...at, id: 1 }), { status: 201 });
+    });
+    renderApp(<Comments task={{ id: 1 }} />);
+    const box = screen.getByLabelText<HTMLTextAreaElement>("Comment");
+    fireEvent.change(box, { target: { value: "First" } });
+    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    await screen.findByRole("button", { name: "Commenting…" });
+    fireEvent.change(box, { target: { value: "First, and more" } });
+    answer();
+    await screen.findByRole("button", { name: "Comment" });
+    expect(box.value).toBe("First, and more");
   });
 
   it("says why a comment was not sent", async () => {
