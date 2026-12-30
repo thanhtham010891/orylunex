@@ -23,7 +23,7 @@ Click a project in the sidebar to open its pages:
 | ------------------- | ---------------------------------------------------------------------------- |
 | **Overview**        | How the tasks stand, the description, and the reports of its agent           |
 | **Tasks**           | The tasks as a list, a board, a timeline or a calendar                       |
-| **Waiting for you** | What agents propose or ask. Empty without agents                             |
+| **Waiting for you** | What agents propose or ask, and the tasks they are stuck on                  |
 | **Schedules**       | Work that comes back                                                         |
 | **Milestones**      | The dates the project leads to, and how much of the work before each is done |
 | **Activity**        | Who did what, and when                                                       |

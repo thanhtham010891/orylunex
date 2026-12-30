@@ -3,7 +3,7 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
-## Unreleased
+## 0.2.3 (beta)
 
 There is nothing to do before you upgrade. The form of the database is the one of 0.2.2, so you can go back without losing
 data.
@@ -187,6 +187,5 @@ The first public version.
 
 - No permissions per project: every member sees every project and can change its tasks.
 - No TLS of its own: see [Access from other machines](https://thanhtham010891.github.io/orylunex/docs/latest/network/).
-- No email, notifications, sign-in with another provider, time tracking or mobile apps.
-- It has been used on macOS. On Linux (Debian 12) it installs from the source and starts, and the server's
-  tests pass. Windows is not tried yet, and `orylunex orbit` does not support it.
+- No email, sign-in with another provider, time tracking or mobile apps.
+- It runs on macOS and Linux, not on Windows.

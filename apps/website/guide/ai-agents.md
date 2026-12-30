@@ -67,8 +67,8 @@ If it says that it cannot reach Orylunex, see [Troubleshooting](troubleshooting.
 
 ## An agent on another machine
 
-The settings above only work on the machine where Orylunex runs. Agents on other machines need a second server, which
-runs next to `orylunex serve`.
+The settings above only work on the machine where Orylunex runs. Agents on other machines need the MCP server of
+Orylunex, which runs next to the web app.
 
 1. Add these two lines to [`config.toml`](settings.md), with the address of your own machine:
 
@@ -77,15 +77,17 @@ mcp_host = "192.168.1.20"
 mcp_url = "http://192.168.1.20:8765"
 ```
 
-2. Restart Orylunex.
-3. Start the second server in its own terminal, and leave that terminal open. If it was already running, stop it with
-   Ctrl-C and start it again. The [background service](maintenance.md#run-in-the-background) does not start it for you.
+2. Run Orylunex and the MCP server [in the background](maintenance.md#run-in-the-background). If one of them already runs
+   in a terminal, stop it there first. This command also restarts them if they are in the background already:
 
 ```bash
-orylunex mcp --transport http
+orylunex service install --mcp
 ```
 
-4. Add the agent, or give it a new token if you already added it. The dialog now also shows the settings for an agent on
+If you prefer terminals, restart `orylunex serve` instead, run `orylunex mcp --transport http` in a second terminal, and
+leave both open.
+
+3. Add the agent, or give it a new token if you already added it. The dialog now also shows the settings for an agent on
    another machine. Copy those. The address in them ends in `/mcp`, which Orylunex adds to your `mcp_url`.
 
 :::caution[Warning]

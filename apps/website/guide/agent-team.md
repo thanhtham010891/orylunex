@@ -32,7 +32,8 @@ If the Brief doesn't answer something, the agents [ask you](answers.md).
   works on that subscription and uses up its limits.
 - `git` 2.38 or later, and the repository of the project on the same machine.
 - Orylunex itself, running.
-- A second terminal in which `orylunex mcp --transport http` runs. The agents use it to reach Orylunex.
+- The MCP server of Orylunex. The agents use it to reach Orylunex. The first step of [Start the
+  team](#start-the-team) runs it.
 
 ## Write the Brief
 
@@ -46,9 +47,43 @@ The team only knows what you tell it in the Brief, so try to answer these questi
 
 Never write passwords or keys in it.
 
+### Rules by tag
+
+Different work needs different care. Code should be tried by someone who didn't write it, while a text for your customers
+should wait for your yes. Write such rules in the Brief, one for each tag, and the team follows the rule of a task's tag.
+
+1. Open the project's **Overview** and press **Edit** on its description.
+2. Press **Add rules by tag**. This adds four examples at the end of your text.
+3. Change them to fit your project, and delete the ones you don't need. Then press **Save**.
+
+A rule is one line that starts with the tag:
+
+```markdown
+## Rules by tag
+
+- `coding`: write the code with its tests. Someone who did not write it tries it before it goes to the PM.
+```
+
+The PM gives its tasks the tag that fits. You can tag a task yourself too.
+
+- Give a task only one tag that has a rule.
+- Write the tag on the task exactly as in the rule.
+- A tag without a rule is only there to find tasks by.
+- If you rename a tag in the rules, change it on the older tasks too.
+
+To try the work, an agent has to be able to start it. The file `orbit.toml`, which you make in
+[Start the team](#start-the-team), already has these two lines. Change them there. The first lists the commands the agents
+may run, and the second lets them open a page on your machine:
+
+```toml
+allowed_tools = ["Bash(npm run *)"]
+localhost = true
+```
+
 ## Start the team
 
-1. Run `orylunex mcp --transport http` in a terminal, and leave it open.
+1. Run the MCP server in the background with `orylunex service install --mcp`. If you run Orylunex in a terminal
+   instead, open a second one, run `orylunex mcp --transport http` there and leave it open.
 2. In the project's **Settings**, under **Team**, press **Add PM** and give it a name.
 3. More fields appear. Set **Teammates at once** and the models they may use, then press **Save limits**. The default is
    4 teammates. With more of them you reach the limits of your subscription sooner.
