@@ -1,5 +1,5 @@
-// The guide: pages written for the website, in guide/. A page takes the place of the one cut from the README of the same
-// name; order.json says in which part of the menu each is.
+// The guide: pages written for the website, in guide/. They take the place of those cut from the README, which leads to
+// them; order.json says in which part of the menu each is.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import GithubSlugger from "github-slugger";
@@ -53,7 +53,7 @@ export function guidePages(guide, cut, base) {
   const replaced = new Map(written.map((p) => [`${base}/${p.slug === "index" ? "" : `${p.slug}/`}`, parts(p.body)]));
   // A link to a part of a README page that the guide wrote anew leads to the page, when it has no such part.
   const kept = cut
-    .filter((p) => !guide.files[p.slug])
+    .filter((p) => about.includes(p.slug))
     .map((p) => ({
       ...p,
       body: p.body.replace(/\]\(([^)#\s]+)#([^)]+)\)/g, (all, to, part) =>
@@ -62,7 +62,7 @@ export function guidePages(guide, cut, base) {
     }));
   const prose = [...written, ...kept];
   const listed = guide.order.flatMap((group) => group.pages);
-  const lost = prose.filter((p) => !about.includes(p.slug) && !listed.includes(p.slug)).map((p) => p.slug);
+  const lost = written.filter((p) => !listed.includes(p.slug)).map((p) => p.slug);
   if (lost.length) throw new Error(`Not in guide/order.json: ${lost.join(", ")}`);
   const groups = guide.order.map(({ label, pages }) => ({
     label,

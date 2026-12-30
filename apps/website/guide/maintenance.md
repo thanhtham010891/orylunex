@@ -177,7 +177,7 @@ Orylunex wouldn't find the files.
 ## Upgrade
 
 1. Stop `orylunex mcp` and `orylunex orbit` if you use them, and close the AI agents that use Orylunex. The service can
-   keep running, but stop an `orylunex serve` in a terminal.
+   keep running, but stop every `orylunex serve` in a terminal, also one on another database.
 2. Run this:
 
 ```bash
@@ -248,6 +248,10 @@ cp ~/.orylunex/orylunex.schema-28.db ~/.orylunex/orylunex.db
 ```
 
 3. Start Orylunex, or run `orylunex service install` again.
+
+While version 0.2.2 or later is still installed, `orylunex restore` can do the first two of these steps for you. Run it
+with the name of that file before you install the older version. Don't start Orylunex in between, because that would
+change the database again.
 
 Version 0.1.0 has no `orylunex service` and does not read `config.toml`. Start it with `orylunex serve`, and set the
 environment variables again.

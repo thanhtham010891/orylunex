@@ -32,8 +32,8 @@ Fixes go into the latest version only.
 
 ## What is known, and by design
 
-- **There is no TLS.** Use a private network, or a proxy that adds HTTPS: see the warning in the
-  [README](README.md#settings).
+- **There is no TLS.** Use a private network, or a proxy that adds HTTPS: see
+  [Access from other machines](https://thanhtham010891.github.io/orylunex/docs/latest/network/).
 - **Every member sees every project** and can change its tasks. Permissions per project do not exist.
 - **Whoever runs commands as the server's user, or can write the database file, can do everything.** The command line
   asks for no sign-in. The database and the attachments are not encrypted on disk.
