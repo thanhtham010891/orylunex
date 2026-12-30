@@ -14,6 +14,9 @@ work; what you must do yourself is said here.
   for you** and in the notifications of your browser. Write a comment on the task or change it, and the agents try again.
   This works with `orylunex orbit`. A task that waits for your answer in the terminal of orbit is listed too, and you
   still answer it there.
+- **Rules by tag.** Write in a project's description what each tag asks of a task, such as `coding`: someone else tries
+  it before it is finished. The agents are told to follow the rules of a task's tags, and the PM to tag its tasks. The
+  button **Add rules by tag**, where you edit the description, adds examples to start from.
 
 ## 0.2.2 (beta)
 

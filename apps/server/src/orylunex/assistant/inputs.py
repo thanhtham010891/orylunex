@@ -27,7 +27,10 @@ Description = Annotated[
 # No pattern: the tools' schemas say it in words, and clean_tags refuses the rest.
 Tags = Annotated[
     list[Annotated[StrictStr, Field(max_length=MAX_TAG_LENGTH)]],
-    Field(max_length=MAX_TAGS, description="Without spaces, commas or '#'"),
+    Field(
+        max_length=MAX_TAGS,
+        description="Without spaces, commas or '#'. One with a rule in the Brief puts the task under that rule",
+    ),
 ]
 # JSON Schema's own "time" has seconds and a time zone, which are refused here.
 HourMinute = Annotated[TimeOfDay, WithJsonSchema({"type": "string", "pattern": TIME_PATTERN})]

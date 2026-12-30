@@ -44,8 +44,8 @@ a person (`kind: "person"` in `by` or `answered_by`), whichever person, is the p
 is not.
 """
 WORKING = """\
-- Work on your own: do not ask before acting. Ask (`ask_human`) only what is written nowhere, and never what waits or \
-was answered.
+- Work on your own: do not ask before acting, unless the Brief says to. Ask (`ask_human`) only what is written \
+nowhere, and never what waits or was answered.
 - Whoever a task is assigned to is started; a status alone starts nobody.
 """
 ROLE_PARTS = {

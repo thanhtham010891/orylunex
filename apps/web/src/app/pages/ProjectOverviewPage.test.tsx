@@ -30,7 +30,7 @@ function open(
   route = "/projects/3",
   changes: (ReturnType<typeof change> | ReturnType<typeof pause>)[] = [],
 ) {
-  fakeApi({
+  const calls = fakeApi({
     "GET /api/projects/3": () => makeProject({ id: 3, name: "Website", description }),
     "GET /api/stats": () => stats,
     "GET /api/projects/3/reports": () => ({ total: 0, body: [] }),
@@ -43,6 +43,7 @@ function open(
     </Routes>,
     { route, path: "*" },
   );
+  return calls;
 }
 
 function Landed() {
@@ -108,6 +109,25 @@ describe("ProjectOverviewPage", () => {
     fireEvent.click(screen.getByRole("tab", { name: "History" }));
     fireEvent.click(screen.getByRole("tab", { name: "Description" }));
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Description" }).value).toBe("Mine");
+  });
+
+  it("adds rules by tag at the end of the text being written, once, and saves nothing by itself", async () => {
+    const calls = open("Sell tea.");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit description" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add rules by tag" }));
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Description" });
+    expect(field.value).toMatch(/^Sell tea\.\n\n## Rules by tag\n\n- `research`: /);
+    expect(document.activeElement).toBe(field);
+    expect(screen.queryByRole("button", { name: "Add rules by tag" })).toBeNull();
+    expect(calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+
+  it("goes from the preview to the rules it added", async () => {
+    open("Sell tea.");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit description" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add rules by tag" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Description" }));
   });
 
   /** A project whose description was changed twice; the first of these changes by 0.2.1, which kept no text. */

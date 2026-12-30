@@ -57,7 +57,8 @@ Plan this in Orylunex: {values["goal"]}
 in one of the projects where you are the pm, the one the goal names; read its Brief with `get_brief`. You never make \
 a project.
 2. Draft the tasks and milestones from the goal and the Brief, with start and due dates on working days, what each \
-one waits for, what "done" means for each and which part of the Brief it serves. Use `create_plan` with `dry_run` to \
+one waits for, what "done" means for each and which part of the Brief it serves, and the tag that fits, if \
+the Brief has rules by tag and one does. Use `create_plan` with `dry_run` to \
 check the draft, and fix the conflicts unless they are on purpose.
 3. Create it with `create_plan`. Give your reasons in `why`: a plan with a milestone waits until a person agreed to it.
 4. Once it was agreed (`proposals` in `my_work`), form the team it needs (`set_team`) and assign the work."""

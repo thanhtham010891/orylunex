@@ -32,6 +32,24 @@ test("the description of a project is edited on its Overview", async ({ page, re
   await expect(page.getByRole("tabpanel", { name: /^History/ }).getByText("Wrote the description")).toBeVisible();
 });
 
+test("rules by tag are added at the end of a long description, and undone", async ({ page, request }) => {
+  const description = Array.from({ length: 120 }, (_, n) => `Line ${n}`).join("\n");
+  const response = await request.post("/api/projects", { data: { name: `Ruled ${Date.now()}`, description } });
+  const { id } = (await response.json()) as { id: number };
+  await page.goto(`/projects/${id}`);
+  await page.getByRole("button", { name: "Edit description" }).click();
+  const field = page.getByRole("textbox", { name: "Description" });
+  const add = page.getByRole("button", { name: "Add rules by tag" });
+  await add.click();
+  await expect(field).toHaveValue(/Line 119\n\n## Rules by tag\n\n- `research`: [^]*finishes the task\.\n$/);
+  await expect(field).toBeFocused();
+  await expect(add).toBeHidden();
+  expect(await field.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(5);
+  await field.press("ControlOrMeta+z");
+  await expect(field).toHaveValue(description);
+  await expect(add).toBeVisible();
+});
+
 test("an old description is read in the history and put back", async ({ page, request }) => {
   const made = await request.post("/api/projects", {
     data: { name: `Restored ${Date.now()}`, description: "Sell\nto a few" },
