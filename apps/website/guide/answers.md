@@ -62,6 +62,20 @@ that are still open after 4 hours.
 If the same question could come up again, add the answer to the project's description too, because every agent of the
 project reads that.
 
+## Stuck tasks
+
+In an [agent team](agent-team.md), the PM helps a teammate that can't go on. When that is not enough, the task shows in
+**Waiting for you**, with a sentence that says why.
+
+1. Click the task to open it.
+2. Do what the sentence asks for. Often a comment is enough, such as "Use the test account from the description".
+   You can also change the task, or give it to somebody else.
+
+The agents then try again, and the task leaves the list.
+
+Sometimes the sentence says that orbit asks you something in its terminal. Go to the terminal where you started orbit
+and answer there.
+
 ## Call an agent
 
 Comments between people do not disturb an agent. To make one read a comment, type `@` and choose its name:
