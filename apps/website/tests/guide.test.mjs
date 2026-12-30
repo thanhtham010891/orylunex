@@ -17,10 +17,11 @@ See [links](links.md#two-ways), the [changelog](/changelog/) and ![A task](image
 `;
 const cut = [
   { slug: "tasks", title: "Old", body: "" },
+  { slug: "help", title: "Help", body: "" },
   { slug: "changelog", title: "Changelog", body: "[one](/d/tasks/#files) [two](/d/tasks/#gone)" },
 ];
 
-test("a page of the guide takes the place of the README's, and its links lead to pages", () => {
+test("the guide takes the place of the README's pages, and its links lead to pages", () => {
   const { prose, groups } = guidePages(guide({ tasks }, ["tasks"]), cut, "/d");
   assert.deepEqual([prose.length, groups[0].pages[0].title, groups[0].pages[0].menu], [2, "Tasks", "Work"]);
   const { body } = prose[0];
@@ -41,5 +42,5 @@ test("every page is in the menu, and the menu names pages only", () => {
 
 test("a version without a guide keeps the pages of its README", () => {
   const { prose, groups } = guidePages(undefined, cut, "/d");
-  assert.deepEqual([prose, groups[0].pages.map((p) => p.slug)], [cut, ["tasks"]]);
+  assert.deepEqual([prose, groups[0].pages.map((p) => p.slug)], [cut, ["tasks", "help"]]);
 });

@@ -5,8 +5,8 @@ work; what you must do yourself is said here.
 
 ## 0.2.2 (beta)
 
-The form of the database is the one of 0.2.1, so you can go back to 0.2.1 without losing data. Follow
-"Go back to an older version" in the [README](README.md#later).
+The form of the database is the one of 0.2.1, so you can go back to 0.2.1 without losing data. See
+[Go back to an older version](https://thanhtham010891.github.io/orylunex/docs/latest/maintenance/#go-back-to-an-older-version).
 
 - **The old text of a project's description.** The **History** tab beside the description now opens what each change
   replaced, with the lines that changed. **Restore the old text** puts it into the editor, and nothing changes until you
@@ -54,8 +54,8 @@ There is nothing to do before you upgrade. The form of the database is the one o
 The form of the database changes: 0.1.1 cannot open it afterwards.
 
 **Read this before you upgrade a team of agents.** The upgrade of the database cannot be undone. `orylunex serve` keeps a
-copy of the file from before it, as always. To go back, follow "Go back to an older version" in the
-[README](README.md#later), all of its steps: what was done since is then lost.
+copy of the file from before it, as always. To go back, follow
+[Go back to an older version](https://thanhtham010891.github.io/orylunex/docs/latest/maintenance/#go-back-to-an-older-version), all of its steps: what was done since is then lost.
 
 Before the upgrade, if you use `orylunex orbit`:
 
@@ -109,10 +109,10 @@ What changed:
 ## 0.1.1 (beta)
 
 - **Settings in a file:** `config.toml`, in the folder of the database, takes the place of the environment variables you
-  choose to put there ([Settings](README.md#settings)). Variables work as before and win over the file.
+  choose to put there ([Configuration](https://thanhtham010891.github.io/orylunex/docs/latest/settings/)). Variables work as before and win over the file.
   A `config.toml` that is already in that folder for something else now stops Orylunex: move one of the two.
 - **`orylunex service`** runs Orylunex in the background, with launchd on macOS and systemd on Linux: `install`, `status`,
-  `start`, `stop`, `restart`, `logs` and `uninstall` ([how](README.md#in-the-background)).
+  `start`, `stop`, `restart`, `logs` and `uninstall` ([how](https://thanhtham010891.github.io/orylunex/docs/latest/maintenance/#run-in-the-background)).
 - `orylunex config` shows each setting and where it comes from, and checks the file.
 - A port in `ORYLUNEX_PORT` or `ORYLUNEX_MCP_PORT` that cannot be one stops only the commands that need it, no longer
   `orylunex backup` and the others.
@@ -150,12 +150,12 @@ The first public version.
 
 - **`orylunex orbit`**, a team of AI agents that works through a project on your Claude Code subscription. It has been
   tried on one small Node project only, and may change in any version. Read
-  [what to know first](README.md#a-team-of-agents-experimental).
+  [what to know first](https://thanhtham010891.github.io/orylunex/docs/latest/agent-team/).
 
 ### Known limits
 
 - No permissions per project: every member sees every project and can change its tasks.
-- No TLS of its own: see the warning in the [README](README.md#settings).
+- No TLS of its own: see [Access from other machines](https://thanhtham010891.github.io/orylunex/docs/latest/network/).
 - No email, notifications, sign-in with another provider, time tracking or mobile apps.
 - It has been used on macOS. On Linux (Debian 12) it installs from the source and starts, and the server's
   tests pass. Windows is not tried yet, and `orylunex orbit` does not support it.
