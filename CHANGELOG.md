@@ -5,6 +5,9 @@ work; what you must do yourself is said here.
 
 ## Unreleased
 
+There is nothing to do before you upgrade. The form of the database is the one of 0.2.2, so you can go back without losing
+data.
+
 - **AI agents see images.** An agent now looks at the PNG, JPEG, GIF and WebP images attached to a task, up to 7 MB and
   8,000 pixels on a side, so you can attach a screenshot and no longer describe it in words. Agents are also told to look
   at the files that a task's description and the comments of people name before they start.
@@ -12,8 +15,9 @@ work; what you must do yourself is said here.
   task. Pictures in the file are not read, and neither are scanned pages without text.
 - **Waiting for you shows the tasks agents are stuck on.** Each says why, and it counts in the number beside **Waiting
   for you** and in the notifications of your browser. Write a comment on the task or change it, and the agents try again.
-  This works with `orylunex orbit`. A task that waits for your answer in the terminal of orbit is listed too, and you
-  still answer it there.
+  This works with `orylunex orbit`. A finished task whose code cannot be merged is listed too, and so is one that waits
+  for your answer in the terminal of orbit, where you still answer it. For programs: `GET /api/team/stuck` lists them, and
+  `GET /api/questions/counts` counts them.
 - **Rules by tag.** Write in a project's description what each tag asks of a task, such as `coding`: someone else tries
   it before it is finished. The agents are told to follow the rules of a task's tags, and the PM to tag its tasks. The
   button **Add rules by tag**, where you edit the description, adds examples to start from.
@@ -25,7 +29,7 @@ work; what you must do yourself is said here.
 - **Tables in the terminal have straight columns.** `orylunex service status`, `orylunex actor list` and `orylunex orbit
   --status` now look like `orylunex config`, and so do the id and token that `orylunex actor add` shows. A script that
   reads their text has to be adapted. The exit code of `service status` is still 1 when something that is installed does
-  not run.
+  not run, and now also when it runs and does not answer.
 - **Before you go back to 0.2.2 or older,** run `orylunex service uninstall` if the MCP server runs in the background:
   those versions do not know of it, and cannot stop it. Then install the older version and run `orylunex service
   install`.

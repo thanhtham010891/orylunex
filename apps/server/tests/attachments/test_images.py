@@ -24,12 +24,21 @@ def jpeg(width, height, marker=0xC0):
     return b"\xff\xd8" + app + b"\xff\x01" + tables + size + b"\xff\xda\0\x02data\xff\xd9"
 
 
+PICTURE = b"\x2c\0\0\0\0\1\0\1\0\x80" + b"rgbRGB" + b"\x02\x02\x4c\x01\0"
+
+
 def gif(width, height):
-    return b"GIF89a" + struct.pack("<HH", width, height) + b"\0\0\0;"
+    colors = b"\x80\0\0" + b"rgbRGB"
+    extension = b"\x21\xf9\x04\0\0\0\0\0"
+    return b"GIF89a" + struct.pack("<HH", width, height) + colors + extension + PICTURE + b";"
 
 
 def webp(kind, body):
-    chunk = kind + struct.pack("<I", len(body)) + body
+    return riff(kind, body, b"")
+
+
+def riff(kind, body, more):
+    chunk = kind + struct.pack("<I", len(body)) + body + more
     return b"RIFF" + struct.pack("<I", len(chunk) + 4) + b"WEBP" + chunk
 
 
@@ -42,7 +51,8 @@ def lossless(width, height):
 
 
 def extended(width, height):
-    return webp(b"VP8X", b"\0" * 4 + (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little"))
+    size = b"\0" * 4 + (width - 1).to_bytes(3, "little") + (height - 1).to_bytes(3, "little")
+    return riff(b"VP8X", size, b"ICCP\1\0\0\0x\0VP8 \2\0\0\0ab")  # a chunk of odd length is filled up
 
 
 KINDS = [
@@ -77,7 +87,14 @@ def test_the_size_is_read(kind, made):
         ("image/jpeg", b"\xff\xd8\xff"),
         ("image/jpeg", b"\xff\xd8\xff\xda\0\x02"),
         ("image/jpeg", b"\xff\xd8\xff\xe0\0\x02nothing"),
+        ("image/jpeg", jpeg(2, 2)[:-2]),
+        ("image/jpeg", jpeg(2, 2)[: jpeg(2, 2).index(b"\xff\xda")]),
         ("image/gif", b"GIF89a\1"),
+        ("image/gif", gif(2, 2)[:13]),
+        ("image/gif", gif(2, 2)[:-4]),
+        ("image/gif", gif(2, 2).replace(PICTURE, b"")),
+        ("image/webp", riff(b"VP8X", b"\0" * 10, b"")),
+        ("image/webp", riff(b"VP8X", b"\0" * 10, b"ICCP\1\0\0\0x\0")),
         ("image/webp", lossy(2, 2)[:-1]),
         ("image/webp", webp(b"VP8X", b"\0" * 5)),
         ("image/webp", webp(b"VP8L", b"")),

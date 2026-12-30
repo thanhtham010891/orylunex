@@ -160,6 +160,17 @@ def answers(part: Part, file: config_file.ConfigFile) -> bool:
     return answer is not None and answer[0] < 500
 
 
+def no_answer(part: Part, file: config_file.ConfigFile) -> str:
+    """What to say of a part whose process is there, but which does not answer: it just started, or it fails and is
+    started again and again. Empty when it answers."""
+    if is_mcp_server(file) if part == MCP else answers(part, file):
+        return ""
+    return (
+        f"{NAMES[part]} does not answer at {address(part, file)}. If it just started, look again in a moment. If it"
+        " stays so, orylunex service logs says why"
+    )
+
+
 def is_mcp_server(file: config_file.ConfigFile) -> bool:
     """Whether an MCP server of Orylunex answers where the settings put it: it refuses a caller without a name, in words
     of its own. Which database it uses is not said."""

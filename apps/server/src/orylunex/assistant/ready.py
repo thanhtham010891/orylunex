@@ -175,9 +175,19 @@ class Ready:
         }
 
     def session(self, data: SessionInput) -> dict[str, Any]:
-        """Notes what a session of the team does, said with its PM's token: after the answer and best-effort, as
-        presence. It is no change of an agent. An id that is another agent's, or a task of another project, is not
-        found."""
+        """Notes that a session of the team runs: after the answer and best-effort, as presence."""
+        note, now = self._note(data), self._a.view.now()
+        self._a.later(lambda conn: SessionRepository.note(conn, note, now))
+        return {"saved": True}
+
+    def session_over(self, data: SessionInput) -> dict[str, Any]:
+        """Keeps how a session ended, or that it needs a person: refused when Orylunex is busy, and then said again."""
+        self._a.records.session(self._note(data))
+        return {"saved": True}
+
+    def _note(self, data: SessionInput) -> SessionNote:
+        """What is said of a session with its PM's token: no change of an agent. An id that is another agent's, or a
+        task of another project, is not found."""
         view, me = self._a.view, self._a.membership.agent.id
         project_id = self._a.resolved.project(data.project)
         if not self._a.membership.is_pm(project_id):
@@ -192,15 +202,20 @@ class Ready:
         if data.task is not None and view.task(data.task).project_id != project_id:
             raise not_found("Task", data.task)
         steps = None if data.steps is None else [SessionStep(s.at, s.state, s.text) for s in data.steps]
-        note = SessionNote(data.id, data.actor, project_id, data.task, data.step, data.state, steps)
-        now = view.now()
-        self._a.later(lambda conn: SessionRepository.note(conn, note, now))
-        return {"saved": True}
+        return SessionNote(data.id, data.actor, project_id, data.task, data.step, data.state, steps)
 
     def tools(self) -> list[Tool[Any]]:
         return [
             Tool("notes", "What people wrote to a session.", NotesInput, self.notes, internal=True),
             Tool("session", "What a session is doing.", SessionInput, self.session, internal=True),
+            Tool(
+                "session_over",
+                "How a session ended.",
+                SessionInput,
+                self.session_over,
+                internal=True,
+                records=True,
+            ),
             Tool("ready", "What a runner may start now.", ReadyInput, self.ready, internal=True),
         ]
 

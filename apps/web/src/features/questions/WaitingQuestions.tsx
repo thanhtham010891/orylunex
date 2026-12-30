@@ -111,8 +111,8 @@ function QuestionCard({
   }
 
   return (
-    <li className={onTask ? "" : "card px-4 py-3.5"} aria-labelledby={labelId}>
-      <p id={labelId} className="text-xs text-muted">
+    <li className={onTask ? "" : "card min-w-0 px-4 py-3.5"} aria-labelledby={labelId}>
+      <p id={labelId} className="break-words text-xs text-muted">
         {!onTask && (
           <>
             <Link to={`/tasks/${question.task.id}#comments`} className="font-medium text-fg-2 hover:text-primary">

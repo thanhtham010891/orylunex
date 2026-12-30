@@ -5,6 +5,7 @@ command line, and `orylunex mcp` as an agent's client starts it, on a database o
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -52,18 +53,19 @@ def tools() -> list[dict]:
                 break
         else:
             raise SystemExit(f"No agent could be added: {added.stderr}")
-        said = dict(line.split(":", 1) for line in added.stdout.splitlines() if line.startswith(("Id:", "Token:")))
+        # Up to 0.2.2 a colon followed each name.
+        said = dict(re.findall(r"^(Id|Token):?\s+(\S+)$", added.stdout, re.MULTILINE))
         hello = {
             "protocolVersion": "2025-06-18",
             "capabilities": {},
             "clientInfo": {"name": "website", "version": "1"},
         }
         with subprocess.Popen(
-            orylunex(database, "mcp", "--as", said["Id"].strip()),
+            orylunex(database, "mcp", "--as", said["Id"]),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
-            env=os.environ | {"ORYLUNEX_TOKEN": said["Token"].strip()},
+            env=os.environ | {"ORYLUNEX_TOKEN": said["Token"]},
         ) as server:
             assert server.stdin and server.stdout
 

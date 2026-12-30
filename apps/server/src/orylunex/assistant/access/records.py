@@ -13,6 +13,7 @@ from orylunex.assistant.features import Features
 from orylunex.assistant.session_texts import text_of
 from orylunex.proposals.models import Proposal
 from orylunex.tasks.models import TaskType
+from orylunex.team.sessions import SessionNote
 
 SECONDS = int(LIVES.total_seconds())
 MAX_FILES_SAID = 20
@@ -61,6 +62,11 @@ class RunnerRecords:
         if not self._f.callers.end(session_id, self._me):
             raise not_found("Session", session_id)
         return {"saved": True}
+
+    def session(self, note: SessionNote) -> None:
+        """How a session ended, or that it needs a person."""
+        self._as_pm(note.project_id, "Session", note.id)
+        self._f.team.sessions.keep(note, self._view.now())
 
     def code(self, task_id: int, commit: str | None) -> dict[str, Any]:
         """The code of a task after a session: the commit at the tip of its branch, None if it has none of its own.

@@ -1,6 +1,6 @@
-"""The width and height of an image, and what can be seen of damage without decoding it: all of a PNG, the length of a
-WebP, only the start of a JPEG or a GIF. An AI model refuses an image that is damaged or too large, and with it the
-whole message, so each is checked before an agent gets it."""
+"""The width and height of an image, and what can be seen of damage without decoding it: all of a PNG, whether a JPEG
+has its end, a GIF its first picture, a WebP its length and a picture. An AI model refuses an image that is damaged or
+too large, and with it the whole message, so each is checked before an agent gets it."""
 
 import struct
 import zlib
@@ -37,7 +37,7 @@ def _png(data: bytes) -> tuple[int, int]:
 
 
 def _jpeg(data: bytes) -> tuple[int, int]:
-    at = 2
+    size, at = None, 2
     while True:
         if data[at] != 0xFF:
             raise ValueError("no marker")
@@ -49,15 +49,37 @@ def _jpeg(data: bytes) -> tuple[int, int]:
             continue
         if marker in _JPEG_SIZES:
             height, width = struct.unpack_from(">HH", data, at + 3)
-            return width, height
-        if marker in (0xD9, 0xDA):  # the end, or the image itself
-            raise ValueError("no size")
+            size = width, height
+        if marker == 0xDA:  # the image itself: in it, 0xFF is no marker unless it says so
+            if size is None or data.find(b"\xff\xd9", at) < 0:
+                raise ValueError("no size, or cut")
+            return size
+        if marker == 0xD9:
+            raise ValueError("no image")
         at += struct.unpack_from(">H", data, at)[0]
 
 
 def _gif(data: bytes) -> tuple[int, int]:
-    width, height = struct.unpack_from("<HH", data, 6)
+    width, height, flags = struct.unpack_from("<HHB", data, 6)
+    at = 13 + _colors(flags)
+    while data[at] == 0x21:  # an extension, before the first picture
+        at = _after_blocks(data, at + 2)
+    if data[at] != 0x2C:
+        raise ValueError("no image")
+    _after_blocks(data, at + 11 + _colors(data[at + 9]))
     return width, height
+
+
+def _colors(flags: int) -> int:
+    """The bytes of the table of colors that `flags` tells of."""
+    return 3 << (flags & 7) + 1 if flags & 0x80 else 0
+
+
+def _after_blocks(data: bytes, at: int) -> int:
+    """Where the blocks of a GIF that begin at `at` end: each says its length, the last one 0."""
+    while data[at]:
+        at += 1 + data[at]
+    return at + 1
 
 
 def _webp(data: bytes) -> tuple[int, int]:
@@ -68,6 +90,10 @@ def _webp(data: bytes) -> tuple[int, int]:
         wide, high = data[24:27], data[27:30]
         if len(high) < 3:
             raise ValueError("cut")
+        at = 30
+        while data[at : at + 4] not in (b"VP8 ", b"VP8L", b"ANMF"):  # behind the last chunk, unpacking fails
+            length = struct.unpack_from("<I", data, at + 4)[0]
+            at += 8 + length + length % 2
         return int.from_bytes(wide, "little") + 1, int.from_bytes(high, "little") + 1
     if kind == b"VP8L" and data[20] == 0x2F:
         bits = struct.unpack_from("<I", data, 21)[0]
