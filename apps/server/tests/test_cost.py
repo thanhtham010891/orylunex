@@ -327,6 +327,7 @@ WHOLE_ORG = [
     pytest.param("/api/team/presence", id="presence"),
     pytest.param("/api/team/presence?project={small_project}", id="presence-of-small-project"),
     pytest.param("/api/team/sessions", id="agent-sessions"),
+    pytest.param("/api/team/stuck", id="stuck-tasks"),
 ]
 
 

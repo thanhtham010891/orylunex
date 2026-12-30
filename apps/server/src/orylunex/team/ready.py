@@ -36,13 +36,13 @@ def _waits() -> str:
     )
 
 
-# By a person; without an author nor a `via`: recorded before people signed in.
-_BY_A_PERSON = (
+# The event `e` is a person's; without an author nor a `via`: recorded before people signed in.
+BY_A_PERSON = (
     "((e.actor_id IS NULL AND e.via IS NULL)"
     " OR EXISTS (SELECT 1 FROM actors pa WHERE pa.id = e.actor_id AND pa.kind = 'human'))"
 )
 _TOUCHED = (
-    f"COALESCE((SELECT e.id FROM events e WHERE e.task_id = t.id AND {_BY_A_PERSON} ORDER BY e.id DESC LIMIT 1), 0)"
+    f"COALESCE((SELECT e.id FROM events e WHERE e.task_id = t.id AND {BY_A_PERSON} ORDER BY e.id DESC LIMIT 1), 0)"
 )
 
 # Who had the task `t` right after the event `e`: told by the last change of assignee up to then, else by where the
@@ -106,7 +106,7 @@ class ReadyRepository(Repository):
             " WHERE e.task_id = t.id AND e.actor_id IS NOT ? AND (e.type = 'created'"
             " OR (e.type = 'updated' AND json_extract(e.changes, '$.assignee.to.id') = ?)"
             f" OR (e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?))"
-            f" OR (e.type = 'commented' AND {_BY_A_PERSON}))), 0) AS turn"
+            f" OR (e.type = 'commented' AND {BY_A_PERSON}))), 0) AS turn"
             " FROM mine t LEFT JOIN project_statuses s ON s.id = t.status_id"
             f" LEFT JOIN member m ON m.task_id = t.id AND m.n = 1{URGENT_FIRST}",
             (project_id, me, project_id, MAX_TASKS, me, me, me),
@@ -121,7 +121,7 @@ class ReadyRepository(Repository):
             " FROM questions aq WHERE aq.id = json_extract(e.changes, '$.question_id'))"
             " ELSE json_extract(e.changes, '$.body') END"
             " FROM events e LEFT JOIN actors a ON a.id = e.actor_id WHERE e.task_id = ? AND e.id > ?"
-            f" AND e.actor_id IS NOT ? AND ((e.type = 'commented' AND {_BY_A_PERSON})"
+            f" AND e.actor_id IS NOT ? AND ((e.type = 'commented' AND {BY_A_PERSON})"
             f" OR (e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?))) ORDER BY e.id LIMIT ?",
             (task_id, after, me, me, limit),
         )

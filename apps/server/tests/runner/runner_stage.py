@@ -21,7 +21,7 @@ class FakeClient:
         self.world, self.handed = world, handed
         self.down = self.refused = self.mute = False
         self.waiting, self.told, self.steps, self.unmerged_said, self.calls = [], [], [], [], []
-        self.open, self.renewed, self.number = {}, [], 0
+        self.open, self.renewed, self.number, self.about = {}, [], 0, []
 
     def _answers(self):
         if self.down:
@@ -44,6 +44,7 @@ class FakeClient:
 
     def session(self, talk, about):
         self.told.append((talk, about["task"], about["state"]))
+        self.about = [*self.about, about]
         if self.mute:
             raise UnavailableError("no answer")
         for step in about.get("steps", []):

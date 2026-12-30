@@ -752,8 +752,9 @@ export interface paths {
     };
     /**
      * Waiting Counts
-     * @description How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, and the
-     *     decisions of `GET /api/proposals?person=true`. Those without any are left out.
+     * @description How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, the
+     *     decisions of `GET /api/proposals?person=true` and the tasks of `GET /api/team/stuck`. Those without any are
+     *     left out.
      */
     get: operations["waiting_counts_api_questions_counts_get"];
     put?: never;
@@ -1527,6 +1528,27 @@ export interface paths {
      * @description The last steps of a session that runs or is stuck, the newest last; none once it ended.
      */
     get: operations["session_steps_api_team_sessions__session_id__steps_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/team/stuck": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Stuck
+     * @description The tasks the agents can do no more on, the longest waiting first. One leaves the list once a person did
+     *     something on it, or the agents go on.
+     */
+    get: operations["stuck_api_team_stuck_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3289,6 +3311,28 @@ export interface components {
       statuses: components["schemas"]["StatusIn"][];
       /** Version */
       version: number;
+    };
+    /** StuckOnOut */
+    StuckOnOut: {
+      /** Id */
+      id: number;
+      /** Title */
+      title: string;
+    };
+    /**
+     * StuckTaskOut
+     * @description A task the agents can do no more on, until a person does something on it. `reason`: why, as the runner says it,
+     *     null when it does not; `actor`: the agent that had it.
+     */
+    StuckTaskOut: {
+      actor: components["schemas"]["ActorRefOut"];
+      /** Project Id */
+      project_id: number;
+      /** Reason */
+      reason: string | null;
+      /** Since */
+      since: string;
+      task: components["schemas"]["StuckOnOut"];
     };
     /**
      * TagOut
@@ -6689,6 +6733,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionStepOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  stuck_api_team_stuck_get: {
+    parameters: {
+      query?: {
+        /** @description Only the tasks of this project */
+        project?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StuckTaskOut"][];
         };
       };
       /** @description Validation Error */

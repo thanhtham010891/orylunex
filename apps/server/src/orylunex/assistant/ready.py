@@ -183,6 +183,8 @@ class Ready:
         if not self._a.membership.is_pm(project_id):
             raise not_found("Project", data.project)
         whose = {me} if data.step == "lead" else {a.id for a in view.teammates(project_id)}
+        if data.step == "work" and data.state != "running":
+            whose.add(me)  # a task that is stuck may have been given to the PM, who never works on one
         if data.actor not in whose:
             raise not_found("Actor", data.actor)
         if view.sessions.owner(data.id) not in (None, data.actor):

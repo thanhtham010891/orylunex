@@ -49,8 +49,8 @@ class AnswerIn(StrictBody):
     answer: Annotated[StrictStr, Field(max_length=MAX_ANSWER_LENGTH, description="Markdown")]
 
 
-def router(questions: QuestionService, guarded: Guard, decisions: Callable[[], dict[int, int]]) -> APIRouter:
-    """`decisions`: {project id: how many decisions of its PM wait for a person}, counted with the questions."""
+def router(questions: QuestionService, guarded: Guard, *others: Callable[[], dict[int, int]]) -> APIRouter:
+    """`others`: what else waits for a person, as {project id: how much}, counted with the questions."""
     api = APIRouter(prefix="/api")
 
     @api.get(
@@ -82,12 +82,14 @@ def router(questions: QuestionService, guarded: Guard, decisions: Callable[[], d
 
     @api.get("/questions/counts", response_model=list[WaitingCountOut], dependencies=allow_query())
     def waiting_counts() -> list[dict[str, Any]]:
-        """How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, and the
-        decisions of `GET /api/proposals?person=true`. Those without any are left out."""
+        """How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, the
+        decisions of `GET /api/proposals?person=true` and the tasks of `GET /api/team/stuck`. Those without any are
+        left out."""
 
         def run() -> list[dict[str, Any]]:
             found = Counter(dict(questions.waiting_by_project()))
-            found.update(decisions())
+            for count in others:
+                found.update(count())
             return [{"project": p, "waiting": found[p]} for p in sorted(found, key=lambda p: p or 0)]
 
         return guarded(run)

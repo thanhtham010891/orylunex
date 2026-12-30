@@ -101,6 +101,10 @@ class Owner:
             self.questions[digest].tasks.add(self.about)
         return False
 
+    def holds_back(self) -> set[int]:
+        """The tasks that wait for an answer."""
+        return {task for question in self.questions.values() for task in question.tasks}
+
     def forget(self, task_id: int) -> None:
         """What was asked for a task is asked again if it is still so."""
         for digest, question in list(self.questions.items()):

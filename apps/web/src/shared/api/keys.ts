@@ -90,6 +90,8 @@ export const keys = {
   presence: (project?: number) => ["presence", project ?? "all"] as const,
   /** What the sessions of the agents do, asked at every ring of the server and every 30 seconds by the pages that show it. */
   agentSessions: ["agent-sessions"] as const,
+  /** The tasks the agents are stuck on, asked as the sessions are. */
+  stuckTasks: (project: number | "none" | undefined) => ["agent-sessions", "stuck", project ?? "all"] as const,
   /** The last steps of one session. */
   sessionSteps: (id: string) => ["session-steps", id] as const,
   /** The events of every task, newest first, by who made them and in which project. */

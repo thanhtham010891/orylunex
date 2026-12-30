@@ -4525,6 +4525,65 @@
         "title": "StatusesUpdate",
         "type": "object"
       },
+      "StuckOnOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "StuckOnOut",
+        "type": "object"
+      },
+      "StuckTaskOut": {
+        "additionalProperties": false,
+        "description": "A task the agents can do no more on, until a person does something on it. `reason`: why, as the runner says it,\nnull when it does not; `actor`: the agent that had it.",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/ActorRefOut"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          },
+          "task": {
+            "$ref": "#/components/schemas/StuckOnOut"
+          }
+        },
+        "required": [
+          "task",
+          "project_id",
+          "actor",
+          "reason",
+          "since"
+        ],
+        "title": "StuckTaskOut",
+        "type": "object"
+      },
       "TagOut": {
         "additionalProperties": false,
         "description": "A tag in use, and how many tasks outside the trash have it.",
@@ -8156,7 +8215,7 @@
     },
     "/api/questions/counts": {
       "get": {
-        "description": "How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, and the\ndecisions of `GET /api/proposals?person=true`. Those without any are left out.",
+        "description": "How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, the\ndecisions of `GET /api/proposals?person=true` and the tasks of `GET /api/team/stuck`. Those without any are\nleft out.",
         "operationId": "waiting_counts_api_questions_counts_get",
         "responses": {
           "200": {
@@ -10708,6 +10767,61 @@
           }
         },
         "summary": "Session Steps"
+      }
+    },
+    "/api/team/stuck": {
+      "get": {
+        "description": "The tasks the agents can do no more on, the longest waiting first. One leaves the list once a person did\nsomething on it, or the agents go on.",
+        "operationId": "stuck_api_team_stuck_get",
+        "parameters": [
+          {
+            "description": "Only the tasks of this project",
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the tasks of this project",
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StuckTaskOut"
+                  },
+                  "title": "Response Stuck Api Team Stuck Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stuck"
       }
     },
     "/api/timeline": {

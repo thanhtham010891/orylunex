@@ -10,6 +10,10 @@ work; what you must do yourself is said here.
   at the files that a task's description and the comments of people name before they start.
 - **AI agents read PDF files.** They get the text of an attached PDF page by page, so there's no need to copy it into the
   task. Pictures in the file are not read, and neither are scanned pages without text.
+- **Waiting for you shows the tasks agents are stuck on.** Each says why, and it counts in the number beside **Waiting
+  for you** and in the notifications of your browser. Write a comment on the task or change it, and the agents try again.
+  This works with `orylunex orbit`. A task that waits for your answer in the terminal of orbit is listed too, and you
+  still answer it there.
 
 ## 0.2.2 (beta)
 

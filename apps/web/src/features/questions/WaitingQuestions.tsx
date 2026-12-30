@@ -43,7 +43,7 @@ export function WaitingQuestions({ project, others = false }: { project?: number
       <EmptyState
         icon="message"
         title="Nothing waits for you"
-        message="When an agent needs a decision, its question or its proposal shows here."
+        message="When an agent needs a decision, its question or its proposal shows here. So does a task it is stuck on."
       />
     );
   return (

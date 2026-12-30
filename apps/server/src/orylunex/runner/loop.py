@@ -225,6 +225,7 @@ class Runner:
         try:
             self._telling.of(self.runs.launch(start, note, self._member(start, view), view), "running")
             self.owner.over(f"busy:{start.task}")
+            self.owner.forget(start.task or 0)  # what it waited for is no longer so
             self._busy.pop(start.task or 0, None)
         except WaitsError:
             self._wait_for_owner(start, view)
@@ -256,8 +257,6 @@ class Runner:
         """Until an answer in the terminal, or until somebody does something about the task."""
         if start.task is not None:
             task = self.state.task(start.task)
-            if not task.waits_owner:
-                self._telling.stuck(start.task, view, start.agent)  # people see on the web, too, that it waits for them
             task.waits_owner = True
             task.waited = choose.as_it_is(view, start.task, start.turn)
 
@@ -275,12 +274,12 @@ class Runner:
         self.owner.say(f"task {task_id} is stuck: {stuck['reason']}. {then[0].upper()}{then[1:]}")
 
     def _tell_people(self) -> None:
-        """Of the stuck tasks that nobody but a person moves on now."""
+        """Of the tasks that nobody but a person moves on now: in the terminal, and on the web."""
         for task_id in choose.for_people(self.state):
             if not (self.state.task(task_id).stuck or {})["only_person"]:
                 self.owner.say(f"task {task_id} is stuck, and the lead left it so: comment on it, or change it")
-            self._telling.stuck(task_id, self.view)
             self._save()
+        self._telling.people(self.view, *self.code.for_people())
 
     # ---------------- runs under way ----------------
 
@@ -440,6 +439,7 @@ class Runner:
                 self._end(live)
             except Exception as exc:  # the others are ended all the same
                 self.owner.say(f"{live.start.kind} {live.start.task or ''}: {type(exc).__name__}: {exc}")
+        self._telling.no_terminal(self.view, self.code.for_people()[1])
         try:
             self._save()
         except OSError as exc:

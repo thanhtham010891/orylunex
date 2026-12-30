@@ -3,6 +3,7 @@ project for its PM. Best-effort and in a table of its own, as presence: it chang
 
 import json
 import sqlite3
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ from typing import Any, Literal, get_args
 
 from orylunex.core.repository import Repository, dt, utc_iso
 from orylunex.core.status import UNFINISHED_SQL
+from orylunex.team.ready import BY_A_PERSON
 
 SessionKind = Literal["lead", "work"]
 """The PM of a project, or a teammate on a task."""
@@ -22,6 +24,14 @@ UNHEARD_AFTER = timedelta(minutes=3)
 StepState = Literal["running", "done", "failed"]
 MAX_STEPS = 50
 MAX_STEP_TEXT = 300
+# The session `s` says that its task `t` needs a person: whoever is reported has the task still, or nobody has it and
+# this is the last word on it; and no person did anything there since.
+_NEEDS_A_PERSON = (
+    f"s.state = 'stuck' AND t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL} AND (t.assignee_id = s.actor_id"
+    " OR (t.assignee_id IS NULL AND s.seen_at = (SELECT MAX(o.seen_at) FROM agent_sessions o WHERE o.task_id = t.id)))"
+    f" AND NOT EXISTS (SELECT 1 FROM events e WHERE e.task_id = t.id AND e.created_at > s.seen_at AND {BY_A_PERSON})"
+)
+
 MAX_AT = 32_503_680_000
 """The year 3000: a later second is no date."""
 
@@ -65,6 +75,19 @@ class ShownSession:
     doing: SessionStep | None  # its newest step
 
 
+@dataclass(frozen=True)
+class StuckTask:
+    """A task the agents can do no more on. `reason`: in the runner's words, None when it said none."""
+
+    id: int
+    title: str
+    project_id: int
+    actor_id: int
+    actor_name: str
+    reason: str | None
+    since: datetime
+
+
 class SessionRepository(Repository):
     def owner(self, session_id: str) -> int | None:
         """The agent that first sent this id."""
@@ -101,14 +124,15 @@ class SessionRepository(Repository):
         )
 
     def shown(self, now: datetime) -> list[ShownSession]:
-        """Those that run; while their task is unfinished and still that agent's, those not heard of since and those
-        that are stuck; and a PM that is stuck."""
+        """Those that run; while their task is unfinished and still that agent's, those not heard of since; those whose
+        task needs a person; and a PM that is stuck."""
         rows = self._db.query(
             "SELECT s.id, s.actor_id, s.project_id, s.task_id, s.step, s.state, s.started_at, s.seen_at,"
             " json_extract(s.steps, '$[#-1]')"
             " FROM agent_sessions s LEFT JOIN tasks t ON t.id = s.task_id WHERE s.state IN ('running', 'stuck')"
             " AND ((s.state = 'running' AND s.seen_at > ?) OR (s.state = 'stuck' AND s.task_id IS NULL)"
-            f" OR (t.assignee_id = s.actor_id AND t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL}))"
+            f" OR (s.state = 'running' AND t.assignee_id = s.actor_id AND t.deleted_at IS NULL"
+            f" AND t.status IN {UNFINISHED_SQL}) OR ({_NEEDS_A_PERSON}))"
             " ORDER BY s.started_at, s.id",
             (utc_iso(now - UNHEARD_AFTER),),
         )
@@ -117,6 +141,29 @@ class SessionRepository(Repository):
             for r in rows
             if (started := dt(r[6])) is not None and (seen := dt(r[7])) is not None
         ]
+
+    def stuck(self, project_id: int | None = None) -> list[StuckTask]:
+        """The tasks that need a person, in one project if given, the longest waiting first."""
+        rows = self._db.query(
+            "SELECT t.id, c.title, s.project_id, s.actor_id, a.name, json_extract(s.steps, '$[#-1]'), s.seen_at"
+            " FROM agent_sessions s JOIN tasks t ON t.id = s.task_id JOIN contents c ON c.id = t.content_id"
+            " JOIN actors a ON a.id = s.actor_id"
+            f" WHERE {_NEEDS_A_PERSON} AND s.project_id = COALESCE(?, s.project_id) ORDER BY s.seen_at, t.id",
+            (project_id,),
+        )
+        found = []
+        for r in rows:
+            step = _step(json.loads(r[5])) if r[5] else None
+            # A runner before 0.2.3 gives no reason: its last step may be a command that failed.
+            says_why = step is not None and step.state == "failed" and not step.text.startswith("$ ")
+            reason = step.text if step is not None and says_why else None
+            if (since := dt(r[6])) is not None:
+                found.append(StuckTask(r[0], r[1], r[2], r[3], r[4], reason, since))
+        return found
+
+    def stuck_by_project(self) -> dict[int, int]:
+        """{project id: how many of its tasks `stuck` lists}, those without any left out."""
+        return dict(Counter(t.project_id for t in self.stuck()))
 
     def steps(self, session_id: str) -> list[SessionStep]:
         """The last steps of a session, the newest last; none for one that ended or is not known."""

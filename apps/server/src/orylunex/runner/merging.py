@@ -32,6 +32,8 @@ class Code:
         self._client, self._steady = client, steady
         self.unreported: set[int] = set()  # the tasks whose code Orylunex waits for
         self._asked: dict[int, int] = {}  # by proposal, the task whose merge the owner was asked about
+        self._stopped: dict[int, int] = {}  # by proposal, the task whose merge fails until a person does something
+        self._failed = Counter[int]()  # by proposal, how often in a row git or the disk failed
         self._aside: dict[int, float] = {}  # the proposals that could not be merged, and until when
         self._given_back = Counter[str]()  # the commits refused, or in conflict (with what), and how often
         self._unfit: set[str] = set()  # the commits that were given back as nobody may use them
@@ -96,28 +98,51 @@ class Code:
 
     # ---------------- the merges that were agreed ----------------
 
+    def for_people(self) -> tuple[set[int], set[int]]:
+        """The tasks whose start or merge waits for an answer in the terminal, and those whose merge fails."""
+        return set(self._asked.values()) | self._owner.holds_back(), set(self._stopped.values())
+
     def merge(self, view: View, at_work: set[int]) -> bool:
         """Merges what was agreed, one task after the other in that order; one the owner is asked about holds back no
         other. Whether something changed in Orylunex."""
         agreed = {m["proposal"]: m for m in view["team"]["merges"]}
         for proposal in [p for p in self._asked if p not in agreed]:
-            self._owner.forget(self._asked.pop(proposal))
+            self._answered(proposal)
+        self._stopped = {p: task for p, task in self._stopped.items() if p in agreed}
         self._aside = {p: until for p, until in self._aside.items() if until > self._steady()}
         changed = False
         for proposal, merge in agreed.items():
             if proposal in self._aside or merge["task"] in at_work:
                 continue
             try:
-                changed = self._merge(**merge) or changed
+                ended = self._merge(**merge)
+                changed = ended or changed
+                self._answered(proposal)
+                self._failed.pop(proposal, None)
+                if ended:
+                    self._stopped.pop(proposal, None)
+                else:  # somebody has the milestone's branch checked out
+                    self._stopped[proposal] = merge["task"]
             except WaitsError:
                 self._asked[proposal] = merge["task"]
+                self._stopped.pop(proposal, None)
             except NotFoundError:
                 changed = True
                 self._aside[proposal] = self._steady() + ASIDE
             except (StuckError, GitError, OSError, ValueError) as exc:
                 self._aside[proposal] = self._steady() + ASIDE
+                self._failed[proposal] += 1
+                if isinstance(exc, StuckError) or self._failed[proposal] > 1:  # else it may pass by itself
+                    self._stopped[proposal] = merge["task"]
+                if merge["task"] not in self._owner.holds_back():
+                    self._asked.pop(proposal, None)
                 self._owner.once(f"task {merge['task']} cannot be merged now: {exc}", f"merge:{proposal}")
         return changed
+
+    def _answered(self, proposal: int) -> None:
+        """Nothing is asked for this merge any more."""
+        if proposal in self._asked:
+            self._owner.forget(self._asked.pop(proposal))
 
     def _merge(self, proposal: int, task: int, commit: str, milestone: int) -> bool:
         branch = milestone_branch(milestone)
