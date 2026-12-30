@@ -137,7 +137,8 @@ test("a comment goes under the tabs, and the Activity tab keeps the changes only
   const comments = page.getByRole("region", { name: "Comments" });
   await comments.getByLabel("Comment").fill("Ship it **today**");
   await comments.getByRole("button", { name: "Comment" }).click();
-  await expect(comments.getByText("today")).toBeVisible();
+  // In the list: the text leaves the field a moment after the comment shows.
+  await expect(comments.getByRole("listitem").getByText("today")).toBeVisible();
 
   await page.getByRole("tab", { name: /^Activity/ }).click();
   const activity = page.getByRole("tabpanel", { name: /^Activity/ });

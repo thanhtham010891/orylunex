@@ -47,8 +47,8 @@ test("saving over someone else's change asks which values to keep", async ({ pag
   await page.goto(`/projects/${id}/edit`);
   const mine = `Mine ${Date.now()}`;
   await page.locator("#name").fill(mine);
-  // Someone else saves the project meanwhile.
-  await request.patch(`/api/projects/${id}`, { data: { description: "Theirs", version } });
+  // Someone else saves the same field meanwhile: another one, the form would take over by itself.
+  await request.patch(`/api/projects/${id}`, { data: { name: `Theirs ${Date.now()}`, version } });
 
   await page.getByRole("button", { name: "Save changes" }).click();
   const dialog = page.getByRole("dialog", { name: "This project was changed by someone else" });
