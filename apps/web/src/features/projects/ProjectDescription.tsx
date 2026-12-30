@@ -10,6 +10,7 @@ import { TabbedSection } from "../../shared/ui/TabbedSection";
 import { useInlineEdit } from "../../shared/ui/useInlineEdit";
 import { useSetProjectDescription } from "./api";
 import { ProjectActivity } from "./ProjectActivity";
+import { rulesByTag } from "./rulesByTag";
 import type { Project } from "./types";
 
 /** A project's description and, in a tab beside it, who changed it, or paused the project's agents, and when. An old
@@ -105,6 +106,7 @@ function Description({
                 ? undefined
                 : "This is the old text. Save it to put it back, or cancel to keep the current one."
             }
+            offer={{ label: "Add rules by tag", add: rulesByTag }}
             onClose={close}
           />
         </div>

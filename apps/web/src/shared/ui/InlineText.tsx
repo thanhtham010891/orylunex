@@ -30,6 +30,9 @@ interface Props<T extends { version: number }> {
   /** What a markdown text can mention, and the files it can name. */
   mentions?: Mentions;
   files?: TextFiles;
+  /** A quiet button that writes something into a markdown text: `add` gives what comes at its end, null when it is
+   * there already, and the button hides. */
+  offer?: { label: string; add: (text: string) => string | null };
   onClose: () => void;
 }
 
@@ -52,6 +55,7 @@ export function InlineText<T extends { version: number }>(props: Props<T>) {
     line = false,
     mentions,
     files,
+    offer,
     onClose,
   } = props;
   const { toast, fail } = useActionToast();
@@ -85,6 +89,33 @@ export function InlineText<T extends { version: number }>(props: Props<T>) {
 
   // A file still being uploaded is about to be named in the text.
   const busy = saving || !!files?.adding;
+
+  const offered = offer?.add(text) ?? null;
+
+  // What was added at the end is shown, and the focus is there: the button that was pressed is gone.
+  const added = useRef(false);
+  useEffect(() => {
+    if (!added.current) return;
+    added.current = false;
+    const field = document.getElementById(id) as HTMLTextAreaElement;
+    field.focus();
+    field.setSelectionRange(text.length, text.length);
+    field.scrollTop = field.scrollHeight;
+  }, [id, text]);
+
+  /** Writes it at the end, through the browser's undo where it can. */
+  function addOffered(addition: string) {
+    added.current = true;
+    const field = document.getElementById(id) as HTMLTextAreaElement | null;
+    field?.focus();
+    field?.setSelectionRange(text.length, text.length);
+    // Behind the preview the field takes no focus, and the browser would write nowhere.
+    const typed =
+      document.activeElement === field &&
+      typeof document.execCommand === "function" &&
+      document.execCommand("insertText", false, addition);
+    if (!typed) setText(text + addition);
+  }
 
   async function save() {
     if (busy) return;
@@ -184,13 +215,18 @@ export function InlineText<T extends { version: number }>(props: Props<T>) {
           {error}
         </p>
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
           Save
         </button>
         <button type="button" className="btn btn-sm" onClick={onClose}>
           Cancel
         </button>
+        {offer && offered !== null && (
+          <button type="button" className="btn btn-ghost btn-sm" disabled={saving} onClick={() => addOffered(offered)}>
+            {offer.label}
+          </button>
+        )}
         <span className="ml-auto text-xs text-muted">
           {line ? "Enter" : "Ctrl+Enter"} to save · Esc to cancel
           {!line && ` · ${text.length.toLocaleString("en-US")}/${max.toLocaleString("en-US")}`}
