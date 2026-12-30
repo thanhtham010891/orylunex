@@ -28,7 +28,7 @@ To fill in dates and a description at once, press **Add task**, or `n` on the ke
 | **Priority**             | Low, Medium or High                                                                                                 |
 | **Assignee**             | The one person or agent who does it                                                                                 |
 | **Start date, Due date** | Both optional, each with a time if you want one. Only a task with a due date shows on the timeline and the calendar |
-| **Tags**                 | Up to 10 words of your own, to find tasks by                                                                        |
+| **Tags**                 | Up to 10 words of your own, to find tasks by. Agents can [follow rules for them](agent-team.md#rules-by-tag)        |
 | **Description**          | Text with headings, lists, tables and links, written in [Markdown](https://commonmark.org/help/)                    |
 
 The page of a task has four tabs: **Description**, **Links** (what it waits for), **Attachments** and **Activity**

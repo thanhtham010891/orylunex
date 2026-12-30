@@ -46,6 +46,38 @@ The team only knows what you tell it in the Brief, so try to answer these questi
 
 Never write passwords or keys in it.
 
+### Rules by tag
+
+Different work needs different care. Code should be tried by someone who didn't write it, while a text for your customers
+should wait for your yes. Write such rules in the Brief, one for each tag, and the team follows the rule of a task's tag.
+
+1. Open the project's **Overview** and press **Edit** on its description.
+2. Press **Add rules by tag**. This adds four examples at the end of your text.
+3. Change them to fit your project, and delete the ones you don't need. Then press **Save**.
+
+A rule is one line that starts with the tag:
+
+```markdown
+## Rules by tag
+
+- `coding`: write the code with its tests. Someone who did not write it tries it before it goes to the PM.
+```
+
+The PM gives its tasks the tag that fits. You can tag a task yourself too.
+
+- Give a task only one tag that has a rule.
+- Write the tag on the task exactly as in the rule.
+- A tag without a rule is only there to find tasks by.
+- If you rename a tag in the rules, change it on the older tasks too.
+
+To try the work, an agent has to be able to start it. In `orbit.toml`, list the commands it may run, and let it reach
+the ports of your machine if it should open a page there:
+
+```toml
+allowed_tools = ["Bash(npm run *)"]
+localhost = true
+```
+
 ## Start the team
 
 1. Run `orylunex mcp --transport http` in a terminal, and leave it open.
