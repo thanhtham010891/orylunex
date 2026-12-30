@@ -2,7 +2,7 @@
 title: Quick start
 ---
 
-You need a computer with macOS or Linux, and a terminal. Windows has not been tried. By the end of this page, Orylunex
+You need a computer with macOS or Linux, and a terminal. By the end of this page, Orylunex
 will be open in your browser.
 
 ## 1. Install

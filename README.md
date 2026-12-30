@@ -66,7 +66,7 @@ It is a beta. The changelog lists [what it does](CHANGELOG.md#what-it-does) and 
 
 ## Quick start
 
-**1. Install it**, on macOS or Linux. Windows has not been tried:
+**1. Install it**, on macOS or Linux:
 
 ```bash
 curl -LsSf https://github.com/thanhtham010891/orylunex/releases/latest/download/install.sh | sh
