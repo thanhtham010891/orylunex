@@ -207,18 +207,22 @@ def mcp_port(environ: Mapping[str, str] = os.environ) -> int:
     return _integer(environ, "ORYLUNEX_MCP_PORT", 8765, MAX_PORT)
 
 
-def local_host(environ: Mapping[str, str] = os.environ) -> str:
-    """Where this machine itself reaches the web app: not at the address of every network."""
-    host = web_host(environ)
+def reached_at(host: str) -> str:
+    """Where this machine itself reaches a server that listens on `host`: not at the address of every network."""
     if _names_a_host(host):
         return host
     return "::1" if ":" in host else "127.0.0.1"
 
 
+def address_of(host: str, port: int) -> str:
+    """Where this machine reaches that server, as a browser takes it."""
+    host = reached_at(host)
+    return f"http://{f'[{host}]' if ':' in host else host}:{port}"
+
+
 def web_address(environ: Mapping[str, str] = os.environ) -> str:
     """Where a browser of this machine opens the web app."""
-    host = local_host(environ)
-    return f"http://{f'[{host}]' if ':' in host else host}:{web_port(environ)}"
+    return address_of(web_host(environ), web_port(environ))
 
 
 def mcp_url(environ: Mapping[str, str] = os.environ) -> str | None:

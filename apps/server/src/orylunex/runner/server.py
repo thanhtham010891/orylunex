@@ -35,6 +35,10 @@ class UnavailableError(Exception):
     """No answer now: asked again later."""
 
 
+class NoAnswerError(UnavailableError):
+    """Nothing answers at the address: perhaps the MCP server does not run."""
+
+
 @dataclass(frozen=True)
 class Opened:
     """A session Orylunex knows of: its number, the token it works with, and the text it starts with."""
@@ -84,9 +88,11 @@ class Client:
                 raise PausedError from None
             if exc.code in (400, 403, 404):
                 raise NotFoundError(f"{path} answered {exc.code}") from None
+            if exc.code in (502, 504):  # of a proxy before it, which got none itself
+                raise NoAnswerError(f"a proxy answered {exc.code}") from None
             raise UnavailableError(f"Orylunex answered {exc.code}") from None
         except (OSError, http.client.HTTPException) as exc:
-            raise UnavailableError(f"Orylunex does not answer ({type(exc).__name__})") from None
+            raise NoAnswerError(f"Orylunex does not answer ({type(exc).__name__})") from None
         return answer
 
     def _read(self, path: str, **query: Any) -> bytes:
@@ -94,7 +100,7 @@ class Client:
             with self._open(path, query, TIMEOUT) as answer:
                 return answer.read()
         except (OSError, http.client.HTTPException) as exc:
-            raise UnavailableError(f"Orylunex does not answer ({type(exc).__name__})") from None
+            raise NoAnswerError(f"Orylunex does not answer ({type(exc).__name__})") from None
 
     def _json(self, path: str, **query: Any) -> dict[str, Any]:
         return self._object(self._read(path, **query))
@@ -104,7 +110,7 @@ class Client:
             with self._open(path, {}, TIMEOUT, body, method) as answer:
                 return self._object(answer.read())
         except (OSError, http.client.HTTPException) as exc:
-            raise UnavailableError(f"Orylunex does not answer ({type(exc).__name__})") from None
+            raise NoAnswerError(f"Orylunex does not answer ({type(exc).__name__})") from None
 
     @staticmethod
     def _object(text: bytes) -> dict[str, Any]:

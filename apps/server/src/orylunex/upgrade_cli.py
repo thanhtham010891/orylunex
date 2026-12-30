@@ -21,7 +21,7 @@ from types import FrameType
 
 from orylunex import config, config_file
 from orylunex.attachments.storage import FileStore
-from orylunex.background.system import Manager, ServiceError
+from orylunex.background.system import MCP, WEB, Manager, NotOursError, Part, ServiceError, Unit
 from orylunex.backups.before_upgrade import CopyBeforeUpgrade
 from orylunex.backups.folder import BackupFolder
 from orylunex.backups.models import BackupError
@@ -30,7 +30,8 @@ from orylunex.core.clock import utcnow
 from orylunex.core.db import DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.files import lock_of, mcp_lock_of, opened_elsewhere, take
 from orylunex.runner.state import locks_folder
-from orylunex.service_cli import named, system_manager, whole
+from orylunex.service_cli import MCP_FAILED, runs
+from orylunex.service_parts import named, system_manager, whole
 from orylunex.upgrade import release as releases
 from orylunex.upgrade.installation import Installation, current, run_apart
 from orylunex.upgrade.models import ReleaseError, UpgradeError
@@ -46,8 +47,8 @@ SERVED = (
     " this again"
 )
 USED = (
-    "{db} is in use. Stop orylunex mcp and close the AI agents that use it, and any other program that has the database"
-    " open. Then run this again"
+    "{db} is in use. Stop orylunex mcp in a terminal and close the AI agents that use it, and any other program that"
+    " has the database open. Then run this again"
 )
 ORBIT = "orylunex orbit runs. Stop it with Ctrl-C, then run this again"
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -101,9 +102,10 @@ class Place:
     db: Path
     environ: Mapping[str, str]
     """The settings Orylunex runs with there."""
-    service: Manager | None
-    """None: there is none, or nobody started it."""
-    has_service: bool = False
+    runs: tuple[Manager, ...]
+    """The services of the system that run, or that it starts again and again: the web app first."""
+    parts: frozenset[Part] = frozenset()
+    """Those that are services, also when they are stopped."""
 
     @property
     def copy(self) -> CopyBeforeUpgrade | None:
@@ -123,7 +125,7 @@ def upgrade(args: argparse.Namespace) -> int:
         new = releases.newest()
         if parsed(new) <= parsed(now):
             print(f"Orylunex {now} is installed, and the newest version is {new}. There is nothing to do.")
-            if place.has_service and place.service is None:
+            if place.parts and not place.runs:
                 print("The service is stopped. To start it: orylunex service start")
             return 0
         check_unused(place)
@@ -144,12 +146,11 @@ def look(args: argparse.Namespace) -> Place:
     """What is there, looked at only."""
     installation = Installation.here()
     installation.check()
-    manager = reachable_manager()
-    unit = manager.installed() if manager else None
+    (web, unit), (mcp, of_mcp) = there_is(WEB), there_is(MCP)
     environ: Mapping[str, str]
-    if manager is None or unit is None:
+    if unit is None:
         choose_settings(args)
-        db, environ, service = whole(args.db), os.environ, None
+        db, environ = whole(args.db), os.environ
     else:
         if args.db is not None and whole(args.db) != unit.db:
             raise UpgradeError(f"the service runs {unit.db}, not {whole(args.db)}. Run this without --db")
@@ -158,14 +159,34 @@ def look(args: argparse.Namespace) -> Place:
                 f"the service runs another installation. Upgrade that one: {shlex.quote(str(unit.program))} upgrade"
             )
         db, environ = unit.db, config_file.read(unit.db).values
-        service = manager if manager.pid() is not None or manager.retrying() else None
-    return Place(installation, db, environ, service, has_service=unit is not None)
+    if of_mcp is not None and not installation.is_run_by(of_mcp.program):
+        raise UpgradeError(
+            f"the MCP server in the background is of another installation, {of_mcp.program}. To give it this one:"
+            f" orylunex{named(db)} service install"
+        )
+    if mcp is not None and of_mcp is None and runs(mcp):
+        first = "install" if unit else "uninstall"  # writes it again, or ends it
+        raise UpgradeError(f"the MCP server runs, and its file is gone. First run orylunex service {first}")
+    managers = [manager for manager, there in ((web, unit), (mcp, of_mcp)) if manager and there]
+    running = tuple(manager for manager in managers if runs(manager))
+    return Place(installation, db, environ, running, frozenset(manager.part for manager in managers))
 
 
-def reachable_manager() -> Manager | None:
+def there_is(part: Part) -> tuple[Manager | None, Unit | None]:
+    """None twice also for somebody else's file in the place of the MCP server."""
+    manager = reachable_manager(part)
+    try:
+        return manager, manager.installed() if manager else None
+    except NotOursError:
+        if part == WEB:
+            raise
+        return None, None
+
+
+def reachable_manager(part: Part) -> Manager | None:
     """None: no service can run here. ServiceError: one may, and cannot be asked."""
     try:
-        manager = system_manager()
+        manager = system_manager(part)
     except ServiceError:
         return None
     try:
@@ -184,13 +205,13 @@ def check_unused(place: Place) -> None:
             raise UpgradeError(ORBIT)
     if not place.db.exists():
         return
-    if is_held(mcp_lock_of(place.db)):
+    ours = {manager.part for manager in place.runs}
+    if MCP not in ours and is_held(mcp_lock_of(place.db)):  # beside ours, one is seen once ours has stopped
         raise UpgradeError(USED.format(db=place.db))
-    if place.service is None:
-        if is_held(lock_of(place.db)):
-            raise UpgradeError(SERVED)
-        if opened_elsewhere(place.db):
-            raise UpgradeError(USED.format(db=place.db))
+    if WEB not in ours and is_held(lock_of(place.db)):
+        raise UpgradeError(SERVED)
+    if not ours and opened_elsewhere(place.db):
+        raise UpgradeError(USED.format(db=place.db))
 
 
 def is_held(lock: Path) -> bool:
@@ -238,7 +259,7 @@ def agreed(place: Place, now: str, new: str, steps: list[str], backups: Path | N
         print(f"Database   {place.db}\nBackup     goes into {backups}")
     print(
         "\nOrylunex stops for a moment, for the backup and the new version, and is started again."
-        if place.service
+        if place.runs
         else "\nOrylunex does not run now. It is not started afterwards."
     )
     print(
@@ -262,6 +283,7 @@ class Replacement:
     def __init__(self, place: Place, release: Release, now: str):
         self._place, self._release, self._now = place, release, now
         self._copy: Path | None = None
+        self._stopped: list[Manager] = []
 
     def run(self) -> int:
         new = self._release.version
@@ -279,25 +301,32 @@ class Replacement:
                 signals.ignore()
                 raise LeftError(self._undone(exc)) from exc
             say(f"Orylunex {new} is installed.")
-            runs = self._start()
-            say(self._last_words(runs=runs))
-        return 0 if runs else 1
+            code = self._start()
+            say(self._last_words(code))
+        return 0 if code in (0, MCP_FAILED) else 1
 
     def _stop(self, locks: ExitStack) -> None:
-        """And keeps everybody else from the database until the new version is there."""
-        if self._place.service is not None:
-            print("Stopping Orylunex...", flush=True)
-            self._place.service.stop()
+        """And keeps everybody else from the database until the new version is there. The MCP server first: a forgotten
+        `orylunex mcp` is then found while the web app still runs."""
         db = self._place.db
-        if not db.exists():
-            return
-        try:
-            for lock in (take(lock_of(db)), take(mcp_lock_of(db))):
-                if lock is not None:
-                    locks.enter_context(lock)
-        except BlockingIOError:
-            raise UpgradeError(USED.format(db=db)) from None
-        if opened_elsewhere(db):  # by an `orylunex mcp` from before 0.2.2, for example, which takes no lock
+        if self._place.runs:
+            print("Stopping Orylunex...", flush=True)
+        for part, lock_file in ((MCP, mcp_lock_of(db)), (WEB, lock_of(db))):
+            for manager in self._place.runs:
+                if manager.part == part:
+                    self._stopped.append(manager)
+                    manager.stop()
+            if not db.exists():
+                continue
+            try:
+                lock = take(lock_file)
+            except BlockingIOError:
+                raise UpgradeError(USED.format(db=db)) from None
+            if lock is not None:
+                locks.enter_context(lock)
+        if db.exists() and opened_elsewhere(
+            db
+        ):  # by an `orylunex mcp` from before 0.2.2, for example, which takes no lock
             raise UpgradeError(USED.format(db=db))
 
     def _make_copy(self) -> None:
@@ -310,44 +339,66 @@ class Replacement:
         """Starts what there is again, and says how it is."""
         there = self._place.installation.version_now()
         if there is None:
-            start = "\n  orylunex service start" if self._place.service else ""
+            start = "\n  orylunex service start" if self._place.runs else ""
             return (
                 f"{reason(exc)}\nOrylunex cannot be started now. Your data is as it was. To install the version you"
                 f" had:\n\n  {self._place.installation.by_hand(self._now)}{start}"
             )
-        state = "It runs again." if self._start_again() else "It may not run: orylunex service status"
+        state = self._start_again()
         still = "still " if there == self._now else ""
         return (
             f"{reason(exc)}\nOrylunex {there} is {still}installed, and your data is as it was."
-            f"{f' {state}' if self._place.service else ''}{f' A backup is in {self._copy}' if self._copy else ''}"
+            f"{f' {state}' if self._place.runs else ''}{f'\nA backup is in {self._copy}' if self._copy else ''}"
         )
 
-    def _start_again(self) -> bool:
-        if self._place.service is None:
-            return True
+    def _start_again(self) -> str:
+        """What was stopped, and how it is then."""
+        if not self._place.runs:
+            return ""
         say("\nStarting Orylunex again...")
-        try:
-            self._place.service.stop()  # it may still be ending: one that runs is not started
-        except ServiceError as exc:
-            say(str(exc))
-            return False
-        return self._start()
+        ended = True
+        for manager in self._stopped:
+            try:
+                manager.stop()  # it may still be ending: one that runs is not started
+            except ServiceError as exc:
+                say(str(exc))
+                ended = False
+        code = self._start()
+        if code == 0 and ended:
+            return "It runs again."
+        if code == MCP_FAILED and ended:
+            return "It runs again, but the MCP server does not: orylunex service status"
+        return "It may not run: orylunex service status"
 
-    def _start(self) -> bool:
-        """With the command that is installed now. True also when nothing ran before."""
-        if self._place.service is None:
-            return True
-        done = run_apart([str(self._place.installation.program), "service", "start"], within=120)
+    def _start(self) -> int:
+        """Whatever does not run, with the command that is installed now. Its exit code; 0 also when nothing ran
+        before."""
+        if not self._place.runs:
+            return 0
+        # It waits up to 30 seconds for each of the two, and up to 30 for the end of one.
+        done = run_apart([str(self._place.installation.program), "service", "start"], within=240)
         say(done.stdout.strip())
-        return done.returncode == 0
+        return done.returncode
 
-    def _last_words(self, *, runs: bool) -> str:
-        lines = [] if runs else ["\nIt did not start. Why is above, and in: orylunex service logs"]
+    def _last_words(self, code: int) -> str:
+        lines = []
+        if code == MCP_FAILED:
+            web = "Orylunex runs, but the" if WEB in self._place.parts else "The"
+            lines.append(f"\n{web} MCP server does not run. Why is above, and in: orylunex service logs")
+        elif code != 0:
+            lines.append("\nIt did not start. Why is above, and in: orylunex service logs")
         named_db = named(self._place.db)
-        if runs and self._place.service is None:
-            or_service = ", or orylunex service start" if self._place.has_service else ""
+        if self._place.parts == {WEB, MCP} and not self._place.runs:
+            lines.append("Start both when you want: orylunex service start")
+        elif not self._place.runs or WEB not in self._place.parts:
+            or_service = ", or orylunex service start" if WEB in self._place.parts else ""
             lines.append(f"Start it when you want: orylunex{named_db} serve{or_service}")
-        lines.append("Then start orylunex mcp --transport http and orylunex orbit again, if you use them.")
+            if MCP in self._place.parts and not self._place.runs:
+                lines.append("Then the MCP server: orylunex service start")
+        if MCP in self._place.parts:
+            lines.append("Then start orylunex orbit again, if you use it.")
+        else:
+            lines.append("Then start orylunex mcp --transport http and orylunex orbit again, if you use them.")
         lines.append(f"\nTo go back to {self._now}:\n")
         lines.append(self._between_stop_and_start(self._place.installation.by_hand(self._now)))
         if self._copy is not None:
@@ -360,7 +411,7 @@ class Replacement:
         return "\n".join(lines)
 
     def _between_stop_and_start(self, command: str) -> str:
-        if self._place.has_service:
+        if self._place.parts:
             return f"  orylunex service stop\n  {command}\n  orylunex service start"
         return f"  (stop Orylunex)\n  {command}\n  (start it again)"
 

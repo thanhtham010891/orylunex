@@ -10,128 +10,17 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from fake_system import service, service_file
 
-from orylunex import service_cli
+from orylunex import service_cli, service_parts
 from orylunex.background import launchd, system, systemd
-from orylunex.background.system import ServiceError, Unit
+from orylunex.background.system import WEB, ServiceError, Unit
 from orylunex.cli import main
 from orylunex.config_file import SETTINGS
 from orylunex.core import serving
 from orylunex.core.files import take
 
 ODD = '/home/ana/my "da$HOME %h\\t/$$x'
-
-
-class FakeSystem:
-    """Answers launchctl, systemctl, loginctl, journalctl and tail as they would for one service."""
-
-    def __init__(self, home):
-        self.home = home
-        self.known = None  # the unit file, as systemd last read it
-        self.trying = False
-        self.asked: list[str] = []
-        self.process: int | None = None  # that of the service
-        self.next = 100
-        self.loaded = False
-        self.reachable = True
-        self.crashes = False
-        self.lingers_on_request = True
-        self.lingers = False
-        self.enabled = False
-        self.folder = home / ".config"  # that of systemd
-        self.elsewhere = ""  # a unit of the same name, in another folder of systemd
-
-    def run(self, command, **options):
-        line = " ".join(command)
-        self.asked.append(line)
-        code, out = self.answer(line)
-        return subprocess.CompletedProcess(command, code, out, "" if code == 0 else "refused by the test")
-
-    def answer(self, line: str) -> tuple[int, str]:
-        if re.search(r"launchctl print gui/\d+$|UnitPath", line):
-            folders = f'"{self.folder}/systemd/user.control" /run/user/1/systemd/user.control /etc/systemd/user\n'
-            return (0 if self.reachable else 1), folders
-        if "FragmentPath" in line:
-            return 0, f"{self.elsewhere}\n"
-        if "UnitFileState" in line:
-            return 0, "enabled\n" if self.enabled else "disabled\n"
-        if re.search("--user (enable|disable)", line):
-            self.enabled = "enable " in line
-        file = service_file(self.home)
-        if "bootstrap" in line and (self.loaded or file is None):
-            return 5, ""  # as launchd: "Input/output error"
-        if "daemon-reload" in line:
-            self.known = file and file.read_text()
-        if "--user start" in line and (self.known is None or self.known != file.read_text()):
-            return 5, ""
-        if "ActiveState" in line:
-            return 0, "activating\n" if self.trying else "inactive\n"
-        if "launchctl print" in line:
-            return (0 if self.loaded else 113), f"\tstate = x\n\tpid = {self.process}\n" if self.process else ""
-        if "--property=MainPID" in line:
-            return 0, f"{self.process or 0}\n"
-        if "bootstrap" in line or "--user start" in line:
-            self.loaded = True
-            self.next += 1
-            self.process = None if self.crashes else self.next
-            self.trying = self.crashes
-        elif "bootout" in line or "--user stop" in line or "disable --now" in line:
-            self.loaded, self.process, self.trying = False, None, False
-        elif "enable-linger" in line:
-            self.lingers = self.lingers_on_request
-        elif line.startswith(("journalctl", "tail")):
-            return 0, "the last words\n"
-        return 0, ""
-
-    @property
-    def changes(self) -> list[str]:
-        return [line for line in self.asked if not re.search(r"print|show|journalctl|tail", line)]
-
-    def since(self, count: int) -> list[str]:
-        """The changes after the first `count`, the user and the folders left out."""
-        told = (re.sub(r"gui/\d+(/local.orylunex)?|/\S+", "", line) for line in self.changes[count:])
-        return [line.split(" enable-linger")[0].strip() for line in told]
-
-
-@pytest.fixture(params=["Darwin", "Linux"])
-def fake(request, tmp_path, monkeypatch):
-    made = FakeSystem(tmp_path)
-    monkeypatch.setattr(subprocess, "run", made.run)
-    monkeypatch.setattr(platform, "system", lambda: request.param)
-    monkeypatch.setattr(service_cli, "answers", lambda file: made.process is not None)
-    monkeypatch.setattr(service_cli, "address_problem", lambda file: None)
-    monkeypatch.setattr(service_cli, "STARTED_WITHIN", 0.0)
-    monkeypatch.setattr(launchd, "STOP_WITHIN", 0.3)
-    monkeypatch.setattr(systemd, "lingers", lambda name: made.lingers)
-    real = Path.is_dir
-    monkeypatch.setattr(Path, "is_dir", lambda self: str(self) == "/run/systemd/system" or real(self))
-    for setting in SETTINGS:
-        monkeypatch.delenv(setting.variable, raising=False)
-    for name in ("ORYLUNEX_DB", "XDG_CONFIG_HOME"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
-    command = tmp_path / "bin" / "orylunex"
-    command.parent.mkdir()
-    command.touch(mode=0o755)
-    monkeypatch.setattr("sys.argv", [str(command)])
-    monkeypatch.chdir(tmp_path)
-    return made
-
-
-@pytest.fixture
-def org(tmp_path):
-    folder = tmp_path / ".orylunex"
-    folder.mkdir(mode=0o700)
-    return folder
-
-
-def service_file(home: Path) -> Path | None:
-    places = (home / "Library/LaunchAgents/local.orylunex.plist", home / ".config/systemd/user/orylunex.service")
-    return next((place for place in places if place.exists()), None)
-
-
-def service(*args):
-    return main(["service", *args])
 
 
 def test_install_starts_it_and_says_what_comes_next(fake, tmp_path, capsys):
@@ -216,10 +105,11 @@ def test_an_address_that_is_taken_is_refused(fake, tmp_path, org, capsys, monkey
     with socket.create_server(("127.0.0.1", 0)) as other:
         port = other.getsockname()[1]
         (org / "config.toml").write_text(f"port = {port}")
-        file = service_cli.config_file.read(org / "orylunex.db")
-        with pytest.raises(ServiceError, match=f"port {port}: Address already in use.*Nothing was changed"):
-            service_cli.check_free(file, org / "orylunex.db")
-    service_cli.check_free(file, org / "orylunex.db")
+        db = org / "orylunex.db"
+        part = service_parts.Service(launchd.Launchd(), Unit(Path("/x"), db), service_cli.config_file.read(db))
+        with pytest.raises(ServiceError, match=f"port {port}: Address already in use.*stop it first"):
+            service_parts.check_free(part)
+    service_parts.check_free(part)
     assert sorted(p.name for p in org.iterdir()) == ["config.toml"]
 
 
@@ -260,15 +150,17 @@ def test_one_that_does_not_stay_up_says_its_last_words(fake, capsys):
 
 
 def test_one_that_is_slow_is_no_failure(fake, capsys, monkeypatch):
-    monkeypatch.setattr(service_cli, "answers", lambda file: False)
-    monkeypatch.setattr(service_cli, "ANSWER_WITHIN", 0.3)
+    monkeypatch.setattr(service_parts, "answers", lambda part, file: False)
+    monkeypatch.setattr(service_parts, "ANSWER_WITHIN", 0.3)
     assert service("install") == 0
     assert "does not answer yet" in capsys.readouterr().out
 
 
 def test_another_program_at_the_new_address_does_not_pass_for_it(fake, capsys, monkeypatch):
     assert service("install") == 0
-    monkeypatch.setattr(service_cli, "address_problem", lambda file: "cannot listen on 127.0.0.1, port 80: taken")
+    monkeypatch.setattr(
+        service_parts, "address_problem", lambda part, file: "cannot listen on 127.0.0.1, port 80: taken"
+    )
     assert service("restart") == 1
     assert "port 80: taken. The service tries again" in capsys.readouterr().err
 
@@ -351,7 +243,7 @@ def test_the_command_is_kept_as_a_link(fake, tmp_path, capsys, monkeypatch):
     link.symlink_to(tmp_path / "bin" / "orylunex")
     monkeypatch.setattr("sys.argv", ["links/orylunex"])
     assert service("install") == 0
-    assert f"Command:  {link}" in capsys.readouterr().out
+    assert f"Command   {link}" in capsys.readouterr().out
 
 
 UNIT = Unit(Path("/home/ana/a $HOME %h/orylunex"), Path(f"{ODD}/o.db"), ("ORYLUNEX_DB", "ORYLUNEX_PORT"))
@@ -394,6 +286,7 @@ StartLimitIntervalSec=0
 
 [Service]
 ExecStart="/home/ana/a $HOME %%h/orylunex" "--db" "/home/ana/my \\"da$$HOME %%h\\\\t/$$$$x/o.db" "serve"
+SyslogIdentifier=orylunex
 Environment="PATH=/home/ana/a $HOME %%h:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 UnsetEnvironment=ORYLUNEX_DB ORYLUNEX_PORT
 Restart=always
@@ -471,9 +364,9 @@ def test_an_answer_is_waited_for_at_the_address_of_the_file(org):
         thread.start()
         (org / "config.toml").write_text(f"port = {server.server_port}")
         file = service_cli.config_file.read(org / "orylunex.db")
-        assert [service_cli.answers(file) for _ in range(3)] == [True, True, False]
+        assert [service_parts.answers(WEB, file) for _ in range(3)] == [True, True, False]
         thread.join()
-    assert not service_cli.answers(file)
+    assert not service_parts.answers(WEB, file)
 
 
 def test_the_session_of_systemd_is_found(monkeypatch):
@@ -507,7 +400,11 @@ FIRST_STOP = {"Darwin": [], "Linux": STOP["Linux"]}
 LINGER = {"Darwin": [], "Linux": ["loginctl --no-ask-password"]}
 REMOVE = {
     "Darwin": STOP["Darwin"],
-    "Linux": ["systemctl --user disable --now orylunex.service", "systemctl --user daemon-reload"],
+    "Linux": [
+        "systemctl --user stop orylunex.service",
+        "systemctl --user disable orylunex.service",
+        "systemctl --user daemon-reload",
+    ],
 }
 
 
@@ -544,7 +441,9 @@ def test_a_stop_that_the_system_does_not_confirm_is_no_stop(fake, tmp_path, caps
 def test_a_service_that_goes_on_is_not_removed(fake, tmp_path, monkeypatch):
     assert service("install") == 0
     answer = fake.answer
-    monkeypatch.setattr(fake, "answer", lambda line: (1, "") if re.search("bootout|disable", line) else answer(line))
+    monkeypatch.setattr(
+        fake, "answer", lambda line: (1, "") if re.search("bootout|--user stop|disable", line) else answer(line)
+    )
     assert service("uninstall") == 1
     assert service_file(tmp_path) is not None
 
@@ -564,21 +463,21 @@ def test_a_process_replaced_while_waiting_has_failed(fake, capsys, monkeypatch):
     pids = iter([None, 7, 7, 8])
     monkeypatch.setattr(launchd.Launchd, "pid", lambda self: next(pids))
     monkeypatch.setattr(systemd.Systemd, "pid", lambda self: next(pids))
-    monkeypatch.setattr(service_cli, "answers", lambda file: False)
+    monkeypatch.setattr(service_parts, "answers", lambda part, file: False)
     assert service("install") == 1
     assert "did not stay up" in capsys.readouterr().err
 
 
 def test_an_answer_without_its_own_process_is_not_its_own(fake, monkeypatch):
     fake.crashes = True
-    monkeypatch.setattr(service_cli, "answers", lambda file: True)
+    monkeypatch.setattr(service_parts, "answers", lambda part, file: True)
     assert service("install") == 1
 
 
 def test_start_looks_at_the_address_first(fake, capsys, monkeypatch):
     assert service("install") == 0
     assert service("stop") == 0
-    monkeypatch.setattr(service_cli, "address_problem", lambda file: "cannot listen there")
+    monkeypatch.setattr(service_parts, "address_problem", lambda part, file: "cannot listen there")
     count = len(fake.changes)
     assert service("start") == 1
     assert "Nothing was changed" in capsys.readouterr().err
@@ -638,7 +537,7 @@ def test_a_command_started_another_way_is_looked_up(fake, tmp_path, capsys, monk
     assert "type its full path" in capsys.readouterr().err
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     assert service("install") == 0
-    assert f"Command:  {tmp_path}/bin/orylunex" in capsys.readouterr().out
+    assert f"Command   {tmp_path}/bin/orylunex" in capsys.readouterr().out
 
 
 def test_the_next_command_can_be_typed(fake, tmp_path, capsys):
@@ -698,7 +597,7 @@ def test_one_that_runs_without_its_file_is_stopped(fake, tmp_path, capsys):
     service_file(tmp_path).unlink()
     capsys.readouterr()
     assert service("uninstall") == 0
-    assert "The service is removed" in capsys.readouterr().out
+    assert "Removed from the background: Orylunex. The data stays" in capsys.readouterr().out
     assert fake.process is None
 
 
@@ -777,10 +676,10 @@ def test_a_linux_without_systemd(fake, monkeypatch):
 
 
 def test_ctrl_c_while_it_waits(fake, capsys, monkeypatch):
-    def interrupt(file):
+    def interrupt(part, file):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(service_cli, "answers", interrupt)
+    monkeypatch.setattr(service_parts, "answers", interrupt)
     assert service("install") == 130
     assert "orylunex service status" in capsys.readouterr().err
 
@@ -791,7 +690,7 @@ def test_every_network_is_looked_at_with_this_machine_s_address(org, monkeypatch
     monkeypatch.setattr(serving, "check_address", lambda host, port: seen.append(host))
     every = ".".join(["0"] * 4)
     (org / "config.toml").write_text(f'host = "{every}"')
-    assert service_cli.address_problem(service_cli.config_file.read(org / "orylunex.db")) is None
+    assert service_parts.address_problem(WEB, service_cli.config_file.read(org / "orylunex.db")) is None
     assert seen == [every, "127.0.0.1"]
 
 

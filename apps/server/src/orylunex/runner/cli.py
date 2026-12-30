@@ -12,6 +12,7 @@ from pathlib import Path
 
 from orylunex.core.errors import InvalidError
 from orylunex.core.files import private_folder
+from orylunex.core.machine import on_this_machine
 from orylunex.runner import git
 from orylunex.runner.choose import View, members
 from orylunex.runner.git import GitError, Repo, can_merge
@@ -20,7 +21,7 @@ from orylunex.runner.orbitfile import Team, load, not_named
 from orylunex.runner.owner import HELP, Owner, in_lines, listen, plain
 from orylunex.runner.places import StuckError
 from orylunex.runner.probe import tried_with, try_sandbox, version_of
-from orylunex.runner.server import NotFoundError, RefusedError, UnavailableError
+from orylunex.runner.server import NoAnswerError, NotFoundError, RefusedError, UnavailableError
 from orylunex.runner.state import Lock, OldStateError, Store, decode, folder_of, held, lock_of
 from orylunex.runner.status import status_lines
 from orylunex.runner.supported import refuse_unsupported
@@ -172,13 +173,25 @@ def _check_project(runner: Runner) -> View:
         raise InvalidError("Orylunex refuses the token of the lead: write a new orbit file") from None
     except NotFoundError:
         raise InvalidError(f"The lead has no project {team.project}: is it still its PM?") from None
+    except NoAnswerError:
+        raise InvalidError(_no_answer(team.server)) from None
     except UnavailableError as exc:
-        raise InvalidError(f"{team.server}: {exc}. Is `orylunex mcp --transport http` running?") from None
+        raise InvalidError(f"{team.server}: {exc}. The log of the MCP server there may say why") from None
     if "pm" not in answer or "team" not in answer:
         raise InvalidError(f"The lead of {team.path} is not the PM of {team.project} any more: give it that role there")
     if wrong := not_named(team, answer.get("private_folders")):
         raise InvalidError(wrong)
     return answer
+
+
+def _no_answer(server: str) -> str:
+    said = f"The MCP server does not answer at {server}."
+    if not on_this_machine(server):
+        return f"{said} Check the address, and look on that machine with: orylunex service status"
+    return (
+        f"{said} To run it in the background: orylunex service install --mcp\nIf it is there already, look with:"
+        " orylunex service status"
+    )
 
 
 def _introduce(team: Team, view: View, repo: Repo, owner: Owner) -> None:

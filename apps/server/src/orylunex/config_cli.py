@@ -7,6 +7,7 @@ import sys
 from collections.abc import Collection
 
 from orylunex import config, config_file
+from orylunex.core.text import in_columns
 
 LOCAL_DB_NOTE = (
     "Note: this uses {used}, not the {local} of this folder. To use that one, put --db {local} right after orylunex."
@@ -62,11 +63,9 @@ def show(args: argparse.Namespace, source: str, file: config_file.ConfigFile, fi
         elif os.environ.get(setting.variable, "").strip():
             origin = setting.variable
         rows.append((setting.key, _shown(setting.read(os.environ, args.db)), origin))
-    print(f"Database  {args.db.absolute()}  ({source})")
-    print(f"File      {file.path if file.exists else f'none (it would be {file.path})'}\n")
-    keys, values = (max(len(row[i]) for row in rows) for i in (0, 1))
-    for key, value, origin in rows:
-        print(f"{key:{keys}}  {value:{values}}  {origin}")
+    where = str(file.path) if file.exists else f"none (it would be {file.path})"
+    print(in_columns([("Database", f"{args.db.absolute()}  ({source})"), ("File", where)]))
+    print(f"\n{in_columns(rows)}")
 
 
 def _shown(value: object) -> str:

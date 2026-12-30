@@ -17,6 +17,16 @@ work; what you must do yourself is said here.
 - **Rules by tag.** Write in a project's description what each tag asks of a task, such as `coding`: someone else tries
   it before it is finished. The agents are told to follow the rules of a task's tags, and the PM to tag its tasks. The
   button **Add rules by tag**, where you edit the description, adds examples to start from.
+- **The MCP server runs in the background too.** `orylunex service install --mcp` starts it beside the web app, and again
+  after a crash or a restart of the machine, so `orylunex orbit` and your agents no longer need a terminal that stays
+  open. Stop the one in your terminal first. `orylunex service` then shows, stops, starts and removes both, and
+  `orylunex upgrade` stops and starts it for you. Without `--mcp`, only the web app runs in the background, as before. A
+  team that needs more than 1,000 changes a day still runs it in a terminal, with `--max-changes`.
+- **`orylunex service status` is a table,** with a line each for the web app and the MCP server. A script that reads its
+  text has to be adapted. The exit code is still 1 when something that is installed does not run.
+- **Before you go back to 0.2.2 or older,** run `orylunex service uninstall` if the MCP server runs in the background:
+  those versions do not know of it, and cannot stop it. Then install the older version and run `orylunex service
+  install`.
 
 ## 0.2.2 (beta)
 

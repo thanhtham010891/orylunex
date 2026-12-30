@@ -16,7 +16,7 @@ from databases import NOW, Org, change, held_open, read, titles
 
 from orylunex import restore_cli
 from orylunex.attachments.storage import FileStore
-from orylunex.background.system import Unit
+from orylunex.background.system import MCP, WEB, Unit
 from orylunex.backups import files as files_module
 from orylunex.backups import restore as restore_module
 from orylunex.backups.models import BackupError, HalfDoneError
@@ -652,8 +652,8 @@ def command(org, monkeypatch, capsys):
         def installed(self):
             return self.unit
 
-    run.service = NoService()
-    monkeypatch.setattr(restore_cli, "system_manager", lambda: run.service)
+    run.service, run.mcp = NoService(), NoService()
+    monkeypatch.setattr(restore_cli, "system_manager", lambda part=WEB: run.mcp if part == MCP else run.service)
     monkeypatch.delenv("ORYLUNEX_FILES", raising=False)
     monkeypatch.delenv("ORYLUNEX_BACKUPS_FOLDER", raising=False)
     return run
@@ -802,7 +802,10 @@ def test_the_service_may_mean_another_database(org, backup, command, monkeypatch
     assert command(backup)[0] == 0  # named: it is meant
     command.service.unit = Unit(Path("/bin/orylunex"), org.path)
     code, said = command(backup)
-    assert code == 0 and "orylunex service start" in said
+    assert code == 0 and "orylunex service start" in said and "start orylunex mcp --transport http" in said
+    command.mcp.unit = command.service.unit
+    code, said = command(backup)
+    assert code == 0 and "It starts the MCP server too" in said and "--transport http" not in said
     monkeypatch.setenv("ORYLUNEX_FILES", str(tmp_path / "elsewhere"))
     code, said = command(backup)
     assert code == 1 and "ORYLUNEX_FILES" in said
