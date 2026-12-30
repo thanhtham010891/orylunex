@@ -8,7 +8,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from orylunex.actors.models import ActorKind
-from orylunex.attachments.checks import TEXT_TYPES
+from orylunex.attachments.checks import IMAGE_TYPES, TEXT_TYPES
+from orylunex.attachments.images import MAX_IMAGE_SIZE
 from orylunex.attachments.models import Attachment
 from orylunex.history.models import TaskEvent
 from orylunex.projects.models import ProjectStatus
@@ -153,6 +154,13 @@ def question_view(question: Question, zone: str) -> dict[str, Any]:
     )
 
 
+def _readable(attachment: Attachment) -> bool:
+    """Whether `read_attachment` takes it, as far as its row tells."""
+    if attachment.content_type in IMAGE_TYPES:
+        return attachment.size <= MAX_IMAGE_SIZE
+    return attachment.content_type in TEXT_TYPES
+
+
 def attachment_view(attachment: Attachment, zone: str) -> dict[str, Any]:
     """A file of a task, without its content."""
     return compact(
@@ -162,6 +170,6 @@ def attachment_view(attachment: Attachment, zone: str) -> dict[str, Any]:
             "type": attachment.content_type,
             "size": attachment.size,
             "added": local_time(attachment.created_at, zone) if attachment.created_at else None,
-            "readable": attachment.content_type in TEXT_TYPES or None,
+            "readable": _readable(attachment) or None,
         }
     )

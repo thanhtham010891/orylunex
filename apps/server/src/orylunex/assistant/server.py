@@ -4,6 +4,7 @@ transport. assistant/http.py is the other transport.
 The low-level server of the SDK is used on purpose: the decorators of `MCPServer` drop unknown arguments and turn "1"
 into 1, while the app refuses both."""
 
+import base64
 import logging
 import sys
 from collections.abc import Awaitable, Callable
@@ -21,9 +22,11 @@ from mcp_types import (
     INVALID_PARAMS,
     CallToolRequestParams,
     CallToolResult,
+    ContentBlock,
     DiscoverResult,
     GetPromptRequestParams,
     GetPromptResult,
+    ImageContent,
     ListPromptsResult,
     ListToolsResult,
     PaginatedRequestParams,
@@ -140,15 +143,19 @@ class OrylunexServer(Server[Any]):
             session = await self._resolve()
             session.tool_called = True
             # A transaction never spans an await.
-            text = await anyio.to_thread.run_sync(
-                session.call, params.name, params.arguments or {}, limiter=self._limiter
+            answer = await anyio.to_thread.run_sync(
+                session.answer, params.name, params.arguments or {}, limiter=self._limiter
             )
         except ToolError as exc:
             return CallToolResult(content=[TextContent(text=str(exc))], is_error=True)
         finally:
             if session is not None and self._after_tool is not None:
                 self._after_tool(session)
-        return CallToolResult(content=[TextContent(text=text)])
+        content: list[ContentBlock] = [TextContent(text=answer.text)]
+        if answer.image is not None:
+            data = base64.b64encode(answer.image.content).decode()
+            content.append(ImageContent(data=data, mime_type=answer.image.content_type))
+        return CallToolResult(content=content)
 
     async def _list_prompts(self, _ctx: Any, _params: PaginatedRequestParams | None) -> ListPromptsResult:
         session = await self._session()

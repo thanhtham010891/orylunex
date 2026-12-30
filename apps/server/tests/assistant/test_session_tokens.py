@@ -367,13 +367,13 @@ def test_a_new_session_takes_the_place_of_the_one_before_it(runner, do, team, gi
 def test_a_session_that_ends_during_its_call_changes_nothing(services, runner, team, given, monkeypatch, stored):
     task = given("Build", team["ann"])
     session = runner.session(team["ann"], task)
-    before, real = stored(), gateways.AgentSession.call
+    before, real = stored(), gateways.AgentSession.answer
 
     def ended_first(self, name, arguments):
         services.callers.end(session["session"], runner.pm.agent.id)
         return real(self, name, arguments)
 
-    monkeypatch.setattr(gateways.AgentSession, "call", ended_first)
+    monkeypatch.setattr(gateways.AgentSession, "answer", ended_first)
     assert runner.call(session["headers"], "add_comment", id=task.id, body="Late")[0] is True
     assert stored() == before
 

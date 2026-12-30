@@ -323,7 +323,8 @@ class Reads:
                 ' with their answers and who gave them (`answered_by`: an agent, or a person: `kind: "person"`),'
                 " its newest comments (those of people in full; the next ones with `comments_offset`) and its last"
                 " changes. Tasks of projects you are not in are only counted (`*_outside`), or shown as"
-                ' {"outside": true} in the history.',
+                ' {"outside": true} in the history. Before you work on a task, look at the files that its description'
+                " and the comments of people name (`read_attachment`).",
                 GetTaskInput,
                 self.get_task,
             ),

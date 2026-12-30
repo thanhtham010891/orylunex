@@ -5,7 +5,9 @@ agents calling at once over HTTP each get their own answers.
 The conversation runs in the org of test_isolation.py, the agent `pm` in AA: it reads, writes, tries things of ZU and
 of Home, and makes mistakes. Each transport gets a fresh copy of that org, built the same way."""
 
+import base64
 import json
+import struct
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -147,6 +149,41 @@ def test_one_conversation_gives_the_same_bytes_over_stdio_and_over_http(tmp_path
     assert stdio == answers["direct"][1]
     refused = [n for n, (error, _) in enumerate(stdio) if error]
     assert refused == [3, 4, 5, 7, 12, 14, 18, 20, 22, 23, 24, 25], [(n, stdio[n][1][:80]) for n in refused]
+
+
+def test_an_image_is_sent_after_its_text_over_both_transports(services, add, do):
+    image = b"GIF89a" + struct.pack("<HH", 3, 2) + b"\0\0\0;"
+    task = add("Design")
+    found = services.attachments.add(task.stored_id, "mock.gif", image)
+    asked = {"task": task.id, "attachment": found.id}
+    limiter = anyio.CapacityLimiter(1)
+
+    async def over_mcp():
+        async def resolve():
+            return do.gateway.session(do.credentials)
+
+        server.current_session.set(await resolve())
+        async with Client(server.OrylunexServer(resolve, limiter)) as client:
+            return (await client.call_tool("read_attachment", asked)).model_dump(mode="json", by_alias=True)
+
+    headers = {
+        **ACCEPT,
+        "x-orylunex-agent": do.credentials.public_id,
+        "authorization": f"Bearer {do.credentials.token}",
+    }
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "read_attachment", "arguments": asked},
+    }
+    with TestClient(build_app(do.gateway, frozenset({"localhost"})), base_url="http://localhost") as client:
+        over_http = client.post("/mcp", headers=headers, content=json.dumps(body)).json()["result"]
+    for answer in (anyio.run(over_mcp), over_http):
+        text, shown = answer["content"]
+        assert json.loads(text["text"])["width"] == 3
+        assert (shown["type"], shown["mimeType"]) == ("image", "image/gif")
+        assert base64.b64decode(shown["data"]) == image
 
 
 def test_agents_calling_at_once_over_http_each_get_their_own_answers(tmp_path):
