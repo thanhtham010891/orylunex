@@ -13,8 +13,8 @@ export function StuckTasks({ project }: { project?: number | "none" }) {
   return (
     <ol className="grid gap-3" aria-label="Stuck tasks">
       {data.map(({ task, actor, reason, since }) => (
-        <li key={task.id} className="card px-4 py-3.5">
-          <p className="text-xs text-muted">
+        <li key={task.id} className="card min-w-0 px-4 py-3.5">
+          <p className="break-words text-xs text-muted">
             <Link to={`/tasks/${task.id}#comments`} className="font-medium text-fg-2 hover:text-primary">
               #{task.id} {task.title}
             </Link>

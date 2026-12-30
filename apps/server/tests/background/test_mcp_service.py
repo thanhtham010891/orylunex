@@ -515,3 +515,45 @@ def test_stop_says_how_to_get_a_part_without_its_file_back(fake, tmp_path, capsy
     assert service("stop") == 0
     assert "orylunex service install --mcp" in capsys.readouterr().out.splitlines()[-1]
     assert (fake.process, fake.mcp.process) == (None, None)
+
+
+def test_a_part_that_runs_and_does_not_answer_is_no_success(fake, monkeypatch, capsys):
+    """Its process is there for a moment in each of its tries, such as while another program has its address."""
+    assert service("install", "--mcp") == 0
+    monkeypatch.setattr(service_parts, "is_mcp_server", lambda file: False)
+    capsys.readouterr()
+    assert service("status") == 1
+    out = capsys.readouterr().out
+    assert f"running, process {fake.mcp.process}, no answer" in out
+    assert "The MCP server does not answer at http://127.0.0.1:8765." in out
+    assert service("start") == service_cli.MCP_FAILED
+    shown = capsys.readouterr()
+    assert "runs already" not in shown.out and "The MCP server does not answer" in shown.err
+    monkeypatch.setattr(service_parts, "answers", lambda part, file: False)
+    assert service("start") == 1
+
+
+def test_status_says_which_part_does_not_start_by_itself(fake, capsys):
+    if platform.system() != "Linux":
+        pytest.skip("only systemd disables a unit")
+    assert service("install", "--mcp") == 0
+    fake.mcp.enabled = False
+    capsys.readouterr()
+    assert service("status") == 0
+    out = capsys.readouterr().out
+    assert "MCP server: It does not start by itself" in out and "Web app: It " in out
+
+
+def test_a_file_that_cannot_be_written_stops_nothing(fake, monkeypatch, capsys):
+    assert service("install", "--mcp") == 0
+    module = launchd if platform.system() == "Darwin" else systemd
+
+    def full(path, content):
+        raise ServiceError(f"{path} cannot be written: No space left on device")
+
+    monkeypatch.setattr(module, "write_file", full)
+    before = (fake.process, fake.mcp.process)
+    capsys.readouterr()
+    assert service("install") == 1
+    assert "No space left on device. What runs goes on" in capsys.readouterr().err
+    assert (fake.process, fake.mcp.process) == before

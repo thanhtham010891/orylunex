@@ -64,7 +64,7 @@ export function TokenDialog({ made, onClose }: { made: AgentWithToken | null; on
           {!overHttp && (
             <p className="hint mb-5">
               For one server that many agents share, set mcp_url in config.toml, or ORYLUNEX_MCP_URL, to its address and
-              restart orylunex serve: the settings over HTTP are then shown here too.
+              restart Orylunex: the settings over HTTP are then shown here too.
             </p>
           )}
           {overHttp && (

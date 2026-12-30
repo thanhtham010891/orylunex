@@ -19,6 +19,7 @@ def fake(request, tmp_path, monkeypatch):
     monkeypatch.setattr(
         service_parts, "answers", lambda part, file: (made.mcp if part == MCP else made).process is not None
     )
+    monkeypatch.setattr(service_parts, "is_mcp_server", lambda file: made.mcp.process is not None)
     monkeypatch.setattr(service_parts, "address_problem", lambda part, file: None)
     monkeypatch.setattr(service_cli, "is_mcp_server", lambda file: made.in_terminal)
     monkeypatch.setattr(service_parts, "STARTED_WITHIN", 0.0)

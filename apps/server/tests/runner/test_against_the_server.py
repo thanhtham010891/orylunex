@@ -254,6 +254,20 @@ def test_a_stuck_task_of_the_pm_is_kept_and_it_works_on_none(world):
     assert [(t.id, t.reason) for t in world.services.team.sessions.stuck()] == [(task.id, "Why")]
 
 
+def test_a_stuck_task_is_not_lost_while_the_file_is_busy(world):
+    """It is said once: Orylunex waits for the file, or refuses it so that the runner says it again."""
+    pm = world.agent("pm")
+    task = world.add("Build", assignee_id=pm.actor.id)
+    about = {"project": "WEB", "actor": pm.actor.id, "task": task.id, "step": "work", "state": "stuck"}
+    with world.db.transaction():
+        ends = threading.Thread(target=pm.session, args=(TALK, about))
+        ends.start()
+        ends.join(1.0)
+        assert ends.is_alive()  # longer than the short write of the bookkeeping waits
+    ends.join(10)
+    assert [t.id for t in world.services.team.sessions.stuck()] == [task.id]
+
+
 def test_the_steps_of_a_session_are_kept_until_it_ends(world):
     pm = world.agent("pm")
     (ann,) = world.mates("ann")

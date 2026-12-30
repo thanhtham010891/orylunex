@@ -217,7 +217,7 @@ def test_the_status_of_a_team_at_work_names_its_sessions_and_questions(stage, mo
     assert lock.take()
     cli.show_status(s.team)
     said = capsys.readouterr().out
-    assert "The team works now" in said and "dev works on it" in said and "For you: task-2" in said
+    assert "The team works now" in said and "dev works on it" in said and "For you     task-2" in said
     lock.free()
     cli.show_status(s.team)
     said = capsys.readouterr().out

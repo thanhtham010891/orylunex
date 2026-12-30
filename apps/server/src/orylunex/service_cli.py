@@ -30,6 +30,7 @@ from orylunex.service_parts import (
     is_mcp_server,
     launch,
     named,
+    no_answer,
     program,
     system_manager,
     whole,
@@ -63,11 +64,14 @@ def add_service_command(sub: "argparse._SubParsersAction[argparse.ArgumentParser
         help="Run the MCP server in the background too, which AI agents and orylunex orbit use. One that is there"
         " already is kept, also without this option",
     )
-    add("status", "What runs, where, and on which database (exit code 1: something that is installed does not run)")
+    add(
+        "status",
+        "What runs, where, and on which database (exit code 1: something installed does not run or answer)",
+    )
     add("start", "Start again what does not run")
     add("stop", "Stop everything until the next start, or until you log in or the machine starts")
     add("restart", "Restart everything, after a change of config.toml or an upgrade")
-    logs = add("logs", "Show the last 100 lines of the log")
+    logs = add("logs", "Show the last lines of the log")
     logs.add_argument("-f", "--follow", action="store_true", help="Go on with what comes, until Ctrl-C")
     add("uninstall", "Stop everything and remove it, the MCP server too. The data, config.toml and the log stay")
 
@@ -119,9 +123,12 @@ def install(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
             check_free(app)
     except ServiceError as exc:
         raise ServiceError(f"{exc}. Nothing was changed") from None
-    web.write(app.unit)  # refused by some systems, for the characters in a path: what runs then goes on
-    if has_mcp:
-        mcp.write(agents.unit)
+    try:
+        web.write(app.unit)  # refused by some systems, for the characters in a path
+        if has_mcp:
+            mcp.write(agents.unit)
+    except ServiceError as exc:
+        raise ServiceError(f"{exc}. What runs goes on" if runs(web) or runs(mcp) else str(exc)) from None
     stop_to_start([web, mcp] if has_mcp else [web])
     failed = None
     try:
@@ -176,6 +183,10 @@ def start(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
     for service in idle:
         service.manager.stop()  # launchd may still hold one that waits for its next try
     if not idle:
+        silent = [(service.part, note) for service in services if (note := no_answer(service.part, service.file))]
+        if silent:
+            say_error(ServiceError("\n".join(note for _, note in silent)))
+            return MCP_FAILED if silent[0][0] == MCP else 1
         print("It runs already. After a change of config.toml: orylunex service restart")
     code = bring_up(idle, "runs in the background")
     if code == 0 and all(service.part != MCP for service in services):
@@ -208,17 +219,21 @@ def status(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
     units = dict(found)
     first = found[0][1].db
     parts, notes, good = [], [], web in units
-    for manager, name in ((web, "Web app"), (mcp, "MCP server")):
+    names = {web: "Web app", mcp: "MCP server"}
+    for manager, name in names.items():
         unit = units.get(manager)
-        state, note = state_of(manager) if unit else absent(manager, first)
+        state, note = state_of(manager, unit) if unit else absent(manager, first)
         parts.append((name, state, "" if unit is None else where(manager, unit)))
         notes += [note] * bool(note)
-        good = good and (unit is None or state.startswith("running"))
+        good = good and (unit is None or (state.startswith("running") and not note))
         if unit is not None and unit.db != first:
             notes.append(f"The MCP server is on another database, {unit.db}. To give it this one: {add_mcp(first)}")
     files = [("File" if i == 0 else "", str(manager.file)) for i, manager in enumerate(units)]
     print(f"{in_columns(parts)}\n\n{in_columns([('Database', str(first)), *files])}\n")
-    print("\n".join(dict.fromkeys([*notes, *(manager.starting() for manager in units)])))
+    begins = {manager: manager.starting() for manager in units}
+    if len(set(begins.values())) > 1:
+        begins = {manager: f"{names[manager]}: {said}" for manager, said in begins.items()}
+    print("\n".join(dict.fromkeys([*notes, *begins.values()])))
     return 0 if good else 1
 
 
@@ -229,10 +244,13 @@ def where(manager: Manager, unit: Unit) -> str:
         return f"unknown: {exc}"
 
 
-def state_of(manager: Manager) -> tuple[str, str]:
+def state_of(manager: Manager, unit: Unit) -> tuple[str, str]:
     """A word or two for the table, and what there is to say of it below."""
     pid = manager.pid()
     if pid is not None:
+        with suppress(config.SettingError):  # said where its address is
+            if note := no_answer(manager.part, config_file.read(unit.db)):
+                return f"running, process {pid}, no answer", f"{note}."
         return f"running, process {pid}", ""
     if manager.retrying():
         again = f"the system tries again every {RETRY_SECONDS} seconds. orylunex service logs says why"

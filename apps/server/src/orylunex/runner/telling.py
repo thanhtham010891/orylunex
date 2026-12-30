@@ -13,6 +13,8 @@ from orylunex.runner.runs import Live
 from orylunex.runner.server import Client, PausedError, RefusedError, UnavailableError
 from orylunex.runner.state import State, Talk, TaskState
 
+LEAD_WITHIN = 300.0
+"""How many seconds the lead has to begin after a person did something on a task whose merge fails."""
 TRY_AGAIN = "Write a comment on the task, or change it, and they try again."
 _WHY = (
     ("runs without an end", "The agents worked on it several times and did not finish it."),
@@ -58,6 +60,8 @@ class _Told:
     why: str
     person: int
     lead_at: float
+    until: float | None = None
+    """Until when the lead has time to begin, once a person did something more on it."""
 
 
 class Telling:
@@ -147,14 +151,19 @@ class Telling:
 
     def _is_known(self, task_id: int, whose: str, why: str, person: int) -> bool:
         """Whether Orylunex lists the task as it is. It drops a task once a person did something on it: said again when
-        that did not help. No comment answers the terminal; one on a failed merge is for the lead, who comes first."""
+        that did not help. No comment answers the terminal; after one on a failed merge the lead comes first, if it
+        begins soon: a comment that does not call it starts nobody."""
         told, lead = self._needs.get(task_id), self._state.lead
         if told is None or (told.start.agent, told.why) != (whose, why):
             return False
         if told.person == person:
             told.lead_at = lead.at
             return True
-        return why == _UNMERGED and (told.lead_at == lead.at or not lead.end)
+        if why != _UNMERGED:
+            return False
+        if told.until is None:
+            told.until = self._steady() + LEAD_WITHIN
+        return not lead.end or (told.lead_at == lead.at and self._steady() < told.until)
 
     def _whose(self, task_id: int, view: View) -> str:
         """Under whom a task that needs a person is said: who has it now, the lead too, or had it last."""

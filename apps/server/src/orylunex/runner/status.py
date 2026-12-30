@@ -1,8 +1,10 @@
 """What the state says, in lines: for `--status` and the terminal. Pure."""
 
 from collections import Counter
+from collections.abc import Sequence
 from typing import Any
 
+from orylunex.core.text import in_columns
 from orylunex.runner import quota
 from orylunex.runner.choose import View, current_milestones, left_by_lead, open_tasks
 from orylunex.runner.git import milestone_branch
@@ -46,27 +48,29 @@ def _to_propose(milestone: dict[str, Any], view: View) -> bool:
 
 
 def status_lines(state: State, team: Team, now: float) -> list[str]:
-    """What the state says, for `--status` and the terminal."""
+    """What the state says, for `--status` and the terminal: a table of the whole, then one of the tasks."""
     may = quota.allowance(state.quota, team.quota, now)
-    lines = [f"Project {team.project}, {team.repository}"]
-    for window, label in (("five_hour", "5 hours"), ("seven_day", "week")):
+    whole = [("Project", team.project), ("Repository", str(team.repository))]
+    for window, label in (("five_hour", "5 hours"), ("seven_day", "Week")):
         known = state.quota.get(window)
         if known and known["until"] > now:
-            lines.append(f"{label}: {known['used']:.0f} % used")
-    lines += [may.why] * bool(may.why)
-    lines += [f"For you: {title}" for title in state.waiting]
-    lines += [f"Milestones, in order: {', '.join(milestone_branch(m) for m in state.order)}"] * bool(state.order)
+            whole.append((label, f"{known['used']:.0f} % used"))
+    whole += [("Limits", may.why)] * bool(may.why)
+    whole += [("For you", title) for title in state.waiting]
+    whole += [("Milestones", ", ".join(milestone_branch(m) for m in state.order))] * bool(state.order)
+    whole.append(("Lead", f"{len(state.lead.log)} runs, {sum(e['tokens'] for e in state.lead.log)} tokens"))
+    tasks = []
     for task_id, task in sorted(state.tasks.items()):
         if not task.log and not task.stuck and all(run.end for run in task.last.values()):
             continue
-        tokens = sum(e["tokens"] for e in task.log)
         minutes = sum(e["minutes"] for e in task.log)
         now_at = [f"{state.name(a)} works on it" for a, r in task.last.items() if not r.end]
         extra = [f"stuck: {task.stuck['reason']}"] if task.stuck else ["closed"] if task.closed else now_at
-        lines.append(
-            f"task {task_id}: {len(task.log)} runs, {minutes:.0f} min, {tokens} tokens"
-            + "".join(f", {e}" for e in extra)
-        )
-    tokens = sum(e["tokens"] for e in state.lead.log)
-    lines.append(f"Lead: {len(state.lead.log)} runs, {tokens} tokens")
-    return lines
+        tokens = f"{sum(e['tokens'] for e in task.log)} tokens"
+        tasks.append((f"Task {task_id}", f"{len(task.log)} runs", f"{minutes:.0f} min", tokens, ", ".join(extra)))
+    return [*_table(whole), "", *_table(tasks)] if tasks else _table(whole)
+
+
+def _table(rows: Sequence[Sequence[str]]) -> list[str]:
+    """Each row stays one line: agents wrote some of what is shown."""
+    return in_columns([[" ".join(cell.split()) for cell in row] for row in rows]).splitlines()

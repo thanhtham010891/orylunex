@@ -94,6 +94,11 @@ class SessionRepository(Repository):
         rows = self._db.query("SELECT actor_id FROM agent_sessions WHERE id = ?", (session_id,))
         return rows[0][0] if rows else None
 
+    def keep(self, note: SessionNote, now: datetime) -> None:
+        """`note`, in the transaction of the caller."""
+        with self._db.transaction() as conn:
+            self.note(conn, note, now)
+
     @staticmethod
     def note(conn: sqlite3.Connection, note: SessionNote, now: datetime) -> None:
         """Keeps the newest session of the agent there. Another one takes its place when it runs or is stuck: the late

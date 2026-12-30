@@ -30,7 +30,7 @@ def actor(org, capsys, *options):
 
 
 def agent_id(out):
-    found = re.search(r"Id:\s+(act_[0-9a-z]{8})", out)
+    found = re.search(r"Id\s+(act_[0-9a-z]{8})", out)
     assert found, out
     return found.group(1)
 
@@ -40,7 +40,7 @@ def test_add_prints_the_id_the_token_once_and_the_settings_to_connect_with(org, 
     assert code == 0
     assert out.startswith("Added dev-bot (pm in project 1, pm in project 2).")
     public_id = agent_id(out)
-    token = re.search(r"Token: (oryl_\S+)", out)
+    token = re.search(r"Token  (oryl_\S+)", out)
     assert token
     settings = json.loads(out[out.index("{") :])["mcpServers"]["orylunex"]
     assert settings["command"].endswith("orylunex")
@@ -48,7 +48,7 @@ def test_add_prints_the_id_the_token_once_and_the_settings_to_connect_with(org, 
     assert settings["env"] == {"ORYLUNEX_TOKEN": token.group(1)}
     # Shown once: listing the agents never shows it again.
     code, out, _ = actor(org, capsys, "list")
-    assert (code, out) == (0, f"{public_id}  dev-bot (pm in project 1, pm in project 2)\n")
+    assert (code, out) == (0, f"{public_id}  dev-bot  pm in project 1, pm in project 2\n")
     assert token.group(1) not in out
 
 
@@ -58,7 +58,7 @@ def test_the_settings_over_http_follow_when_the_server_s_url_is_known(org, capsy
     assert "over HTTP" not in out
     monkeypatch.setenv("ORYLUNEX_MCP_URL", " http://10.8.0.1:8765/ ")
     code, out, _ = actor(org, capsys, "token", public_id)
-    token = re.search(r"Token: (oryl_\S+)", out)
+    token = re.search(r"Token  (oryl_\S+)", out)
     assert code == 0
     assert token
     stdio, http = out[out.index("{") :].split("Or, for an agent that reaches the MCP server over HTTP:\n")
@@ -91,7 +91,7 @@ def test_token_replaces_the_token(org, capsys):
     code, again, _ = actor(org, capsys, "token", public_id)
     assert code == 0
     assert again.startswith("New token for dev-bot: the one before no longer works.")
-    first, second = (re.search(r"Token: (oryl_\S+)", text) for text in (out, again))
+    first, second = (re.search(r"Token  (oryl_\S+)", text) for text in (out, again))
     assert first
     assert second
     assert first.group(1) != second.group(1)
@@ -162,7 +162,7 @@ def test_an_agent_whose_only_project_was_deleted_is_in_no_project(org, tmp_path,
     db = Database(org)
     build_services(db, tmp_path / "files").projects.delete(2)
     db.close()
-    assert actor(org, capsys, "list")[1] == f"{public_id}  dev-bot (in no project)\n"
+    assert actor(org, capsys, "list")[1] == f"{public_id}  dev-bot  in no project\n"
 
 
 def test_a_missing_or_newer_file_is_refused(tmp_path, capsys):
@@ -196,3 +196,13 @@ def test_a_bug_is_not_shown_as_a_refusal(org, capsys, monkeypatch):
     monkeypatch.setattr(ActorService, "list", broken)
     with pytest.raises(ValueError, match="invalid literal"):
         actor(org, capsys, "list")
+
+
+def test_the_list_is_a_table(org, capsys):
+    first = agent_id(actor(org, capsys, "add", "qa", "--in", "1")[1])
+    second = agent_id(actor(org, capsys, "add", "lead-bot")[1])
+    assert actor(org, capsys, "disable", first)[0] == 0
+    lines = actor(org, capsys, "list")[1].splitlines()
+    assert sorted(lines) == sorted(
+        [f"{first}  qa        pm in project 1  disabled", f"{second}  lead-bot  in no project"]
+    )

@@ -200,7 +200,9 @@ def agent_routes(
         except (BadQuery, ValueError, RecursionError):  # not JSON, or not its shape, or nested too deep
             return JSONResponse(BAD_REQUEST, status_code=400)
         session = current_session.get()
-        found = await answer(lambda: session.ask("session", asked), limiter)
+        # Each minute a runner says that a session runs; how it ended, or that it is stuck, only once.
+        tool = "session" if asked["state"] == "running" else "session_over"
+        found = await answer(lambda: session.ask(tool, asked), limiter)
         return found if isinstance(found, Response) else Response(status_code=204)
 
     routes = {

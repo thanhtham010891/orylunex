@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 from runner_world import ACCEPTANCE, DEV, DOING, NUMBERS, PM, REVIEWER, STEERING, TODO, git
 
-from orylunex.runner import choose, loop, probe, runs
+from orylunex.runner import choose, loop, probe, runs, telling
 from orylunex.runner.choose import WORK, Start
 from orylunex.runner.git import GitError
 from orylunex.runner.places import StuckError
@@ -37,7 +37,7 @@ def test_two_milestones_from_plan_to_the_end(stage, repo):
     assert not list((s.store.folder / "runs").iterdir())  # the tokens' files are gone
     assert not s.client.open  # and the tokens open nothing
     assert not (s.team.worktrees / "task-1").exists()
-    assert any(line.startswith("task 1: 2 runs") and "230 tokens" in line for line in status_lines(s.state, s.team, 0))
+    assert any(line.startswith("Task 1  2 runs") and "230 tokens" in line for line in status_lines(s.state, s.team, 0))
     assert {"running", "ended"} <= {t[2] for t in s.client.told if t[1] == 1}
     assert not s.client.unmerged_said
 
@@ -297,6 +297,23 @@ def test_a_comment_on_a_failed_merge_leaves_the_lead_its_time(stage, monkeypatch
     s.again(3)
     assert said_of(s, 1) == []
     s.state.lead.at += 1  # the lead ran, and it did not help
+    s.again(3)
+    assert [state for _, state, _ in said_of(s, 1)] == ["stuck"]
+
+
+def test_a_failed_merge_is_said_again_when_a_comment_starts_nobody(stage, monkeypatch):
+    s = stage({40: [1]})
+    finished_with(s, "new.txt", "x\n")
+    monkeypatch.setattr(s.runner.code, "_merge", Mock(side_effect=StuckError("no")))
+    s.until(lambda: said_of(s, 1))
+    s.quiet()
+    s.client.about = []
+    monkeypatch.setattr(choose, "choose", lambda *_: [])  # it calls nobody: the lead has nothing to do
+    s.world.comment(1)
+    s.again(3)
+    assert said_of(s, 1) == []
+    steady = s.runner._telling._steady
+    s.runner._telling._steady = lambda: steady() + telling.LEAD_WITHIN
     s.again(3)
     assert [state for _, state, _ in said_of(s, 1)] == ["stuck"]
 

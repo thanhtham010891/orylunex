@@ -152,7 +152,7 @@ def test_one_conversation_gives_the_same_bytes_over_stdio_and_over_http(tmp_path
 
 
 def test_an_image_is_sent_after_its_text_over_both_transports(services, add, do):
-    image = b"GIF89a" + struct.pack("<HH", 3, 2) + b"\0\0\0;"
+    image = b"GIF89a" + struct.pack("<HH", 3, 2) + b"\0\0\0\x2c" + b"\0" * 9 + b"\x02\x02\x4c\x01\0;"
     task = add("Design")
     found = services.attachments.add(task.stored_id, "mock.gif", image)
     asked = {"task": task.id, "attachment": found.id}
