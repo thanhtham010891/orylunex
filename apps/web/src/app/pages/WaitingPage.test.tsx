@@ -12,6 +12,7 @@ function open(waiting: () => ReturnType<typeof makeProposal>[], routes: Routes =
     "GET /api/projects": () => [],
     "GET /api/questions": () => ({ body: [], total: 0 }),
     "GET /api/proposals": waiting,
+    "GET /api/team/stuck": () => [],
     "GET /api/proposals/1": () => makeDetail(makeProposal()),
     ...routes,
   });
@@ -514,5 +515,39 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
   it("say that what would change is being loaded", async () => {
     serve([1], { routes: { "GET /api/proposals/1": () => new Promise(() => {}) } });
     expect(await screen.findByText("Loading what would change")).toBeTruthy();
+  });
+});
+
+describe("the tasks agents are stuck on", () => {
+  const stuck = (fields: object = {}) => ({
+    task: { id: 7, title: "Build the search" },
+    project_id: 3,
+    actor: { id: 2, name: "ann.web", kind: "agent" },
+    reason: "The setup command of the project fails.",
+    since: "2026-12-10T09:00:00+00:00",
+    ...fields,
+  });
+
+  it("show with why, and lead to the comments of the task", async () => {
+    const calls = open(() => [], {
+      "GET /api/team/stuck": () => [stuck(), stuck({ task: { id: 8, title: "Test it" }, reason: null })],
+    });
+    const list = await screen.findByRole("list", { name: "Stuck tasks" });
+    const [first, second] = within(list).getAllByRole("listitem");
+    expect(first?.textContent).toMatch(/^#7 Build the search · ann\.web is stuck, .*The setup command .* fails\.$/);
+    expect(
+      within(first as HTMLElement)
+        .getByRole("link")
+        .getAttribute("href"),
+    ).toBe("/tasks/7#comments");
+    expect(second?.textContent).toContain("Write a comment on the task, or change it, and they try again.");
+    expect(screen.queryByText("Nothing waits for you")).toBeNull();
+    expect(calls.find((c) => c.path === "/api/team/stuck")?.search.toString()).toBe("project=3");
+  });
+
+  it("say so when they cannot be read, and not that nothing waits", async () => {
+    open(() => [], { "GET /api/team/stuck": () => ({ status: 500, body: { detail: "No" } }) });
+    expect(await screen.findByText("Something went wrong")).toBeTruthy();
+    expect(screen.queryByText("Nothing waits for you")).toBeNull();
   });
 });

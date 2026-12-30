@@ -13,6 +13,7 @@ from orylunex.core.live import Live, TooManyStreamsError
 from orylunex.core.repository import utc_iso
 from orylunex.history.repository import FeedKind
 from orylunex.tasks.api import ProjectQuery, TaskEventOut, parse_project_filter
+from orylunex.tasks.serializer import ActorRefOut
 from orylunex.team.models import PresenceState
 from orylunex.team.queries import TeamQueries
 from orylunex.team.sessions import SessionKind, SessionStep, StepState
@@ -87,6 +88,22 @@ class AgentSessionOut(ResponseModel):
     doing: SessionStepOut | None
 
 
+class StuckOnOut(ResponseModel):
+    id: int
+    title: str
+
+
+class StuckTaskOut(ResponseModel):
+    """A task the agents can do no more on, until a person does something on it. `reason`: why, as the runner says it,
+    null when it does not; `actor`: the agent that had it."""
+
+    task: StuckOnOut
+    project_id: int
+    actor: ActorRefOut
+    reason: str | None
+    since: str
+
+
 class LatestOut(ResponseModel):
     """The id of the newest event (0: none yet)."""
 
@@ -144,6 +161,25 @@ def router(team: TeamQueries, guarded: Guard, live: Live, signed_in: Callable[[R
                     "doing": _step_out(s.doing) if s.doing else None,
                 }
                 for s, minutes, heard in team.shown_sessions()
+            ]
+        )
+
+    @api.get("/team/stuck", response_model=list[StuckTaskOut], dependencies=allow_query("project"))
+    def stuck(
+        project: Annotated[int | None, Query(ge=1, le=MAX_ID, description="Only the tasks of this project")] = None,
+    ) -> list[dict[str, Any]]:
+        """The tasks the agents can do no more on, the longest waiting first. One leaves the list once a person did
+        something on it, or the agents go on."""
+        return guarded(
+            lambda: [
+                {
+                    "task": {"id": t.id, "title": t.title},
+                    "project_id": t.project_id,
+                    "actor": {"id": t.actor_id, "name": t.actor_name, "kind": "agent"},
+                    "reason": t.reason,
+                    "since": utc_iso(t.since),
+                }
+                for t in team.sessions.stuck(project)
             ]
         )
 

@@ -22,11 +22,19 @@ export function SessionText({ session, about = "" }: { session: AgentSession; ab
   return <span className="text-success">{`${does} for ${session.minutes} min`}</span>;
 }
 
-/** Its newest step, on one line; none while it is not heard of: it would look under way. */
-function Doing({ session: { doing, heard } }: { session: AgentSession }) {
+/** Why a session is stuck, in the runner's words; null when it is not, or did not say. */
+export const whyStuck = ({ state, doing }: AgentSession) =>
+  state === "stuck" && doing?.state === "failed" && !doing.text.startsWith("$ ") ? doing.text : null;
+
+/** Its newest step, or why it is stuck, on one line; none while it is not heard of: it would look under way. */
+function Doing({ session }: { session: AgentSession }) {
+  const { doing, heard } = session;
   if (!doing || !heard) return null;
   return (
-    <span className="block truncate font-mono text-[11px] text-muted" title={doing.text}>
+    <span
+      className={`block truncate text-[11px] text-muted ${whyStuck(session) ? "" : "font-mono"}`}
+      title={doing.text}
+    >
       {doing.text}
     </span>
   );
@@ -50,7 +58,7 @@ export function TaskSessionLine({
   return (
     <p className={`text-xs ${className}`}>
       <SessionText session={session} />
-      {step && <Doing session={session} />}
+      {step ? <Doing session={session} /> : <span className="block text-fg-2 empty:hidden">{whyStuck(session)}</span>}
     </p>
   );
 }

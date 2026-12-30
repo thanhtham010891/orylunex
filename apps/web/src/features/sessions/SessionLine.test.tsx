@@ -53,6 +53,29 @@ describe("TaskSessionLine", () => {
     expect(screen.getByText(/Working: not heard of since/)).toBeTruthy();
   });
 
+  it("says why it is stuck, which is no step of its own", async () => {
+    const text = "The agent's session fails each time.";
+    const doing = { at: "2026-12-10T09:00:00+00:00", state: "failed", text };
+    const calls = fakeApi({ "GET /api/team/sessions": () => [session({ state: "stuck", doing })] });
+    renderApp(
+      <>
+        <TaskSessionLine task={7} assignee={2} />
+        <SessionSteps task={7} assignee={2} />
+      </>,
+    );
+    expect(await screen.findByText(text)).toBeTruthy();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("takes a command that failed for no reason", async () => {
+    const doing = { at: "2026-12-10T09:00:00+00:00", state: "failed", text: "$ npm test" };
+    fakeApi({ "GET /api/team/sessions": () => [session({ state: "stuck", doing })] });
+    renderApp(<TaskSessionLine task={7} assignee={2} />);
+    expect(await screen.findByText("Working: stuck, needs you")).toBeTruthy();
+    expect(screen.queryByText("$ npm test")).toBeNull();
+  });
+
   it("shows the newest step, but not of a session nobody hears of", async () => {
     const doing = { at: "2026-12-10T09:00:00+00:00", state: "running", text: "$ npm test" };
     fakeApi({

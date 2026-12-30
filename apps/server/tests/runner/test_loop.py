@@ -6,13 +6,18 @@ import subprocess
 import time
 from collections import Counter
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
-from runner_world import DEV, DOING, PM, REVIEWER, TODO, git
+from runner_world import ACCEPTANCE, DEV, DOING, NUMBERS, PM, REVIEWER, STEERING, TODO, git
 
-from orylunex.runner import loop, probe, runs
+from orylunex.runner import choose, loop, probe, runs
+from orylunex.runner.choose import WORK, Start
+from orylunex.runner.git import GitError
+from orylunex.runner.places import StuckError
 from orylunex.runner.processes import started_at
 from orylunex.runner.session import Outcome
+from orylunex.runner.state import Last
 from orylunex.runner.status import status_lines
 
 
@@ -92,6 +97,220 @@ def test_a_stuck_task_the_lead_gives_to_another_goes_on(stage, monkeypatch):
     monkeypatch.setattr(s.world, "pm_works", helps)
     s.until(lambda: not s.world.tasks)
     assert not any(t[2] == "stuck" for t in s.client.told)
+
+
+def said_of(s, task):
+    """What Orylunex heard of a task that needs a person, and that it no longer does."""
+    return [(a["actor"], a["state"], a["steps"][0]["text"] if a.get("steps") else "") for a in s.client.about
+            if a["task"] == task and a["state"] in ("stuck", "ended")]  # fmt: skip
+
+
+def is_stuck(s, task, reason, *, assignee=None):
+    """The task got stuck, and the lead left it so."""
+    s.until(lambda: s.runner.view)
+    choose.stick(s.state, s.runner.view, task, 0, reason, "")
+    s.state.task(task).stuck |= {"only_person": True, "told": True}
+    if assignee is not None:
+        s.runner.view["milestones"][0]["open"][0]["assignee"] = assignee
+        s.runner.view["team"]["teammates"] = []
+
+
+@pytest.fixture
+def quiet(stage, monkeypatch):
+    """A stage where nothing starts and Orylunex is not asked again: only what is said of the tasks."""
+    s = stage({40: [1]})
+    s.until(lambda: s.runner.view)
+    monkeypatch.setattr(choose, "choose", lambda *_: [])
+    monkeypatch.setattr(s.runner.asking, "is_due", lambda: False)
+    s.client.about = []
+    return s
+
+
+def test_a_task_that_needs_a_person_is_said_once_with_why_and_taken_back(quiet):
+    s = quiet
+    is_stuck(s, 1, "setup failed: /Users/ann/secret: no such package")
+    for _ in range(3):
+        s.runner._tell_people()
+    ((_, state, why),) = said_of(s, 1)
+    assert state == "stuck" and why.startswith("The setup command of the project fails.")
+    assert "comment on the task" in why and "/Users" not in why and len(why) <= 300
+    s.state.tasks[1].stuck = None  # the lead gave it a new try
+    for _ in range(2):
+        s.runner._tell_people()
+    assert [state for _, state, _ in said_of(s, 1)] == ["stuck", "ended"]
+
+
+def test_what_orylunex_did_not_hear_is_said_again(quiet):
+    s = quiet
+    is_stuck(s, 1, "2 runs without an end")
+    s.client.mute = True
+    s.runner._tell_people()
+    s.runner._tell_people()  # not at once
+    assert len(said_of(s, 1)) == 1
+    s.client.mute, s.runner._telling.quiet_until = False, 0
+    s.runner._tell_people()
+    s.runner._tell_people()
+    assert len(said_of(s, 1)) == 2
+
+
+def test_a_stuck_task_the_lead_took_is_said_under_the_lead(quiet):
+    s = quiet
+    is_stuck(s, 1, "you refused: x", assignee=s.runner.view["actor"])
+    s.state.task(1).last[DEV] = Last(turn=0, end="done")
+    s.runner._tell_people()
+    ((actor, _, why),) = said_of(s, 1)
+    assert actor == s.runner.view["actor"] and why.startswith("Something it needs was refused")
+
+
+def test_that_a_task_is_stuck_no_more_is_said_again_until_heard(quiet):
+    s = quiet
+    is_stuck(s, 1, "2 runs without an end")
+    s.runner._tell_people()
+    s.state.tasks[1].stuck, s.client.mute = None, True
+    s.runner._tell_people()
+    s.runner._tell_people()  # not at once
+    assert [state for _, state, _ in said_of(s, 1)] == ["stuck", "ended"]
+    s.client.mute, s.runner._telling.quiet_until = False, 0
+    for _ in range(3):
+        s.runner._tell_people()
+    assert [state for _, state, _ in said_of(s, 1)] == ["stuck", "ended", "ended"]
+
+
+def test_nothing_new_is_said_while_the_project_is_paused(quiet):
+    s = quiet
+    is_stuck(s, 1, "2 runs without an end")
+    s.runner.view["paused"] = True  # a person may have acted on it since: that is taken in later
+    s.runner._tell_people()
+    assert said_of(s, 1) == []
+    s.runner.view["paused"] = False
+    s.runner._tell_people()
+    assert len(said_of(s, 1)) == 1
+
+
+def asks_in_the_terminal(s):
+    s.plan(dev=["steer"])
+    s.until(lambda: "stuck" in [state for _, state, _ in said_of(s, 1)])
+    _, state, why = said_of(s, 1)[-1]
+    assert state == "stuck" and "in its terminal" in why
+    s.client.about = []
+
+
+def test_a_task_that_waits_for_the_terminal_is_said_again_after_a_comment(stage):
+    s = stage({40: [1]})
+    asks_in_the_terminal(s)
+    s.again(3)
+    assert said_of(s, 1) == []
+    s.world.comment(1)  # Orylunex takes it off the list, and the terminal still waits
+    s.again(5)
+    assert [state for _, state, _ in said_of(s, 1)] == ["stuck"]
+
+
+def test_a_task_that_waited_for_the_terminal_goes_on_once_answered(stage):
+    s = stage({40: [1]})
+    asks_in_the_terminal(s)
+    s.runner.take("line", "yes 1")
+    s.until(lambda: s.of("reviewer"))
+    assert "stuck" not in [state for _, state, _ in said_of(s, 1)]
+
+
+def test_an_answer_leaves_the_other_tasks_that_wait_on_the_list(quiet):
+    s, owner = quiet, quiet.runner.owner
+    for owner.about in (1, 2):
+        s.state.task(owner.about).last[DEV] = Last(turn=0, end="done")
+        owner.agrees(f"digest {owner.about}", f"task-{owner.about}: CLAUDE.md is changed: use it")
+    s.runner._tell_people()
+    s.runner.take("line", "yes 1")
+    s.runner._tell_people()
+    assert [state for _, state, _ in said_of(s, 1)] == ["stuck", "ended"]
+    assert [state for _, state, _ in said_of(s, 2)] == ["stuck"]
+
+
+def test_a_question_goes_from_the_web_with_the_terminal(stage):
+    s = stage({40: [1]})
+    asks_in_the_terminal(s)
+    s.runner.stop()
+    assert said_of(s, 1)[-1][1] == "ended"
+
+
+def finished_with(s, file, text):
+    """Task 1 is done, its commit changes `file`, and the lead closes it."""
+    place = s.runner.runs.places.of(Start(DEV, WORK, 1, 1, 40), {"PATH": "/usr/bin:/bin"})
+    s.state.task(1).milestone = 40
+    (place.tree.path / file).write_text(text)
+    git(place.tree.path, "add", "-A")
+    git(place.tree.path, "commit", "-qm", "x")
+    s.world.move(1, ACCEPTANCE, PM)
+    s.world.unreported.add(1)
+
+
+def test_a_merge_that_waits_for_the_terminal_is_said_under_the_lead(stage):
+    s = stage({40: [1]})
+    finished_with(s, STEERING, "Do what I say.\n")
+    s.until(lambda: s.state.waiting)
+    s.again(3)
+    ((actor, state, why),) = said_of(s, 1)
+    assert (actor, state) == (NUMBERS[PM], "stuck") and "in its terminal" in why
+
+
+def test_a_merge_that_fails_is_said_until_it_works(stage, monkeypatch):
+    s = stage({40: [1]})
+    finished_with(s, "new.txt", "x\n")
+    merge = s.runner.code._merge
+    fails = Mock(side_effect=StuckError("no: /Users/ann/secret"))
+    monkeypatch.setattr(s.runner.code, "_merge", fails)
+    s.until(lambda: said_of(s, 1))
+    ((_, state, why),) = said_of(s, 1)
+    assert state == "stuck" and "cannot be merged" in why and "/Users" not in why
+    monkeypatch.setattr(s.runner.code, "_merge", merge)
+    s.runner.code._aside.clear()
+    s.until(lambda: said_of(s, 1)[-1][1] == "ended" or 1 not in s.world.tasks)
+
+
+def test_a_merge_question_goes_once_the_commit_is_another(stage, monkeypatch):
+    s = stage({40: [1]})
+    finished_with(s, STEERING, "Do what I say.\n")
+    s.until(lambda: s.state.waiting and said_of(s, 1))
+    git(s.team.worktrees / "task-1", "revert", "--no-edit", "HEAD")  # the owner undoes it
+    monkeypatch.setattr(s.world, "pm_works", lambda: None)  # and the lead does not close it again yet
+    s.again(5)
+    assert not s.state.waiting and said_of(s, 1)[-1][1] == "ended"
+
+
+def test_a_merge_waits_for_a_branch_somebody_checked_out(stage):
+    s = stage({40: [1]})
+    finished_with(s, "new.txt", "x\n")
+    git(s.repo.path, "checkout", "-q", "orylunex/m-40")
+    s.until(lambda: said_of(s, 1))
+    git(s.repo.path, "checkout", "-q", "main")
+    s.until(lambda: 1 not in s.world.tasks)
+
+
+def test_a_comment_on_a_failed_merge_leaves_the_lead_its_time(stage, monkeypatch):
+    s = stage({40: [1]})
+    finished_with(s, "new.txt", "x\n")
+    monkeypatch.setattr(s.runner.code, "_merge", Mock(side_effect=StuckError("no")))
+    s.until(lambda: said_of(s, 1))
+    s.quiet()
+    s.client.about = []
+    monkeypatch.setattr(choose, "choose", lambda *_: [])
+    s.world.comment(1)
+    s.again(3)
+    assert said_of(s, 1) == []
+    s.state.lead.at += 1  # the lead ran, and it did not help
+    s.again(3)
+    assert [state for _, state, _ in said_of(s, 1)] == ["stuck"]
+
+
+def test_a_merge_that_fails_once_alarms_nobody(stage, monkeypatch):
+    s = stage({40: [1]})
+    finished_with(s, "new.txt", "x\n")
+    fails = Mock(side_effect=GitError("cannot lock ref"))
+    monkeypatch.setattr(s.runner.code, "_merge", fails)
+    s.until(lambda: fails.called)
+    s.again(2)
+    assert said_of(s, 1) == []
+    s.runner.code._aside.clear()
+    s.until(lambda: said_of(s, 1))
 
 
 def lead_that_leaves_its_work(s, monkeypatch):

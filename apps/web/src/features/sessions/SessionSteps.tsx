@@ -2,14 +2,15 @@ import { useState } from "react";
 import { formatTime } from "../../shared/lib/format";
 import { Section } from "../../shared/ui/Feedback";
 import { type SessionStep, useAgentSessions, useSessionSteps } from "./api";
+import { whyStuck } from "./SessionLine";
 
 const SHOWN_FIRST = 8;
 
 /** What the session of a task did last, step by step, the newest first; nothing without a session. One that is stuck, or
- * not heard of, is not said to be at work, nor is its last step. */
+ * not heard of, is not said to be at work, nor is its last step. Why it is stuck is said by its line, and is no step. */
 export function SessionSteps({ task, assignee }: { task: number; assignee: number }) {
   const [session] = useAgentSessions((s) => s.task_id === task && s.actor_id === assignee);
-  return session ? (
+  return session && !whyStuck(session) ? (
     <Steps key={session.id} id={session.id} atWork={session.heard && session.state === "running"} />
   ) : null;
 }

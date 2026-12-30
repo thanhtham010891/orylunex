@@ -243,6 +243,17 @@ def test_what_sessions_do_is_kept_and_only_from_their_pm(world):
     assert world.db.query("SELECT state FROM agent_sessions WHERE id = ?", (newer,))[0][0] == "ended"
 
 
+def test_a_stuck_task_of_the_pm_is_kept_and_it_works_on_none(world):
+    pm = world.agent("pm")
+    task = world.add("Build", assignee_id=pm.actor.id)
+    about = {"project": "WEB", "actor": pm.actor.id, "task": task.id, "step": "work"}
+    pm.session(TALK, about | {"state": "running"})
+    assert shown(world) == []
+    pm.session(TALK, about | {"state": "stuck", "steps": [{"at": 1_790_000_000, "state": "failed", "text": "Why"}]})
+    assert shown(world) == [(pm.actor.id, task.id, "work", "stuck")]
+    assert [(t.id, t.reason) for t in world.services.team.sessions.stuck()] == [(task.id, "Why")]
+
+
 def test_the_steps_of_a_session_are_kept_until_it_ends(world):
     pm = world.agent("pm")
     (ann,) = world.mates("ann")

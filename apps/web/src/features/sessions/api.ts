@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { json } from "../../shared/api/http";
+import { json, qs } from "../../shared/api/http";
 import { keys } from "../../shared/api/keys";
 import type { components } from "../../shared/api/schema";
 
@@ -8,6 +8,9 @@ export type AgentSession = components["schemas"]["AgentSessionOut"];
 
 /** One tool a session used: a command, a file it changed. */
 export type SessionStep = components["schemas"]["SessionStepOut"];
+
+/** A task the agents can do no more on, until a person does something there. */
+export type StuckTask = components["schemas"]["StuckTaskOut"];
 
 /** They make no event. A ring of the server asks sooner (`useLiveUpdates`); their minutes grow with none. */
 export const SESSIONS_EVERY_MS = 30_000;
@@ -26,6 +29,16 @@ export function useAgentSessions(pick: (session: AgentSession) => boolean): Agen
   });
   return isError || isPaused ? [] : (data ?? []);
 }
+
+/** The tasks that wait for a person as the agents are stuck on them, the longest waiting first; Home has no agents. */
+export const useStuckTasks = (project?: number | "none") =>
+  useQuery({
+    queryKey: keys.stuckTasks(project),
+    queryFn: ({ signal }) =>
+      json<StuckTask[]>(`/api/team/stuck${qs({ project: project === "none" ? undefined : project })}`, { signal }),
+    refetchInterval: SESSIONS_EVERY_MS,
+    enabled: project !== "none",
+  });
 
 /** The last steps of a session, the newest last; asked again as the sessions are. */
 export function useSessionSteps(id: string): SessionStep[] {

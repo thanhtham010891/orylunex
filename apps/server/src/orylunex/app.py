@@ -213,7 +213,12 @@ def create_app(
         attachments_api.router(services.attachments, guarded, read_session_again),
         mentions_api.router(services.mentions, guarded),
         comments_api.router(services.comments, guarded),
-        questions_api.router(services.questions, guarded, services.proposals.waiting_for_people),
+        questions_api.router(
+            services.questions,
+            guarded,
+            services.proposals.waiting_for_people,
+            services.team.sessions.stuck_by_project,
+        ),
         proposals_api.router(
             services.proposals, lambda ids: {t.stored_id: t.title for t in services.task_queries.many(ids)}, guarded
         ),
