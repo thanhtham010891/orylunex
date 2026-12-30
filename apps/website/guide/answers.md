@@ -39,6 +39,9 @@ It sends you a proposal, with its reason and what would change. When an agent pr
 milestone, none of them is added until you approve.
 
 - **Approve** makes the change at once. If the button is gray, press **Show what changes** first.
+- **Approve with a note** does the same and lets you add a text for the agent, such as "Yes, but keep the old page
+  until the new one is tested". The agent reads it when it goes on. If something should always hold, write it in the
+  project's description instead.
 - **Send back** changes nothing. You have to write a reason, so that the agent can propose something better.
 
 If the plan has changed and the proposal no longer fits, Orylunex closes the proposal and shows the reason.

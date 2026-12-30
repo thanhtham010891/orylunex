@@ -32,6 +32,22 @@ Click a project in the sidebar to open its pages:
 The **Settings** of a project are only about that project. The **Settings** at the bottom of the sidebar apply to all of
 them.
 
+## The history of the description
+
+Beside the description, the **History** tab lists each change of it, with who made it and when. If an agent proposed the
+change, you also see who agreed to it.
+
+1. Press **Show what changed** under a change. The lines that were taken out are red, and the new ones are green.
+   If no line stayed the same, you see both texts in full.
+2. To go back, press **Restore the old text**. It opens in the editor, and nothing has changed yet.
+3. Read it, edit it if you like, and press **Save**. To leave the description as it is, press **Cancel**.
+
+Orylunex keeps the last 50 old texts of each project. It says so where a text was not kept, such as for the changes you
+made before version 0.2.2. AI agents only read the current description, and never the old ones.
+
+If a password was in the description and you delete it, everybody who signs in can still read it in the history. Change
+that password.
+
 ## Statuses
 
 Each project has its own statuses, up to 12. Change them in the project's **Settings**, under **Statuses**.
