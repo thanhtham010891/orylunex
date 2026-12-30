@@ -47,6 +47,8 @@ dependencies = [
 # `orylunex mcp`: the AI assistant of the user works with the plans.
 mcp = [
     "mcp>=2.3,<3",
+    # Reads the text of PDF files for agents, in a process of its own (attachments/pdf_child.py).
+    "pypdf>=7.4.2,<8",
     # It comes with mcp. The last version with a wheel for Macs with an Intel processor: without one, installing compiles
     # it, for minutes and with tools few people have. Its known holes are in reading X.509 and PKCS#7: Orylunex does
     # neither.
@@ -71,6 +73,7 @@ dev = [
     "ruff>=0.17.7",
     "mypy>=2.4.1",
     "mcp>=2.3,<3",
+    "pypdf>=7.4.2,<8",
     "hypothesis>=6.177.0",
     "pytest-xdist>=3.9.0",
 ]
@@ -114,12 +117,16 @@ extend-exclude = ["src/orylunex/static"]
 "src/orylunex/upgrade_cli.py" = ["T201", "S603"]
 # It runs curl, and the install.sh of a release: fixed commands and folders of its own.
 "src/orylunex/upgrade/*.py" = ["S603", "S607"]
+# It starts itself again with fixed words, to read a PDF file that comes over its standard input.
+"src/orylunex/attachments/pdf.py" = ["S603"]
 # `orylunex service` asks launchd and systemd: fixed commands and the paths of the service, never a shell.
 "src/orylunex/background/*.py" = ["S603", "S607"]
 "src/orylunex/*/cli.py" = ["T201"]
 # The test of Start orbit runs the script it writes, with bash and git, against fake programs in a scratch folder:
 # fixed commands, no input from outside the test.
 "tests/launch/test_start_script.py" = ["S603"]
+# It runs the process that reads PDF files, with this Python and fixed code.
+"tests/attachments/test_pdf.py" = ["S603"]
 # The tests of the runner use real git repositories in scratch folders.
 "tests/runner/*.py" = ["S603", "S607"]
 # It prints what Claude Code prints.

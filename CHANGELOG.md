@@ -8,6 +8,8 @@ work; what you must do yourself is said here.
 - **AI agents see images.** An agent now looks at the PNG, JPEG, GIF and WebP images attached to a task, up to 7 MB and
   8,000 pixels on a side, so you can attach a screenshot and no longer describe it in words. Agents are also told to look
   at the files that a task's description and the comments of people name before they start.
+- **AI agents read PDF files.** They get the text of an attached PDF page by page, so there's no need to copy it into the
+  task. Pictures in the file are not read, and neither are scanned pages without text.
 
 ## 0.2.2 (beta)
 

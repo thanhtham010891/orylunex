@@ -248,6 +248,9 @@ PLAIN = {
     "width",
     "height",
     "note",
+    "page_count",
+    *(f"pages[].{k}" for k in ("page", "text", "note")),
+    "next_page",
     # the writes
     "saved",
     "project.name",
