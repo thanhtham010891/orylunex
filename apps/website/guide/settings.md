@@ -55,6 +55,15 @@ What they are for is in [Access from other machines](network.md#through-a-proxy-
 You can't choose the database in this file. To use another one, put `--db` and its path before the command, as in
 `orylunex --db ~/work/plan.db serve`. Orylunex then reads `config.toml` from the folder of that database, here `~/work`.
 
+## Backups
+
+What they are for is in [Back up](maintenance.md#back-up).
+
+| Setting          | Default                        | Meaning                                                                                                          |
+| ---------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `backups_kept`   | `7`                            | How many daily backups are kept, 365 at most. `0` turns them off                                                 |
+| `backups_folder` | `backups/` beside the database | A folder that exists already, for example on another disk. A relative path starts at the folder of `config.toml` |
+
 ## Fine tuning
 
 You will rarely need these.

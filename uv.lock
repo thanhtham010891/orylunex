@@ -902,7 +902,7 @@ wheels = [
 
 [[package]]
 name = "orylunex"
-version = "0.2.1"
+version = "0.2.2"
 source = { editable = "apps/server" }
 dependencies = [
     { name = "croniter" },

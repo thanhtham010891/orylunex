@@ -3,7 +3,7 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
-## Unreleased
+## 0.2.2 (beta)
 
 The form of the database is the one of 0.2.1, so you can go back to 0.2.1 without losing data. Follow
 "Go back to an older version" in the [README](README.md#later).
