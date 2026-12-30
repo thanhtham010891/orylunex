@@ -79,7 +79,7 @@ def test_a_full_disk_stops_the_log_and_not_the_reading(start, room):
 
 def test_the_data_of_an_image_is_left_out_of_the_log(start, tmp_path):
     shown = '{"type":"image","source":{"type":"base64","data":"%s"}}'
-    data = "aB3+" * 20_000 + "ab=="
+    data = "aB3+" * 1_000 + "ab=="  # the lines are one argument of a command: Linux takes 128 KB
     inside = json.dumps(shown)
     run = start(shown % data, inside % data, "x" * 3000, OK)
     assert wait_for_its_end(run).end == "ok"
