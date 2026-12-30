@@ -14,6 +14,7 @@ MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024  # bytes
 MAX_ATTACHMENTS_PER_TASK = 20
 MAX_FILENAME_LENGTH = 255
 
+PDF_TYPE = "application/pdf"
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 TEXT_TYPES = {"text/plain", "text/markdown", "text/csv", "application/json"}
 
@@ -24,7 +25,7 @@ EXTENSIONS = {
     "jpeg": "image/jpeg",
     "gif": "image/gif",
     "webp": "image/webp",
-    "pdf": "application/pdf",
+    "pdf": PDF_TYPE,
     "txt": "text/plain",
     "md": "text/markdown",
     "csv": "text/csv",
@@ -65,7 +66,7 @@ def _sniff_binary(data: bytes) -> str | None:
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     if data.startswith(b"%PDF-"):
-        return "application/pdf"
+        return PDF_TYPE
     return None
 
 

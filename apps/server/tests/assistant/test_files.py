@@ -4,8 +4,11 @@ import struct
 import zlib
 
 import pytest
+from pdf_files import pdf
 
+from orylunex.assistant.files import NO_TEXT, UNREAD
 from orylunex.assistant.toolbox import ToolError
+from orylunex.attachments.pdf import PdfPage, PdfText
 
 
 def png(width=2, height=1):
@@ -63,12 +66,9 @@ def test_an_image_too_large_for_a_model_is_listed_as_not_readable(services, add,
         agent("read_attachment", task=task.id, attachment=image.id)
 
 
-def test_a_pdf_is_not_read(services, add, agent):
+def test_a_file_of_another_task_is_not_found(services, add, agent):
     task = add("Design")
-    image = services.attachments.add(task.stored_id, "Plan #7.pdf", b"%PDF-1.7")
-    assert agent("get_task", id=task.id)["attachments"][0].get("readable") is None
-    with pytest.raises(ToolError, match="only text files and images can be read here"):
-        agent("read_attachment", task=task.id, attachment=image.id)
+    image = services.attachments.add(task.stored_id, "mock.png", png())
     other = add("Other")
     with pytest.raises(ToolError, match=f"Attachment {image.id} not found"):
         agent("read_attachment", task=other.id, attachment=image.id)
@@ -189,3 +189,55 @@ def test_a_file_read_in_parts_is_read_from_disk_once(services, add, do, monkeypa
     monkeypatch.setattr(FileStore, "read", lambda self, key: reads.append(key) or real(self, key))
     parts = [do("read_attachment", task=task.id, attachment=note.id, offset=o)["text"] for o in (0, 2, 4)]
     assert (parts, len(reads)) == (["ab", "cd", "ef"], 1)
+
+
+@pytest.fixture
+def attached(services, add, agent, monkeypatch):
+    """Attaches a PDF file whose pages have these texts, and gives a reader of it."""
+    monkeypatch.setattr("orylunex.assistant.files.MAX_READ", 10)
+
+    def attach(*texts, content=None):
+        task = add("Read this")
+        file = services.attachments.add(task.stored_id, "Plan #7.pdf", content or pdf(*texts))
+        assert agent("get_task", id=task.id)["attachments"][0]["readable"] is True
+        return lambda **where: agent("read_attachment", task=task.id, attachment=file.id, **where)
+
+    return attach
+
+
+def test_a_pdf_is_read_page_by_page_as_many_as_fit(attached):
+    read = attached("First", "Two", "", "Fourth", "End")
+    assert read() == {
+        "filename": "Plan #7.pdf",
+        "type": "application/pdf",
+        "page_count": 5,
+        "pages": [{"page": 1, "text": "First"}, {"page": 2, "text": "Two"}, {"page": 3, "note": NO_TEXT}],
+        "next_page": 4,
+    }
+    rest = read(page=4)
+    assert (rest["pages"], "next_page" in rest) == ([{"page": 4, "text": "Fourth"}, {"page": 5, "text": "End"}], False)
+    with pytest.raises(ToolError, match=r"^This PDF file ends at page 5$"):
+        read(page=6)
+
+
+def test_a_page_longer_than_an_answer_is_read_in_parts(attached):
+    read = attached("Short", "0123456789abcdefghijKLM", "End")
+    where, parts = {}, []
+    while True:
+        found = read(**where)
+        parts.append([(p["page"], p["text"]) for p in found["pages"]])
+        if "next_page" not in found:
+            break
+        where = {"page": found["next_page"], "offset": found.get("next_offset", 0)}
+    assert parts == [[(1, "Short")], [(2, "0123456789")], [(2, "abcdefghij")], [(2, "KLM"), (3, "End")]]
+
+
+def test_a_pdf_that_cannot_be_read_says_why(attached):
+    with pytest.raises(ToolError, match=r"^This PDF file cannot be read here\. It is damaged$"):
+        attached(content=b"%PDF-1.7")()
+
+
+def test_a_page_that_cannot_be_read_is_passed(attached, monkeypatch):
+    monkeypatch.setattr("orylunex.assistant.files.pdf_text", lambda *_: PdfText(2, [PdfPage(1, None)]))
+    found = attached("a", "b")()
+    assert (found["pages"], found["next_page"]) == ([{"page": 1, "note": UNREAD}], 2)
