@@ -29,6 +29,7 @@ from orylunex.config_cli import choose_settings
 from orylunex.core.clock import utcnow
 from orylunex.core.db import DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.files import lock_of, mcp_lock_of, opened_elsewhere, take
+from orylunex.core.text import in_columns
 from orylunex.runner.state import locks_folder
 from orylunex.service_cli import MCP_FAILED, runs
 from orylunex.service_parts import named, system_manager, whole
@@ -252,11 +253,12 @@ def working_folder(installation: Installation) -> Iterator[Path]:
 
 
 def agreed(place: Place, now: str, new: str, steps: list[str], backups: Path | None, *, yes: bool) -> bool:
-    print(f"\nInstalled  Orylunex {now}\nNewest     Orylunex {new}\nChanges    {changes(new)}")
+    rows = [("Installed", f"Orylunex {now}"), ("Newest", f"Orylunex {new}"), ("Changes", changes(new))]
     if backups is None:
-        print(f"Database   there is none yet at {place.db}, so nothing is copied")
+        rows.append(("Database", f"there is none yet at {place.db}, so nothing is copied"))
     else:
-        print(f"Database   {place.db}\nBackup     goes into {backups}")
+        rows += [("Database", str(place.db)), ("Backup", f"goes into {backups}")]
+    print(f"\n{in_columns(rows)}")
     print(
         "\nOrylunex stops for a moment, for the backup and the new version, and is started again."
         if place.runs

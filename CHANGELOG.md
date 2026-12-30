@@ -22,8 +22,10 @@ work; what you must do yourself is said here.
   open. Stop the one in your terminal first. `orylunex service` then shows, stops, starts and removes both, and
   `orylunex upgrade` stops and starts it for you. Without `--mcp`, only the web app runs in the background, as before. A
   team that needs more than 1,000 changes a day still runs it in a terminal, with `--max-changes`.
-- **`orylunex service status` is a table,** with a line each for the web app and the MCP server. A script that reads its
-  text has to be adapted. The exit code is still 1 when something that is installed does not run.
+- **Tables in the terminal have straight columns.** `orylunex service status`, `orylunex actor list` and `orylunex orbit
+  --status` now look like `orylunex config`, and so do the id and token that `orylunex actor add` shows. A script that
+  reads their text has to be adapted. The exit code of `service status` is still 1 when something that is installed does
+  not run.
 - **Before you go back to 0.2.2 or older,** run `orylunex service uninstall` if the MCP server runs in the background:
   those versions do not know of it, and cannot stop it. Then install the older version and run `orylunex service
   install`.

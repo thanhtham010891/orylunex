@@ -635,7 +635,11 @@ def test_a_service_that_is_still_ending_is_waited_for(world, monkeypatch, capfd)
         real()
 
     monkeypatch.setattr(world.service, "stop", stop)
-    assert main(["upgrade"]) == 1
+    first = signal.signal(signal.SIGINT, signal.default_int_handler)  # a test runner in the background may ignore it
+    try:
+        assert main(["upgrade"]) == 1
+    finally:
+        signal.signal(signal.SIGINT, first)
     assert world.said[-2:] == ["stop", f"0.2.2: {STARTED}"] and "It runs again" in capfd.readouterr().err
 
 

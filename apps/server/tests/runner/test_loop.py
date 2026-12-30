@@ -37,7 +37,7 @@ def test_two_milestones_from_plan_to_the_end(stage, repo):
     assert not list((s.store.folder / "runs").iterdir())  # the tokens' files are gone
     assert not s.client.open  # and the tokens open nothing
     assert not (s.team.worktrees / "task-1").exists()
-    assert any(line.startswith("task 1: 2 runs") and "230 tokens" in line for line in status_lines(s.state, s.team, 0))
+    assert any(line.startswith("Task 1  2 runs") and "230 tokens" in line for line in status_lines(s.state, s.team, 0))
     assert {"running", "ended"} <= {t[2] for t in s.client.told if t[1] == 1}
     assert not s.client.unmerged_said
 

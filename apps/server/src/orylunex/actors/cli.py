@@ -9,6 +9,7 @@ from orylunex.actors.connection import connection_settings
 from orylunex.actors.models import Actor, ActorKind, Role
 from orylunex.actors.service import ActorService
 from orylunex.core.errors import InvalidError
+from orylunex.core.text import in_columns
 
 
 def _project(text: str) -> int:
@@ -71,8 +72,11 @@ def run_actor_command(args: argparse.Namespace, actors: ActorService, mcp_url: s
         agents = [a for a in actors.list() if a.kind == ActorKind.AGENT]
         if not agents:
             print("No agent yet. Add one: orylunex actor add lead-bot --in 1")
-        for agent in agents:
-            print(f"{agent.public_id}  {describe(agent)}")
+        else:
+            rows = [
+                (str(a.public_id), a.name, ", ".join(_places(a)), "disabled" if a.disabled_at else "") for a in agents
+            ]
+            print(in_columns(rows))
     elif command == "set":
         if not args.projects and not args.out:
             raise InvalidError("Say what to change: --in or --out")
@@ -108,25 +112,28 @@ def _roles(projects: list[int]) -> dict[int, str]:
 
 def describe(agent: Actor) -> str:
     """ "lead-bot (pm in project 1, pm in project 3)", "qa-bot (teammate, qa, in project 2, disabled)"."""
+    parts = _places(agent)
+    if agent.disabled_at is not None:
+        parts.append("disabled")
+    return f"{agent.name} ({', '.join(parts)})"
+
+
+def _places(agent: Actor) -> list[str]:
+    """The role in each project."""
     parts = [
         f"{role}, {agent.specialties[project]}, in project {project}"
         if project in agent.specialties
         else f"{role} in project {project}"
         for project, role in sorted(agent.projects.items())
     ]
-    if not parts:
-        parts.append("in no project")
-    if agent.disabled_at is not None:
-        parts.append("disabled")
-    return f"{agent.name} ({', '.join(parts)})"
+    return parts or ["in no project"]
 
 
 def _print_connection(db: Path, agent: Actor, token: str, mcp_url: str | None) -> None:
     """The id, the token (shown this once: only its digest is kept), and the settings of an MCP client: over stdio,
     then over HTTP when its URL is known."""
     settings = connection_settings(db, agent, token, mcp_url)
-    print(f"Id:    {agent.public_id}")
-    print(f"Token: {token}")
+    print(in_columns([("Id", str(agent.public_id)), ("Token", token)]))
     print("The token is shown this once. Put it in the agent's MCP settings, e.g.:")
     print(json.dumps({"mcpServers": {"orylunex": settings["stdio"]}}, indent=2))
     if settings["http"]:
