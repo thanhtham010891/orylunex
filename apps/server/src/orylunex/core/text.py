@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Sequence
 
 from orylunex.core.errors import InvalidError
 
@@ -57,6 +58,12 @@ def printable(text: str) -> str:
     """Without what a terminal obeys, or a line of its own in a log: for names somebody else may have chosen. Every
     space stays, and what joins letters or emoji, so that the path of a file can be copied."""
     return "".join(c if c.isprintable() or c in _JOINERS or unicodedata.category(c) == "Zs" else "?" for c in text)
+
+
+def in_columns(rows: Sequence[Sequence[str]]) -> str:
+    """Rows of equal length, one a line, each column as wide as its longest cell: how every command shows a table."""
+    widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
+    return "\n".join("  ".join(f"{c:{w}}" for c, w in zip(row, widths, strict=True)).rstrip() for row in rows)
 
 
 def outside_code(text: str) -> str:

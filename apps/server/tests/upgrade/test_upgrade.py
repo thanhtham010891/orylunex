@@ -15,7 +15,7 @@ import pytest
 from databases import Org, held_open, titles
 
 from orylunex import config_file, upgrade_cli
-from orylunex.background.system import ServiceError, Unit
+from orylunex.background.system import MCP, WEB, NotOursError, ServiceError, Unit
 from orylunex.backups import copies as copies_module
 from orylunex.backups import files as files_module
 from orylunex.backups.repository import files_of_copy
@@ -57,15 +57,16 @@ def program(version):
 #!/bin/sh
 [ "$1" = --version ] && echo "orylunex {version}" && exit 0
 echo "{version}: $*" >> "$HOME/said"
+[ -e "$HOME/mcp-fails" ] && echo "Error: the MCP server did not stay up" && exit 3
 [ ! -e "$HOME/does-not-start" ]
 """
 
 
 class Service:
-    """The service of the system."""
+    """A service of the system."""
 
-    def __init__(self, home, unit):
-        self.home, self.unit, self.file = home, unit, home / "unit"
+    def __init__(self, home, unit, part=WEB):
+        self.home, self.unit, self.file, self.part = home, unit, home / f"unit-{part.name}", part
         self.process: int | None = 7
         self.waits = self.unreachable = False
 
@@ -85,7 +86,7 @@ class Service:
     def stop(self):
         if self.process or self.waits:
             with (self.home / "said").open("a") as said:
-                said.write("stop\n")
+                said.write("stop\n" if self.part == WEB else "stop mcp\n")
         self.process, self.waits = None, False
 
 
@@ -104,6 +105,8 @@ class World:
         (self.commands / "orylunex").symlink_to(self.program)
         self.receipt()
         self.service = Service(home, Unit(self.commands / "orylunex", self.org.path))
+        self.mcp = Service(home, None, MCP)
+        self.mcp.process = None
         self.releases: dict[str, dict[str, bytes]] = {}
         self.newest = "0.3.0"
         self.release("0.3.0")
@@ -168,7 +171,7 @@ def world(tmp_path, monkeypatch):
     made = World(home, monkeypatch)
     monkeypatch.setattr(sys, "prefix", str(made.tool))
     monkeypatch.setattr(upgrade_cli, "current", lambda: "0.2.2")
-    monkeypatch.setattr(upgrade_cli, "system_manager", lambda: made.service)
+    monkeypatch.setattr(upgrade_cli, "system_manager", lambda part: made.mcp if part == MCP else made.service)
     monkeypatch.setattr(release_module, "curl", made.curl)
     monkeypatch.setattr(installation_module, "find_uv", lambda: Path("/usr/bin/uv"))
     monkeypatch.setattr("builtins.input", made.answer)
@@ -291,6 +294,101 @@ def test_an_older_mcp_is_seen_once_the_service_stopped(world, capfd):
     err = capfd.readouterr().err
     assert "is in use" in err and "0.2.2 is still installed" in err and "It runs again" in err
     assert world.said == ["installs offline=", "stop", f"0.2.2: {STARTED}"] and world.copies == []
+
+
+def with_mcp(world):
+    """The MCP server in the background too, holding its lock until it is stopped."""
+    world.mcp.unit, world.mcp.process = world.service.unit, 8
+    lock = take(mcp_lock_of(world.org.path), shared=True)
+    stop = world.mcp.stop
+
+    def stop_and_let_go():
+        stop()
+        lock.close()
+
+    world.mcp.stop = stop_and_let_go
+
+
+def test_the_mcp_server_of_the_system_is_stopped_first_and_is_not_in_the_way(world, capfd):
+    with_mcp(world)
+    assert main(["upgrade"]) == 0
+    assert world.said == ["installs offline=", "stop mcp", "stop", OFFLINE, f"0.3.0: {STARTED}"]
+    err = capfd.readouterr().err
+    assert "Then start orylunex orbit again" in err and "--transport http" not in err
+
+
+def test_a_forgotten_mcp_of_an_agent_is_found_while_the_web_app_still_runs(world, capfd):
+    with_mcp(world)
+    with take(mcp_lock_of(world.org.path), shared=True):
+        assert main(["upgrade"]) == 1
+    assert world.said == ["installs offline=", "stop mcp", f"0.2.2: {STARTED}"] and world.service.process
+    err = capfd.readouterr().err
+    assert "is in use" in err and "It runs again." in err
+
+
+def test_only_the_mcp_server_does_not_come_back(world, capfd):
+    """The upgrade is done all the same, and it says what is wrong."""
+    with_mcp(world)
+    world.flag("mcp-fails")
+    assert main(["upgrade"]) == 0
+    err = capfd.readouterr().err
+    assert "the MCP server did not stay up" in err and "Orylunex runs, but the MCP server does not" in err
+    assert "It did not start" not in err
+
+
+def test_after_a_failure_the_mcp_server_that_stays_away_is_said(world, capfd):
+    with_mcp(world)
+    world.flag("fails")
+    world.flag("mcp-fails")
+    assert main(["upgrade"]) == 1
+    assert "It runs again, but the MCP server does not: orylunex service status" in capfd.readouterr().err
+
+
+def test_the_mcp_server_alone_is_not_called_orylunex(world, capfd):
+    with_mcp(world)
+    world.service.unit = world.service.process = None
+    world.flag("mcp-fails")
+    assert main(["upgrade"]) == 0
+    err = capfd.readouterr().err
+    assert "The MCP server does not run" in err and "Orylunex runs" not in err and "orylunex serve" in err
+
+
+def test_both_stopped_are_started_with_one_command(world, capfd):
+    with_mcp(world)
+    world.service.process = None
+    world.mcp.stop()
+    (world.home / "said").unlink()
+    assert main(["upgrade"]) == 0
+    assert "Start both when you want: orylunex service start" in capfd.readouterr().err
+
+
+def test_a_stopped_mcp_server_alone_is_started_after_the_web_app(world, capfd):
+    with_mcp(world)
+    world.mcp.stop()
+    world.service.unit = world.service.process = None
+    assert main(["upgrade"]) == 0
+    err = capfd.readouterr().err
+    assert err.index("serve\n") < err.index("Then the MCP server: orylunex service start")
+
+
+def test_an_mcp_server_without_its_file_and_one_of_somebody_else(world, capsys, monkeypatch):
+    world.mcp.process = 8
+    assert main(["upgrade"]) == 1
+    assert "First run orylunex service install" in capsys.readouterr().err
+
+    def foreign():
+        raise NotOursError("made by hand")
+
+    monkeypatch.setattr(world.mcp, "installed", foreign)
+    assert main(["upgrade"]) == 0
+    assert "stop mcp" not in world.said
+
+
+def test_an_mcp_server_of_another_installation_is_named(world, capsys):
+    world.mcp.unit = Unit(Path("/opt/orylunex"), world.org.path, part=MCP)
+    assert main(["upgrade"]) == 1
+    err = capsys.readouterr().err
+    assert "/opt/orylunex" in err and "orylunex service install" in err and world.said == []
 
 
 def test_a_stopped_service_stays_stopped(world, capfd):

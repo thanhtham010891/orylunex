@@ -26,7 +26,7 @@ export function StartMachine({
       {text("repository", "Repository folder", LIMITS.repository, "Absolute: /Users/me/shop")}
       {text("base_branch", "Base branch", LIMITS.baseBranch, "Where milestones start; only you merge into it")}
       {text("check_command", "Check command", LIMITS.checkCommand, "One command, without a shell: npm test")}
-      {text("mcp_url", "MCP address", LIMITS.mcpUrl, "Of orylunex mcp --transport http: http://127.0.0.1:8765")}
+      {text("mcp_url", "MCP address", LIMITS.mcpUrl, "Of the MCP server: http://127.0.0.1:8765")}
       {text("setup", "Setup command", LIMITS.checkCommand, "In each new worktree: pnpm install --ignore-scripts")}
       {text("claude_config_dir", "Claude config folder", LIMITS.configDir, "Only if Claude Code is not in ~/.claude")}
     </div>

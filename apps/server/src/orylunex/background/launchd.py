@@ -1,25 +1,28 @@
-"""The service of a user on macOS: a LaunchAgent, which runs while its user is logged in."""
+"""A service of a user on macOS: a LaunchAgent, which runs while its user is logged in."""
 
 import os
 import plistlib
 import re
 import time
+from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 from orylunex.background.system import (
     RETRY_SECONDS,
+    WEB,
+    Part,
     ServiceError,
     Unit,
     ask,
     not_ours,
     read_file,
+    remove_file,
     tell,
     write_file,
 )
 
-LABEL = "local.orylunex"
 MAX_LOG_BYTES = 10 * 1024 * 1024
 EXIT_WITHIN = (
     20  # seconds, then launchd kills it. Its default of 5 is less than `serve` gives the requests on their way
@@ -28,12 +31,18 @@ STOP_WITHIN = EXIT_WITHIN + 10
 NOT_FOUND = 113  # launchctl print, of a service that is not loaded
 
 
+def log_of(part: Part) -> Path:
+    return Path.home() / "Library" / "Logs" / f"{part.name}.log"
+
+
 class Launchd:
-    def __init__(self) -> None:
-        self.file = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
-        self.log = Path.home() / "Library" / "Logs" / "orylunex.log"
+    def __init__(self, part: Part = WEB) -> None:
+        self.part = part
+        self.label = f"local.{part.name.replace('-', '.')}"
+        self.file = Path.home() / "Library" / "LaunchAgents" / f"{self.label}.plist"
+        self.log = log_of(part)
         self.domain = f"gui/{os.getuid()}"
-        self.target = f"{self.domain}/{LABEL}"
+        self.target = f"{self.domain}/{self.label}"
 
     def check(self) -> None:
         if ask("launchctl", "print", self.domain).returncode != 0:
@@ -47,7 +56,7 @@ class Launchd:
         if content is None:
             return None
         try:
-            unit = Unit.of(plistlib.loads(content)["ProgramArguments"])
+            unit = Unit.of(plistlib.loads(content)["ProgramArguments"], self.part)
         except (plistlib.InvalidFileException, ExpatError, ValueError, KeyError, TypeError):
             unit = None
         if unit is None:
@@ -58,7 +67,7 @@ class Launchd:
         unit.check()
         log = str(self.log)
         content = {
-            "Label": LABEL,
+            "Label": self.label,
             "ProgramArguments": unit.arguments,
             "EnvironmentVariables": {"PATH": unit.search_path} | dict.fromkeys(unit.unseen, ""),
             "RunAtLoad": True,
@@ -73,7 +82,12 @@ class Launchd:
     def start(self) -> None:
         self._make_room()
         ask("launchctl", "enable", self.target)  # launchd starts none that was turned off
-        tell("launchctl", "bootstrap", self.domain, str(self.file))
+        try:
+            tell("launchctl", "bootstrap", self.domain, str(self.file))
+        except ServiceError as exc:
+            raise ServiceError(
+                f"{exc}. Look whether macOS has Orylunex turned off, in System Settings > General > Login Items"
+            ) from None
 
     def _make_room(self) -> None:
         """launchd never shortens a log, and each request writes a line in it. A log that cannot be moved grows on: that
@@ -104,7 +118,7 @@ class Launchd:
         until = time.monotonic() + STOP_WITHIN  # it may return before the process has ended
         while self._loaded():
             if time.monotonic() > until:
-                raise ServiceError(f"launchctl bootout did not stop {LABEL}: {refused.stderr.strip()}")
+                raise ServiceError(f"launchctl bootout did not stop {self.label}: {refused.stderr.strip()}")
             time.sleep(0.1)
 
     def pid(self) -> int | None:
@@ -116,16 +130,17 @@ class Launchd:
 
     def remove(self) -> None:
         self.stop()
-        self.file.unlink(missing_ok=True)
+        remove_file(self.file)
 
     def last_lines(self) -> str:
         done = ask("tail", "-n", "20", str(self.log))
         return done.stdout or done.stderr
 
-    def logs_command(self, *, follow: bool) -> list[str]:
-        if not self.log.is_file():
-            raise ServiceError(f"there is no log yet at {self.log}")
-        return ["tail", "-n", "100", *(["-F"] if follow else []), str(self.log)]
+    def logs_command(self, parts: Sequence[Part], *, follow: bool) -> list[str]:
+        logs = [str(log) for log in map(log_of, parts) if log.is_file()]
+        if not logs:
+            raise ServiceError(f"there is no log yet at {log_of(parts[0])}")
+        return ["tail", "-n", "100", *(["-F"] if follow else []), *logs]
 
     def starting(self) -> str:
         return "It starts when you log in to this Mac."

@@ -1,7 +1,8 @@
-"""What launchd and systemd have in common: the service they run, and the commands that reach them."""
+"""What launchd and systemd have in common: the services they run, and the commands that reach them."""
 
 import os
 import subprocess
+from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,15 +17,34 @@ class ServiceError(Exception):
     """Why the service could not be changed or read; the message is for the person."""
 
 
+class NotOursError(ServiceError):
+    """A file of that name is there, and Orylunex did not make it."""
+
+
+@dataclass(frozen=True)
+class Part:
+    """One of the services Orylunex has in the system."""
+
+    name: str
+    """Its files and its log are named after it."""
+    title: str
+    command: tuple[str, ...]
+
+
+WEB = Part("orylunex", "Orylunex", ("serve",))
+MCP = Part("orylunex-mcp", "Orylunex, the MCP server for AI agents", ("mcp", "--transport", "http"))
+
+
 @dataclass(frozen=True)
 class Unit:
-    """What the service runs: `program --db db serve`."""
+    """What a service runs: `program --db db serve`, or the command of another part."""
 
     program: Path
     """Whole, its link not followed: an upgrade may move what the link leads to."""
     db: Path
     unseen: tuple[str, ...] = field(default=(), compare=False)
     """Variables the service must not take from the session of its user: its settings are in a file."""
+    part: Part = WEB
 
     def check(self) -> None:
         """Raises for a path no service can hold."""
@@ -38,7 +58,7 @@ class Unit:
 
     @property
     def arguments(self) -> list[str]:
-        return [str(self.program), "--db", str(self.db), "serve"]
+        return [str(self.program), "--db", str(self.db), *self.part.command]
 
     @property
     def search_path(self) -> str:
@@ -46,16 +66,17 @@ class Unit:
         return f"{self.program.parent}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
     @classmethod
-    def of(cls, arguments: list[str]) -> "Unit | None":
-        """The one with these arguments; None when no `Unit` has them."""
-        if len(arguments) != 4 or arguments[1] != "--db" or arguments[3] != "serve":
+    def of(cls, arguments: list[str], part: Part = WEB) -> "Unit | None":
+        """The one with these arguments; None when no `Unit` of that part has them."""
+        if len(arguments) < 4 or arguments[1] != "--db" or tuple(arguments[3:]) != part.command:
             return None
-        return cls(Path(arguments[0]), Path(arguments[2]))
+        return cls(Path(arguments[0]), Path(arguments[2]), part=part)
 
 
 class Manager(Protocol):
-    """The part of the system that runs the service. Every method raises ServiceError when the system refuses."""
+    """The part of the system that runs one service. Every method raises ServiceError when the system refuses."""
 
+    part: Part
     file: Path
     """Where the service is written."""
 
@@ -85,8 +106,8 @@ class Manager(Protocol):
     def last_lines(self) -> str:
         """The end of the log, or why it cannot be shown."""
 
-    def logs_command(self, *, follow: bool) -> list[str]:
-        """What prints the log."""
+    def logs_command(self, parts: Sequence[Part], *, follow: bool) -> list[str]:
+        """What prints the logs of these parts."""
 
     def starting(self) -> str:
         """When the system starts the service by itself, for the person."""
@@ -140,7 +161,14 @@ def read_file(path: Path) -> bytes | None:
         raise ServiceError(f"{path} cannot be read: {exc.strerror}") from None
 
 
-def not_ours(path: Path) -> ServiceError:
-    return ServiceError(
+def remove_file(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        raise ServiceError(f"{path} cannot be deleted: {exc.strerror}") from None
+
+
+def not_ours(path: Path) -> NotOursError:
+    return NotOursError(
         f"{path} was not made by orylunex service install. Move it away, and stop what it started, first"
     )

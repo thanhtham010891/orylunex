@@ -130,5 +130,5 @@ def _print_connection(db: Path, agent: Actor, token: str, mcp_url: str | None) -
     print("The token is shown this once. Put it in the agent's MCP settings, e.g.:")
     print(json.dumps({"mcpServers": {"orylunex": settings["stdio"]}}, indent=2))
     if settings["http"]:
-        print("Or, for an agent that reaches orylunex mcp --transport http:")
+        print("Or, for an agent that reaches the MCP server over HTTP:")
         print(json.dumps({"mcpServers": {"orylunex": settings["http"]}}, indent=2))

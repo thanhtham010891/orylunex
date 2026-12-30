@@ -6,6 +6,7 @@ import signal
 import subprocess
 import threading
 import time
+import urllib.error
 from dataclasses import replace
 
 import pytest
@@ -14,9 +15,10 @@ from runner_world import DEV, DOING, PM, REVIEWER, STEERING, TODO, commit, git
 from orylunex.runner import choose, cli, loop, owner, processes, runs, session
 from orylunex.runner import git as runner_git
 from orylunex.runner.git import Repo
+from orylunex.runner.orbitfile import Lead
 from orylunex.runner.processes import signal_group, started_at
 from orylunex.runner.quota import Allowance
-from orylunex.runner.server import NotFoundError, UnavailableError
+from orylunex.runner.server import Client, NoAnswerError, NotFoundError, UnavailableError
 from orylunex.runner.state import Lock, Store, lock_of
 
 
@@ -641,6 +643,35 @@ def test_what_a_killed_runner_left_is_ended_though_orylunex_is_away(command, mon
     ended = []
     monkeypatch.setattr(runs.Runs, "recover", lambda _self: ended.append(True))
     s.client.down = True
-    with pytest.raises(cli.InvalidError, match="running"):
+    with pytest.raises(cli.InvalidError, match="down"):
         cli.work(s.team)
     assert ended
+
+
+def test_an_mcp_server_that_does_not_answer_says_the_command_to_run_it(command, monkeypatch):
+    s = command
+
+    def nothing(_project):
+        raise NoAnswerError("Orylunex does not answer (URLError)")
+
+    monkeypatch.setattr(s.client, "ready", nothing)
+    with pytest.raises(cli.InvalidError, match=r"does not answer at .*orylunex service install --mcp"):
+        cli.work(s.team)
+    away = cli._no_answer("https://plans.example")
+    assert "on that machine" in away and "install" not in away
+
+
+def test_a_proxy_that_gets_no_answer_is_no_answer(monkeypatch):
+    """As a refused connection; what the MCP server itself answers is not."""
+    client = Client("https://plans.example", Lead("act_1", "token"), is_here=False)
+
+    def answers(code):
+        def fail(request, timeout):
+            raise urllib.error.HTTPError(request.full_url, code, "", {}, None)
+
+        monkeypatch.setattr(client._opener, "open", fail)
+        with pytest.raises(UnavailableError) as refused:
+            client.ready("WEB")
+        return refused.type
+
+    assert [answers(code) for code in (502, 504, 503)] == [NoAnswerError, NoAnswerError, UnavailableError]

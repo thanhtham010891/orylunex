@@ -55,13 +55,13 @@ def test_add_prints_the_id_the_token_once_and_the_settings_to_connect_with(org, 
 def test_the_settings_over_http_follow_when_the_server_s_url_is_known(org, capsys, monkeypatch):
     public_id = agent_id(actor(org, capsys, "add", "dev-bot")[1])
     out = actor(org, capsys, "token", public_id)[1]
-    assert "--transport http" not in out
+    assert "over HTTP" not in out
     monkeypatch.setenv("ORYLUNEX_MCP_URL", " http://10.8.0.1:8765/ ")
     code, out, _ = actor(org, capsys, "token", public_id)
     token = re.search(r"Token: (oryl_\S+)", out)
     assert code == 0
     assert token
-    stdio, http = out[out.index("{") :].split("Or, for an agent that reaches orylunex mcp --transport http:\n")
+    stdio, http = out[out.index("{") :].split("Or, for an agent that reaches the MCP server over HTTP:\n")
     assert json.loads(stdio)["mcpServers"]["orylunex"]["args"][-2:] == ["--as", public_id]
     assert json.loads(http)["mcpServers"]["orylunex"] == {
         "type": "http",

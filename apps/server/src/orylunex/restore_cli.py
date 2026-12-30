@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from orylunex import config, config_file
-from orylunex.background.system import ServiceError
+from orylunex.background.system import MCP, ServiceError
 from orylunex.backups.models import BackupError, CopyFacts, HalfDoneError, StoredFile
 from orylunex.backups.restore import Plan, Restore, Restored, backups_of
 from orylunex.backups.restore_files import give_to_owner_of
@@ -18,7 +18,7 @@ from orylunex.core.clock import utcnow
 from orylunex.core.files import lock_of, mcp_lock_of, opened_elsewhere, take, why_no_database
 from orylunex.core.migrations import SCHEMA_VERSION
 from orylunex.core.text import printable
-from orylunex.service_cli import named, system_manager, whole
+from orylunex.service_parts import named, system_manager, whole
 
 MOST_SHOWN = 10
 
@@ -27,8 +27,8 @@ ABOUT = (
     " anything. Without a backup: list those there are"
 )
 IN_USE = (
-    "{db} is in use. Stop Orylunex first: orylunex service stop, or Ctrl-C in its terminal. Stop orylunex mcp and"
-    " orylunex orbit too, and close the AI agents that use it"
+    "{db} is in use. Stop Orylunex first: orylunex service stop, or Ctrl-C in its terminal. Stop"
+    " orylunex mcp in a terminal and orylunex orbit too, and close the AI agents that use it"
 )
 CANNOT_TELL = "It cannot be seen here whether something still uses the database. Make sure that nothing does."
 WHAT_CHANGES = """\
@@ -158,6 +158,13 @@ def check_service(db: Path, *, was_named: bool) -> bool:
     return True
 
 
+def mcp_in_background() -> bool:
+    try:
+        return system_manager(MCP).installed() is not None
+    except ServiceError:
+        return False
+
+
 def agreed(plan: Plan, work: Restore, *, can_tell: bool) -> bool:
     """Says what will happen, and asks."""
     print(f"\nBackup    {printable(str(plan.backup))}\n          its last change: {moment(plan.of_backup.newest)}")
@@ -206,7 +213,11 @@ def tell(plan: Plan, done: Restored, work: Restore, db: Path, *, has_service: bo
     if plan.of_backup.schema < SCHEMA_VERSION:
         print("The backup is of an older version. The next start upgrades it.")
     print(f"Start Orylunex again: {'orylunex service start' if has_service else f'orylunex{option} serve'}")
-    print("After it, start orylunex mcp --transport http and orylunex orbit, if you use them.")
+    if mcp_in_background():
+        too = "It starts the MCP server too." if has_service else "Then the MCP server: orylunex service start"
+        print(f"{too}\nAfter it, start orylunex orbit, if you use it.")
+    else:
+        print("After it, start orylunex mcp --transport http and orylunex orbit, if you use them.")
 
 
 def moment(at: datetime | None) -> str:

@@ -91,6 +91,7 @@ main() {
     printf 'The first time, in another terminal:         orylunex account setup\n'
     printf 'Then open:                                   http://127.0.0.1:8764\n'
     printf 'To run it in the background instead:         orylunex service install\n'
+    printf 'The same, with the MCP server for orbit:     orylunex service install --mcp\n'
 }
 
 main "$@"

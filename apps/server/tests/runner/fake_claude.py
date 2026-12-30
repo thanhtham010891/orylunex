@@ -27,6 +27,13 @@ text, resume = after("-p"), "--resume" in args
 work = re.search(r"You are (\S+), on the team of project \S+ in Orylunex. Task (\d+) is yours", text)
 left = re.search(r"You handed task (\d+) over", text)
 step, task = (work[1], work[2]) if work else ("commit", left[1]) if left else ("lead", "")
+# Before the call is written down: a test that sees the call may kill this process at once.
+plan = json.loads((HERE / "plan.json").read_text()) if (HERE / "plan.json").exists() else {}
+steps = plan.get(step, [])
+act = steps.pop(0) if steps else "good"
+draft = HERE / f"plan-{os.getpid()}.json"
+draft.write_text(json.dumps(plan))
+draft.replace(HERE / "plan.json")
 settings = json.loads(Path(after("--settings")).read_text())
 with (HERE / "calls.jsonl").open("a") as calls:
     call = {"task": task, "step": step, "resume": resume, "talk": after("--resume") or after("--session-id")}
@@ -38,10 +45,6 @@ def say(**event):
     print(json.dumps(event), flush=True)
 
 
-plan = json.loads((HERE / "plan.json").read_text()) if (HERE / "plan.json").exists() else {}
-steps = plan.get(step, [])
-act = steps.pop(0) if steps else "good"
-(HERE / "plan.json").write_text(json.dumps(plan))
 say(
     type="system", subtype="init", session_id=call["talk"], apiKeySource="ANTHROPIC_API_KEY" if act == "key" else "none"
 )
