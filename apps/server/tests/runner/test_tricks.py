@@ -146,6 +146,18 @@ def test_what_yarn_would_run_is_guarded(make, path):
         places.of(work(), ENV)
 
 
+@pytest.mark.parametrize("path", [".github/workflows/x.yml", ".gitlab-ci.yml", ".husky/pre-commit", "Jenkinsfile"])
+def test_what_a_ci_or_a_hook_runs_later_is_asked_about(make, path):
+    places = make()
+    tree = places.of(work(), ENV).tree.path
+    commit(tree, "guide/.github/workflows/x.yml", "a folder that no CI reads\n")
+    places.of(work(), ENV)
+    commit(tree, path, "x\n")
+    with pytest.raises(WaitsError):
+        places.of(work(), ENV)
+    assert len(places.state.waiting) == 1 and path in places.state.waiting[0]
+
+
 def test_packages_behind_a_link_are_no_steering_files(make, repo):
     (repo.path / "apps" / "web").mkdir(parents=True)
     (repo.path / "apps" / "web" / "node_modules").symlink_to("../../node_modules")

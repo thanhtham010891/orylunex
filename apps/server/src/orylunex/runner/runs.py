@@ -5,7 +5,7 @@ import shutil
 import signal
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,12 +15,20 @@ from orylunex.core.files import private_folder
 from orylunex.runner import facts, quota
 from orylunex.runner.choose import Member, Running, Start, View
 from orylunex.runner.commits import GitError
+from orylunex.runner.gate import Gate
 from orylunex.runner.git import Repo
 from orylunex.runner.inbox import Inbox
+from orylunex.runner.interrupts import whole
+from orylunex.runner.leftover import end_leftovers, who_holds
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner
 from orylunex.runner.places import Place, Places, place_name
-from orylunex.runner.processes import descendants, holders, kill_left, processes, signal_group, started_at
+from orylunex.runner.processes import (
+    Processes,
+    holders,
+    processes,
+    started_at,
+)
 from orylunex.runner.server import Client, NotFoundError, PausedError, RefusedError, UnavailableError
 from orylunex.runner.session import NO_MCP, Run, command, environment, extra_text, mcp, settings, write_files
 from orylunex.runner.state import Lock, State, Talk
@@ -36,6 +44,7 @@ COMMIT = """\
 You handed task {task} over and left work that is not committed: for whoever has it now, it does not exist. Look at \
 `git status`: commit what belongs to the task on this branch, and undo the rest. Change nothing in Orylunex, then \
 stop."""
+COMMIT_AND_STOP = "Commit what is whole on this branch, then stop."
 AGAIN = {
     "work": "Your last session on this stopped, and the task is still yours: finish what is left, then assign it to"
     " whoever should have it next.\n\n",
@@ -73,6 +82,10 @@ class BusyError(Exception):
     """Something still works in that folder."""
 
 
+class NotNowError(Exception):
+    """No session may start now."""
+
+
 class Runs:
     def __init__(
         self,
@@ -87,11 +100,13 @@ class Runs:
         save: Callable[[], None],
         closed: Callable[[], bool] = lambda: False,
         steady: Callable[[], float] = time.monotonic,
+        gate: Gate | None = None,
     ):
         self.repo, self.team, self.state, self.owner, self.client = repo, team, state, owner, client
         self.places = Places(repo, team, state, owner)
-        self.places.meanwhile, self.places.save = self.watch, save
+        self.places.meanwhile, self.places.save, self.places.outputs = self.watch, save, folder / "logs"
         self._looked = 0.0  # when the processes were last looked at
+        self.gate = gate  # asked before each session, when others share the account
         self._closed = closed  # whether Orylunex does not answer now
         self.stopping: dict[str, float] = {}  # by talk: when a run was asked to end
         self.live: list[Live] = []
@@ -112,13 +127,17 @@ class Runs:
         self, start: Start, note: Callable[[], None], who: Member, view: View, *, commits_only: bool = False
     ) -> Live:
         """Starts a run. `note` puts its start in the state, saved before anything runs. Raises what `Places` does,
-        BusyError, and what the server's client raises."""
+        BusyError, NotNowError, and what the server's client raises."""
         name = place_name(start)
         lock = Lock(self._locks / f"{name}.lock")
         if not lock.take():
-            raise BusyError(f"{name}: {_who(lock)} still works there ({lock.path})")
+            raise BusyError(f"{name}: {who_holds(lock)} still works there ({lock.path})")
+        if self.gate is not None and not self.gate.take():
+            lock.free()
+            raise NotNowError
         self.places.lock, self.owner.about = lock, start.task
         files, noted, session = self._files / uuid.uuid4().hex, False, None
+        talk, resume = "", False
         try:
             lock.note("")
             env = self.env(self.team.worktrees / name)
@@ -144,30 +163,48 @@ class Runs:
             self._drop_old_logs()
             log = self._logs / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{talk[:8]}.log"
             steps = Steps(self.team, place.tree.path, token)
-            run = Run(args, place.tree.path, env, log, lock.fd or 0, steps)
-            now = self._steady()
-            live = Live(start, run, place, lock, session, files, talk, now, inbox, steps, commits_only, now)
-            self.live.append(live)  # at once: whatever comes now, it is ended with the others
+            with whole():
+                run = Run(args, place.tree.path, env, log, lock.fd or 0, steps)
+                now = self._steady()
+                live = Live(start, run, place, lock, session, files, talk, now, inbox, steps, commits_only, now)
+                self.live.append(live)
+                with suppress(OSError):  # only the start after a kill reads it
+                    lock.note(f"{run.process.pid} {started_at(run.process.pid)}")
         except BaseException:
+            if any(r.talk == talk for r in self.live):  # it runs: it is ended with the others
+                raise
             if noted:
                 self._never_began(start)
             self.close(session)
             shutil.rmtree(files, ignore_errors=True)
             lock.free()
+            if self.gate is not None:
+                self.gate.give_back()
             raise
         finally:
             self.places.lock, self.owner.about = None, None
-        with suppress(OSError):  # only the start after a kill reads it
-            lock.note(f"{run.process.pid} {started_at(run.process.pid)}")
         about = f"task {start.task}" if start.task is not None else self.team.project
         self.owner.say(f"{who.name}: {'commits' if commits_only else 'starts'}, {about}")
         return live
 
-    def close(self, session: int | None) -> None:
-        """The token of a session opens nothing any more. Best-effort: it ends by itself within a quarter of an hour."""
+    def end_strangers(self, team: Container[str]) -> None:
+        """The session of a teammate that was dismissed: every call it makes is refused. Its branch stays."""
+        for live in self.live:
+            if live.start.agent not in team and live.talk not in self.stopping:
+                self.owner.say(f"{self.state.name(live.start.agent)} left the team: its session ends")
+                self.stop(live, "cut")
+
+    def close(self, session: int | None) -> bool:
+        """The token of a session opens nothing any more. Best-effort: it ends by itself within a quarter of an hour.
+        False when Orylunex does not answer."""
         if session is not None:
-            with suppress(NotFoundError, PausedError, RefusedError, UnavailableError):
+            try:
                 self.client.end_session(session)
+            except UnavailableError:
+                return False
+            except (NotFoundError, PausedError, RefusedError):
+                pass
+        return True
 
     def _drop_old_logs(self) -> None:
         """A log can be 10 MB, and each run leaves one."""
@@ -190,10 +227,29 @@ class Runs:
         if talk is not None and not talk.resumed:
             talk.begun = False
 
-    def stop(self, live: Live, why: str) -> None:
+    def ask_to_stop(self, why: str) -> None:
+        for live in self.live:
+            with suppress(OSError):  # it is ended a little later anyway
+                live.inbox.put(0, f"{why} {'Stop.' if live.start.task is None else COMMIT_AND_STOP}")
+            live.to_stop = True
+
+    def stop(self, live: Live, why: str, now: Processes | None = None) -> None:
         if live.talk not in self.stopping:
             self.stopping[live.talk] = self._steady()
-            live.run.stop(why)
+            live.run.stop(why, now)
+
+    def end_all(self, within: float) -> None:
+        """Ends every session, with `within` seconds for all of them together. What they did is looked at after it."""
+        now, until = processes(), self._steady() + within
+        for live in self.live:
+            with suppress(Exception):  # ended below all the same
+                if not live.run.over:
+                    self.stop(live, "cut", now)
+        while any(not r.run.over for r in self.live) and self._steady() < until:
+            time.sleep(0.1)
+        for live in self.live:
+            with suppress(Exception):  # it is tried once more when its end is noted
+                live.run.kill()
 
     def watch(self) -> None:
         """What the runs need whatever else goes on: what they started is noted, their tokens are renewed, and those
@@ -251,6 +307,8 @@ class Runs:
         is still one of the `live`, to be ended again."""
         outcome = live.run.end()
         self.live.remove(live)
+        if self.gate is not None:
+            self.gate.give_back()
         self.stopping.pop(live.talk, None)
         start, state = live.start, self.state
         quota.note(state.quota, outcome.windows)
@@ -266,11 +324,11 @@ class Runs:
                 tries = int(state.service.get("tries", 0))
                 wait = SERVICE_WAITS[min(tries, len(SERVICE_WAITS) - 1)]
                 state.service = {"tries": tries + 1, "after": now + wait, "at": now}
-            self.owner.say(f"Claude does not answer: {outcome.said}")
+            self.owner.say("Claude does not answer: the team waits, and tries again")
         elif end == "ok":
             state.service = {}
         elif end == "error" and outcome.said:
-            self.owner.say(f"{self.state.name(start.agent)}: {outcome.said}")
+            self.owner.say(f"{self.state.name(start.agent)}: its session failed. What it said is in {live.run.log}")
         entry = {"agent": start.agent, "talk": live.talk, "tokens": outcome.tokens, "end": end}
         entry |= {"minutes": round((self._steady() - live.began) / 60, 1), "at": int(now)}
         if start.task is None:
@@ -313,11 +371,7 @@ class Runs:
 
     def recover(self) -> None:
         """Ends the sessions a killed runner left, each known by its lock; then the state holds what they did."""
-        for path in sorted(self._locks.glob("*.lock")):
-            lock = Lock(path)
-            if not lock.take():
-                self._end_leftover(lock)
-            lock.free()
+        end_leftovers(self._locks, self.owner.say)
         shutil.rmtree(self._files, ignore_errors=True)
         private_folder(self._files)
         if self.state.merging:
@@ -326,26 +380,3 @@ class Runs:
                 self.state.tips[self.state.merging] = tip
             self.repo.unlock(self.state.merging)
             self.state.merging = ""
-
-    def _end_leftover(self, lock: Lock) -> None:
-        pid, _, began = lock.read().partition(" ")
-        name = lock.path.stem
-        if not pid.isdecimal() or not began or started_at(int(pid)) != began:
-            self.owner.say(f"{name}: {_who(lock)} still works there and is not known: end it yourself")
-            return
-        self.owner.say(f"{name}: ends the session a killed runner left")
-        left = descendants(int(pid))
-        for number in (signal.SIGTERM, signal.SIGKILL):
-            signal_group(int(pid), number)
-            for _ in range(50):
-                if lock.take():
-                    kill_left(left)
-                    return
-                time.sleep(0.1)
-        kill_left(left)
-
-
-def _who(lock: Lock) -> str:
-    """What holds a lock: the processes, when that can be told."""
-    found = [str(pid) for pid in holders(lock.path)]
-    return f"process {', '.join(found)}" if found else "something"

@@ -72,4 +72,6 @@ def _goes_into(repo: Repo, state: State, task_id: int) -> str:
 
 def _in_words(stuck: dict[str, Any]) -> str:
     reason = " ".join(str(stuck["reason"]).split())[:MOST_OF_A_REASON]
+    if said := " ".join(str(stuck.get("said", "")).split())[-MOST_OF_A_REASON:]:
+        reason += f", and printed at its end: {said}"
     return f"{reason} (only a person frees it now)" if stuck["only_person"] else reason

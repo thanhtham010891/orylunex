@@ -18,10 +18,16 @@ type Processes = dict[int, tuple[int, str]]
 
 def _ps(*args: str) -> list[str]:
     """Nothing when it cannot be started, on a machine out of processes or files: what is to be ended still is."""
-    env = {**os.environ, "LC_ALL": "C"}
+    env = {**os.environ, "LC_ALL": "C", "TZ": "UTC"}  # a start time stays the same when the time zone changes
     try:
         return subprocess.run(
-            ["ps", *args], capture_output=True, text=True, check=False, env=env, timeout=PATIENCE
+            ["ps", *args],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+            timeout=PATIENCE,
         ).stdout.splitlines()
     except (OSError, subprocess.TimeoutExpired):
         return []
@@ -36,6 +42,11 @@ def whole_paths(path: str) -> str:
 def started_at(pid: int) -> str:
     """When a process began, as `ps` says it: with its id, it names one process. Empty when it is gone."""
     return "".join(_ps("-o", "lstart=", "-p", str(pid))).strip()
+
+
+def this_one() -> str:
+    """This process, as the note of a lock names it."""
+    return f"{os.getpid()} {started_at(os.getpid())}"
 
 
 def processes() -> Processes:
@@ -76,8 +87,9 @@ def signal_group(pid: int, number: int) -> None:
 
 def kill_left(known: dict[int, str]) -> None:
     """Ends those of `known` that still live: the start time tells them from a later process with the same id."""
+    now = processes() if known else {}
     for pid, began in known.items():
-        if started_at(pid) == began:
+        if pid in now and now[pid][1] == began:
             with suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, signal.SIGKILL)
 
@@ -93,7 +105,12 @@ def holders(path: Path) -> list[int]:
     else:
         with suppress(OSError, subprocess.TimeoutExpired):
             said = subprocess.run(
-                ["lsof", "-t", "--", str(path)], capture_output=True, text=True, check=False, timeout=PATIENCE
+                ["lsof", "-t", "--", str(path)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=PATIENCE,
             ).stdout
             found = {int(word) for word in said.split() if word.isdecimal()}
     return sorted(found - {os.getpid()})

@@ -122,12 +122,15 @@ def _moved(kept: dict[str, Any], now: dict[str, Any], row: dict[str, Any] | None
 # ---------------- stuck ----------------
 
 
-def stick(state: State, view: View, task_id: int, turn: int, reason: str, tip: str) -> None:
+def stick(state: State, view: View, task_id: int, turn: int, reason: str, tip: str, said: str = "") -> None:
     """Nothing more is tried on the task until somebody does something about it. The first time the lead is started for
-    it (`told`); stuck once more with its branch still at `tip`, only a person frees it."""
+    it (`told`); stuck once more with its branch still at `tip`, only a person frees it. `said`: what a
+    command printed."""
     task = state.task(task_id)
     again = task.stuck_at == tip
     task.stuck = {"reason": reason, "only_person": again, "told": again, "shown": False} | as_it_is(view, task_id, turn)
+    if said:
+        task.stuck["said"] = said
     task.stuck_at = tip
 
 

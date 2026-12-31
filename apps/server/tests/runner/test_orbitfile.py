@@ -1,5 +1,6 @@
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,8 @@ def test_a_file_becomes_a_team(make_team):
     team = make_team(more, "sessions = 2")
     assert (team.lead.id, team.lead.model, team.limits.sessions) == ("act_pm000000", "sonnet", 2)
     assert team.setup == ("pnpm", "install", "--ignore-scripts")
+    said = make_team('setup = "npm ci --ignore-scripts --no-ignore-scripts"').setup
+    assert said[-1] == "--ignore-scripts"  # npm obeys the last one
     assert "Bash(node *)" in allowed_tools(team, "work") and "Bash(node *)" not in allowed_tools(team, "lead")
 
 
@@ -34,6 +37,11 @@ def test_a_file_becomes_a_team(make_team):
         'allow_read = ["~"]',
         'allow_read = ["/work"]',
         'allow_read = ["/srv/x/../data"]',
+        'allow_read = ["~/.ssh/keys"]',
+        'allow_read = ["~//.ssh"]',
+        'allow_read = ["//work//data"]',
+        'allow_read = ["~/.orylunex-workspaces/3"]',
+        'setup = "npm install --ignore-scripts -- x"',
         "unknown = 1",
         "sandbox = 1",
         "[deputy]\nmodel = 'opus'",
@@ -159,3 +167,9 @@ def test_no_other_variable_reaches_a_session(make_team, tmp_path, name):
     found = environment(make_team('env = ["MINE"]'), tmp_path, {name: "x", "PATH": "/bin", "LC_ALL": "C", "MINE": "1"})
     assert name not in found
     assert {"PATH", "LC_ALL", "MINE", "npm_config_cache", "npm_config_script_shell"} <= set(found)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the disk of a Mac takes capitals and small letters for the same")
+def test_a_private_folder_in_other_letters_is_private(make_team):
+    with pytest.raises(InvalidError, match="private"):
+        make_team('allow_read = ["~/.SSH"]')

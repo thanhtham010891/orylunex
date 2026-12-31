@@ -1,5 +1,5 @@
 """The terminal: what the runner says, and what it asks the owner. An answer holds for one content, named by its
-digest. A yes is kept in the state; a no holds until somebody does something about what it stopped."""
+digest. A yes is kept in the state, and so is a no, until somebody does something about what it stopped."""
 
 import re
 import sys
@@ -37,6 +37,16 @@ def to_terminal(text: str) -> None:
         sys.stdout.flush()
 
 
+def _add(kept: list[str], digest: str) -> None:
+    if digest not in kept:
+        kept.append(digest)
+
+
+def _drop(kept: list[str], digest: str) -> None:
+    if digest in kept:
+        kept.remove(digest)
+
+
 @dataclass
 class Question:
     number: int
@@ -54,9 +64,6 @@ class Owner:
     about: int | None = None  # the task whose start asks
     _asked: int = 0
     _said: dict[str, str] = field(default_factory=dict)
-    _refused: set[str] = field(default_factory=set)  # what a task waited for
-    _to_undo: set[str] = field(default_factory=set)  # of those, what its teammate is told to do without
-    _passed_over: set[str] = field(default_factory=set)  # what the team goes on without
 
     def say(self, text: str) -> None:
         self.write(f"{datetime.now().astimezone():%H:%M:%S} {in_lines(text)}")
@@ -84,22 +91,32 @@ class Owner:
         False when nothing `waits` for it."""
         if digest in self.state.agreed:
             return True
-        if digest in self._passed_over:
+        if digest in self.state.passed_over:
             return False
-        if digest in self._refused:
+        if digest in self.state.refused:
             raise SaidNoError(title)
         if digest not in self.questions:
             self._asked += 1
             title = title.replace("\n", "?")
-            self.questions[digest] = Question(self._asked, title, shown, waits)
+            question = self.questions[digest] = Question(self._asked, title, shown, waits)
             self._note()
-            self.say(
-                f"[{self._asked}] {title}. Agree with: yes {self._asked}, refuse with: no {self._asked}"
-                + (f", see it: show {self._asked}" * bool(shown))
-            )
+            self._ask(question)
         if waits and self.about is not None:
             self.questions[digest].tasks.add(self.about)
         return False
+
+    def _ask(self, question: Question) -> None:
+        number = question.number
+        self.say(
+            f"[{number}] {question.title}. Agree with: yes {number}, refuse with: no {number}"
+            + (f", see it: show {number}" * bool(question.shown))
+        )
+
+    def withdraw(self, kind: str, but: str) -> None:
+        """What was asked of this `kind`, the beginning of its digest, was about something that is no longer so."""
+        for digest in [d for d in self.questions if d.startswith(kind) and d != but]:
+            del self.questions[digest]
+        self._note()
 
     def holds_back(self) -> set[int]:
         """The tasks that wait for an answer."""
@@ -116,24 +133,37 @@ class Owner:
 
     def ask_again(self) -> None:
         """Somebody did something about a task that a no stopped."""
-        self._to_undo |= self._refused
-        self._refused.clear()
+        for digest in self.state.refused:
+            _add(self.state.to_undo, digest)
+        self.state.refused.clear()
 
     def let_undo(self, digest: str) -> None:
         """Refused, and the task goes back to a teammate, who goes on without it."""
-        self._refused.discard(digest)
-        self._to_undo.add(digest)
+        _drop(self.state.refused, digest)
+        _add(self.state.to_undo, digest)
 
     def is_to_undo(self, digest: str) -> bool:
         """Refused before, and the task goes on."""
-        return digest in self._to_undo
+        return digest in self.state.to_undo
 
     def told(self, digest: str) -> None:
         """The teammate goes on without it. Met once more, it is asked about."""
-        self._to_undo.discard(digest)
+        _drop(self.state.to_undo, digest)
 
     def _note(self) -> None:
         self.state.waiting = [q.title for q in self.questions.values()]
+
+    def decide(self, digest: str, *, yes: bool) -> None:
+        """The owner answered a question that is open."""
+        question = self.questions.pop(digest)
+        if yes:
+            _add(self.state.agreed, digest)
+            _drop(self.state.to_undo, digest)
+        else:
+            _add(self.state.refused if question.waits else self.state.passed_over, digest)
+        self._note()
+        for task in self.state.tasks.values():  # looked at again: what else waits is asked again
+            task.waits_owner = False
 
     def answer(self, line: str) -> bool:
         """Takes a line typed in the terminal. True when it answered something."""
@@ -147,17 +177,8 @@ class Owner:
         if found and words[0] == "show":
             self.write(in_lines(f"[{found[1].number}]\n{found[1].shown or found[1].title}"))
         elif found and words[0] in ("yes", "no"):
-            digest, question = found
-            if words[0] == "yes":
-                self.state.agreed.append(digest)
-                self._to_undo.discard(digest)
-            else:
-                (self._refused if question.waits else self._passed_over).add(digest)
-            del self.questions[digest]
-            self._note()
-            for task in self.state.tasks.values():  # looked at again: what else waits is asked again
-                task.waits_owner = False
-            self.say(f"[{question.number}] {'agreed' if words[0] == 'yes' else 'refused'}")
+            self.decide(found[0], yes=words[0] == "yes")
+            self.say(f"[{found[1].number}] {'agreed' if words[0] == 'yes' else 'refused'}")
             return True
         elif words:
             self.write(HELP)

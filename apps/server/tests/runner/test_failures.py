@@ -12,7 +12,7 @@ from dataclasses import replace
 import pytest
 from runner_world import DEV, DOING, PM, REVIEWER, STEERING, TODO, commit, git
 
-from orylunex.runner import choose, cli, loop, owner, processes, runs, session
+from orylunex.runner import choose, cli, loop, owner, processes, runs, session, start
 from orylunex.runner import commits as runner_git
 from orylunex.runner.git import Repo
 from orylunex.runner.orbitfile import Lead
@@ -247,12 +247,12 @@ def command(tmp_path, repo, make_team, monkeypatch, stage):
     s = stage({40: [1]})
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
-    monkeypatch.setattr(cli.shutil, "which", lambda name, **_: str(s.claude) if name == "claude" else None)
+    monkeypatch.setattr(start.shutil, "which", lambda name, **_: str(s.claude) if name == "claude" else None)
     monkeypatch.setattr(cli, "listen", lambda _events: None)
     monkeypatch.setattr(loop, "Client", lambda *_, **__: s.client)
     monkeypatch.setattr(loop.Runner, "listen", lambda _self: None)
     monkeypatch.setattr(loop.Runner, "run", lambda self: setattr(self, "ran", True))
-    monkeypatch.setattr(cli, "try_sandbox", lambda *_: "")
+    monkeypatch.setattr(start, "try_sandbox", lambda *_: "")
     s.make_team = make_team
     return s
 
@@ -273,7 +273,7 @@ def test_the_command_refuses_what_cannot_work(command, monkeypatch):
     with pytest.raises(cli.InvalidError, match="Another team already works with"):
         cli.work(s.team)
     folder.free()
-    monkeypatch.setattr(cli, "version_of", lambda _claude: "2.0.0 (Claude Code)")
+    monkeypatch.setattr(start, "version_of", lambda _claude: "2.0.0 (Claude Code)")
     with pytest.raises(cli.InvalidError, match="too old"):
         cli.work(s.team)
 
@@ -312,6 +312,15 @@ def test_the_command_refuses_the_state_of_an_older_orylunex(command):
         cli.work(command.team)
     (folder / "state.json").unlink()
     assert cli.work(command.team) == 0
+
+
+def test_the_command_refuses_a_project_that_is_worked_on_from_the_web(command):
+    store = Store(cli.folder_of(command.team))
+    state, _ = store.load()
+    state.copy = "copy-1"
+    store.save(state)
+    with pytest.raises(cli.InvalidError, match="from the web"):
+        cli.work(command.team)
 
 
 def test_a_start_that_got_no_answer_does_not_change_whose_state_it_is(command):
@@ -528,7 +537,7 @@ def test_notes_that_do_not_come_hold_back_nothing_else(stage, monkeypatch):
     monkeypatch.setattr(s.client, "notes", silent)
     now = [s.runner._steady()]
     monkeypatch.setattr(s.runner, "_steady", lambda: now[0])
-    monkeypatch.setattr(s.runner.asking, "_steady", lambda: now[0])
+    monkeypatch.setattr(s.runner.asking, "steady", lambda: now[0])
     for _ in range(20):
         s.runner.tick()
     assert len(asked) == 1
@@ -657,7 +666,7 @@ def test_an_mcp_server_that_does_not_answer_says_the_command_to_run_it(command, 
     monkeypatch.setattr(s.client, "ready", nothing)
     with pytest.raises(cli.InvalidError, match=r"does not answer at .*orylunex service install --mcp"):
         cli.work(s.team)
-    away = cli._no_answer("https://plans.example")
+    away = start._no_answer("https://plans.example")
     assert "on that machine" in away and "install" not in away
 
 

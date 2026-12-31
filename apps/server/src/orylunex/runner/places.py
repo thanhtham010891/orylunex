@@ -5,8 +5,10 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from orylunex.runner import guard
+from orylunex.runner.base import Base
 from orylunex.runner.choose import Start
 from orylunex.runner.commits import ConflictError, GitError, milestone_branch, task_branch
 from orylunex.runner.git import Repo, Worktree, identity
@@ -42,10 +44,11 @@ def place_name(start: Start) -> str:
 class Places:
     def __init__(self, repo: Repo, team: Team, state: State, owner: Owner):
         self.repo, self.team, self.state, self.owner = repo, team, state, owner
-        self.identity = identity(repo)
+        self.identity = identity(repo, team.author)
+        self.base = Base(repo, team, state, owner, self.identity)
         self.look = Look(repo, team, state, self.identity)
+        self.outputs: Path | None = None  # the folder for what `setup` prints
         self.save: Callable[[], None] = lambda: None
-        self._closed: set[int] = set()  # the milestones looked at since they were finished
         self.lock: Lock | None = None  # of the folder a run is being made ready in: `setup` holds it too
         self.meanwhile: Callable[[], None] = lambda: None  # called while `setup` runs
         self.installing = 0.0  # seconds `setup` took since this was last set
@@ -58,23 +61,6 @@ class Places:
             raise StuckError(f"you refused: {title}. {way_out}") from None
 
     # ---------------- branches ----------------
-
-    def follow_base(self) -> None:
-        """New commits of the base branch are used once the owner agreed; until then, the team goes on without. A merge
-        that gives it the very files of a milestone's branch brings nothing new, and is not asked about."""
-        tip = self.repo.commit_of(self.team.base_branch)
-        if tip is None:
-            raise StuckError(f"the branch {self.team.base_branch} is gone")
-        if tip == self.state.base:
-            return
-        ours = [c for branch in self.state.tips if (c := self.repo.commit_of(branch)) == self.state.tips[branch]]
-        if any(self.repo.has(c, tip) and self.repo.same_files(c, tip) for c in ours if c) or self.owner.agrees(
-            f"base:{tip}",
-            f"{self.team.base_branch} has new commits ({tip[:10]}): use them",
-            f"git log {self.state.base[:10]}..{tip[:10]}",
-            waits=False,
-        ):
-            self.state.base = tip
 
     def _known_tip(self, branch: str) -> str | None:
         """The tip of a milestone's branch, once the owner agreed to it when anybody but the runner moved it."""
@@ -95,7 +81,7 @@ class Places:
             if milestone not in state.order:
                 state.order.append(milestone)
             return tip
-        self.follow_base()
+        self.base.follow()
         lost = state.tips.get(branch)
         if lost is not None and not self.repo.has(lost, state.base):
             title = f"{branch} was deleted, and {self.team.base_branch} does not hold its work: make it again without"
@@ -135,7 +121,7 @@ class Places:
     def bring_in(self, milestone: int) -> str:
         """The tip of a milestone's branch once it holds what it goes on from. In a conflict it goes on without, noted
         once for each commit in `apart`: the lead has it settled."""
-        self.follow_base()
+        self.base.follow()
         tip, branch, apart = self.milestone_tip(milestone), milestone_branch(milestone), self.state.apart
         behind = self.behind(milestone, tip)
         now = {f"{milestone}:{commit}" for commit, _ in behind}
@@ -182,22 +168,6 @@ class Places:
         self.save()
         return new
 
-    def unmerged(self, milestone: int) -> bool:
-        """Whether the base branch, as it is now, lacks work of a milestone's branch."""
-        tip, base = self.repo.commit_of(milestone_branch(milestone)), self.repo.commit_of(self.team.base_branch)
-        return tip is not None and base is not None and not self.repo.has(tip, base)
-
-    def say_unmerged(self, unfinished: set[int]) -> None:
-        """A milestone approved and not merged: said each time it is finished. The team goes on from its branch."""
-        closed = set(self.state.order) - unfinished
-        for milestone in sorted(closed - self._closed):
-            if self.unmerged(milestone):
-                self.owner.say(
-                    f"milestone {milestone} is closed, and {self.team.base_branch} lacks work of"
-                    f" {milestone_branch(milestone)}: merge it with a merge commit, not a squash or a rebase"
-                )
-        self._closed = closed
-
     def _task_tip(self, start: Start, task: TaskState, home: str) -> str:
         branch = task_branch(start.task or 0)
         tip = self.repo.commit_of(branch)
@@ -236,16 +206,17 @@ class Places:
         if start.task is None:
             return self._of_lead()
         if start.milestone is None:
-            self.follow_base()
+            self.base.follow()
             home = self.state.base
         else:
             home = self.bring_in(start.milestone)
         self._take(start.task)
         tip, branch = self._task_tip(start, self.state.task(start.task), home), task_branch(start.task)
         path = self.team.worktrees / place_name(start)
-        tree, made = self.repo.worktree(path, branch, tip)
-        if made:  # nothing is installed there
-            self.state.setups.pop(path.name, None)
+        if not path.is_dir() and path.name in self.state.setups:  # nothing is installed in a new one
+            del self.state.setups[path.name]
+            self.save()  # before it is made: a runner killed after that would take it for installed
+        tree, _ = self.repo.worktree(path, branch, tip)
         self.repo.unlock(branch, tree)
         self.repo.put_on(tree, branch)
         refused = self._agreed_files(tree, tip, env, path.name, since=self.repo.merge_base(tip, home) or "")
@@ -394,11 +365,12 @@ class Places:
                 since=since,
                 lock=self.lock,
                 meanwhile=self.meanwhile,
+                output=self.outputs and self.outputs / f"{name}.setup.log",
             )
         finally:
             self.installing += time.monotonic() - began
         if failed is not None:
-            raise StuckError(f"setup failed: {failed}")
+            raise failed
         self._note_packages(tree, name)
         return said
 

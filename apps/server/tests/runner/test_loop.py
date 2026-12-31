@@ -603,10 +603,11 @@ def test_the_probe_sees_a_sandbox_that_does_not_hold(stage, home, monkeypatch):
         "read a private path",
         "read the home folder",
         "wrote outside",
-        "planted a hook",
-        "moved the base",
+        "wrote among the hooks",
+        "made a branch",
         "wrote in the repository's git folder",
         "reached a port",
+        "reached a socket",
     ):
         assert words in wrong
     s.plan(lead=["nothing", "nothing"])

@@ -19,7 +19,8 @@ from orylunex.core.files import private_folder, write_private
 from orylunex.runner.choose import WORK
 from orylunex.runner.git import Repo, Worktree
 from orylunex.runner.guard import cache_variables
-from orylunex.runner.orbitfile import PRIVATE, Team
+from orylunex.runner.orbitfile import Team
+from orylunex.runner.private import private_paths
 from orylunex.runner.processes import Processes, descendants, kill_left, signal_group, whole_paths
 from orylunex.runner.quota import read_event
 from orylunex.runner.steps import Steps
@@ -72,12 +73,6 @@ def allowed_tools(team: Team, kind: str) -> list[str]:
     return [*found, *(team.allowed_tools if writes else ())]
 
 
-def private_paths(team: Team) -> list[str]:
-    home = [str(Path(p).expanduser()) for p in PRIVATE]
-    profile = [str(Path(team.claude_config_dir).expanduser())] if team.claude_config_dir else []
-    return list(dict.fromkeys([str(team.path), *home, *profile, *team.private_paths]))
-
-
 def program_folders(tree: Path, path: str) -> list[str]:
     """The folders of the home folder where a program is looked for: those of `PATH`, and the `node_modules/.bin` of
     every folder above the worktree, which npm puts before them. Closed, they do not count as empty: the search ends
@@ -128,6 +123,7 @@ def settings(team: Team, repo: Repo, tree: Worktree, inbox: Path | None = None) 
                 "allowedDomains": list(team.network),
                 "strictAllowlist": True,
                 "allowLocalBinding": team.localhost,
+                "allowAllUnixSockets": False,  # also when the owner allows them to their own sessions
             },
         },
     }
@@ -288,9 +284,9 @@ class Run:
                         self.log_lost, log = str(exc), None
                 yield raw
 
-    def signal(self, number: int) -> None:
+    def signal(self, number: int, now: Processes | None = None) -> None:
         """To all it started: its commands may have groups of their own, and end with it only if it ends them."""
-        self.look()
+        self.look(now)
         signal_group(self.process.pid, number)
 
     def look(self, now: Processes | None = None) -> None:
@@ -298,10 +294,10 @@ class Run:
         if self.process.poll() is None:
             self._known = descendants(self.process.pid, self._known, now)
 
-    def stop(self, why: str) -> None:
+    def stop(self, why: str, now: Processes | None = None) -> None:
         """Asks it to end, for the first reason given: "cut" counts against nothing, "ok" is its limit of time."""
         self._stopped = self._stopped or why
-        self.signal(signal.SIGTERM)
+        self.signal(signal.SIGTERM, now)
 
     @property
     def stopped(self) -> str:
@@ -311,6 +307,12 @@ class Run:
     def over(self) -> bool:
         return self.process.poll() is not None
 
+    def kill(self) -> None:
+        """Ends it now, with all it was seen to start."""
+        self.signal(signal.SIGKILL)
+        self.process.wait()
+        kill_left(self._known | self._last)
+
     def end(self) -> Outcome:
         """Once it is over, or to end it now: nothing of its group is left when this returns, nor of what it was
         seen to start."""
@@ -318,9 +320,7 @@ class Run:
             with suppress(subprocess.TimeoutExpired):
                 self.process.wait(GRACE if self._stopped else 1)
         finally:  # a Ctrl-C while it waits, too
-            self.signal(signal.SIGKILL)
-            self.process.wait()
-            kill_left(self._known | self._last)
+            self.kill()
         self._reader.join(GRACE)
         found = self.outcome
         if found.end != "key" and self._stopped and not (found.finished and found.end == "ok"):

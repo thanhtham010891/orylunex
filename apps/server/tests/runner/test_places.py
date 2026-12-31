@@ -52,14 +52,14 @@ def test_the_next_milestone_goes_on_from_the_one_before(make, repo):
     assert repo.commit_of("orylunex/m-41") == repo.commit_of("orylunex/m-40") != repo.commit_of("main")
     merged(places, 2, 40)  # a fix of the first one
     fixed = repo.commit_of("orylunex/m-40")
-    assert places.unmerged(40)
+    assert places.base.unmerged(40)
     assert places.behind(41, repo.commit_of("orylunex/m-41")) == [(fixed, "orylunex/m-40")]
     places.of(work(3, 41), ENV)
     assert repo.commit_of("orylunex/m-41") == fixed  # nothing of its own yet: no merge commit
     merged(places, 5, 41)
     git(repo.path, "merge", "-q", "--no-ff", "-m", "m", "orylunex/m-40")
-    assert not places.unmerged(40)
-    places.follow_base()
+    assert not places.base.unmerged(40)
+    places.base.follow()
     assert places.state.base == repo.commit_of("main") and not places.owner.questions  # it holds nothing else
     assert places.behind(41, repo.commit_of("orylunex/m-41")) == [(places.state.base, "main")]
     places.of(work(4, 41), ENV)
@@ -168,7 +168,7 @@ def test_new_commits_of_the_base_branch_wait_for_a_yes(make, repo):
     places.of(work(), ENV)
     assert repo.commit_of("orylunex/m-40") == old
     agree(places)
-    places.follow_base()
+    places.base.follow()
     assert places.state.base == repo.commit_of("main")
 
 
@@ -298,8 +298,14 @@ def test_a_link_that_leads_outside_is_refused(make, tmp_path, path_npm, ignored)
 
 def test_setup_that_fails_sticks(make, tmp_path, path_npm):
     install(tmp_path, "echo no such package; exit 1")
-    with pytest.raises(StuckError, match="no such package"):
-        make(NPM).of(work(), path_npm)
+    places = make(NPM)
+    places.outputs = tmp_path
+    with pytest.raises(StuckError, match="it ended with 1") as stuck:
+        places.of(work(), path_npm)
+    assert "no such package" not in str(stuck.value) and "no such package" in stuck.value.said
+    printed = tmp_path / "task-1.setup.log"
+    assert str(printed) in str(stuck.value) and "no such package" in printed.read_text()
+    assert printed.stat().st_mode & 0o077 == 0
 
 
 def test_a_finished_tasks_worktree_goes_once_merged(make):
@@ -469,9 +475,9 @@ def test_a_base_the_owner_refuses_is_gone_on_without(make, repo):
     places.of(work(), ENV)
     old = places.state.base
     commit(repo.path, "new.txt", "n\n")
-    places.follow_base()
+    places.base.follow()
     assert places.owner.answer("no 1")
-    places.follow_base()
+    places.base.follow()
     assert places.state.base == old and not places.owner.questions
 
 

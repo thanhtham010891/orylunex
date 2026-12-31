@@ -1,5 +1,7 @@
 """What a commit, or a merge that is not made yet, changes that the owner agrees to first."""
 
+from collections.abc import Mapping
+
 from orylunex.runner import guard
 from orylunex.runner.git import Repo, Worktree
 from orylunex.runner.orbitfile import Team
@@ -15,25 +17,31 @@ class Look:
         self._seen: dict[str, list[guard.Change]] = {}  # by files, and where they left the base
         self._merged: dict[tuple[str, str], list[guard.Change]] = {}
 
-    def differences(self, tree: Worktree, tip: str, *, packages: bool = False) -> list[guard.Change]:
+    def differences(
+        self, tree: Worktree, tip: str, *, packages: bool = False, held: Mapping[str, str] | None = None
+    ) -> list[guard.Change]:
+        """`held`: the files of the commit a worktree was made of, when only that commit counts."""
         base = self._repo.merge_base(tip, self._state.base) or self._state.base
-        found = guard.changes(self._repo, tree, base, self._state.base, self._team)
+        found = guard.changes(self._repo, tree, base, self._state.base, self._team, held)
         if packages:
-            found += guard.package_changes(self._repo, tree, base, self._team)
+            found += guard.package_changes(self._repo, tree, base, self._team, held)
         return self._not_agreed(found)
 
     def _not_agreed(self, found: list[guard.Change]) -> list[guard.Change]:
         return [c for c in found if c.digest not in self._state.agreed]
 
     def at(self, commit: str) -> list[guard.Change]:
-        """Of a commit, packages from elsewhere too, seen in a worktree that holds this commit and nothing else."""
+        """Of a commit, packages from elsewhere too, seen in a worktree that holds this commit and nothing else.
+        What the files hold is read from the commit: git writes some otherwise on the disk."""
         base = self._repo.merge_base(commit, self._state.base) or self._state.base
         files = f"{self._repo.tree_of(commit)}:{base}"  # the milestone's next tip is the merge looked at before
         if files not in self._seen:
             tree, _ = self._repo.worktree(self._team.worktrees / LOOK, None, commit)
             self._repo.reset(tree, None, commit)
             self._repo.clear_ignored(tree)
-            self._seen[files] = self.differences(tree, commit, packages=True)
+            held = self._repo.files(commit)
+            guard.refuse_one_name(held, self._repo.files(base))
+            self._seen[files] = self.differences(tree, commit, packages=True, held=held)
         return self._not_agreed(self._seen[files])
 
     def only_merged(self, tip: str, commit: str) -> list[guard.Change]:

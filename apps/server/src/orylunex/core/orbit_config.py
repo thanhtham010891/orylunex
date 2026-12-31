@@ -367,11 +367,13 @@ class _Reader:
     # ---------------- what goes together ----------------
 
     def _opens_nothing_private(self, made: Configuration) -> None:
-        always = [_places(p) for p in (*PRIVATE, WORKSPACES, made.claude_config_dir, *self._data) if p]
-        added = [_places(p) for p in made.private_paths]  # a folder inside one of these may be opened by its name
+        repository = str(made.repository) if made.repository.name else ""
+        listed = (*PRIVATE, WORKSPACES, made.claude_config_dir, *self._data, repository)
+        always = [places(p) for p in listed if p]
+        added = [places(p) for p in made.private_paths]  # a folder inside one of these may be opened by its name
         for number, folder in enumerate(made.allow_read, 1):
-            opened = _places(folder)
-            if any(_within(p, opened) for p in (*always, *added)) or any(_within(opened, p) for p in always):
+            opened = places(folder)
+            if any(within(p, opened) for p in (*always, *added)) or any(within(opened, p) for p in always):
                 self._wrong(
                     "allow_read",
                     f"Entry {number} would open something private, such as a login or Orylunex's own data: leave it"
@@ -379,12 +381,12 @@ class _Reader:
                 )
 
     def _programs_outside(self, made: Configuration) -> None:
-        changed = [_places(WORKSPACES)]
+        changed = [places(WORKSPACES)]
         if made.repository.name:
-            changed.append(_places(str(made.repository)))
+            changed.append(places(str(made.repository)))
         for name in (f.name for f in fields(Programs)):
             path = getattr(made.programs, name)
-            if path and any(_within(_places(path), folder) for folder in changed):
+            if path and any(within(places(path), folder) for folder in changed):
                 self._wrong(f"programs.{name}", "This is in a folder that the team changes: name one outside")
 
     def _suggest(self, made: Configuration) -> None:
@@ -406,7 +408,7 @@ class _Reader:
 # ---------------- where a path leads ----------------
 
 
-def _places(path: str) -> set[str]:
+def places(path: str) -> set[str]:
     """A path as it is written and where its links lead, in one spelling for each file."""
     written = "/" + str(Path(path).expanduser()).strip("/")
     return {_spelled(written), _spelled(os.path.realpath(written))}
@@ -417,7 +419,7 @@ def _spelled(path: str) -> str:
     return unicodedata.normalize("NFC", path).casefold() if sys.platform == "darwin" else path
 
 
-def _within(inner: set[str], outer: set[str]) -> bool:
+def within(inner: set[str], outer: set[str]) -> bool:
     return any(i == o or i.startswith(o.rstrip("/") + "/") for i in inner for o in outer)
 
 

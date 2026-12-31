@@ -25,6 +25,7 @@ from orylunex.core.orbit import MODELS as MODELS
 from orylunex.core.orbit import PRIVATE as PRIVATE
 from orylunex.core.orbit import Limits as Limits
 from orylunex.core.orbit import QuotaLimits as QuotaLimits
+from orylunex.core.orbit_config import WORKSPACES, Author, Configuration, Programs, places, within
 
 NOT_ON_THIS_MACHINE = "none"
 _AGENT_ID = re.compile(r"act_[0-9a-z]{8}")
@@ -62,10 +63,23 @@ class Team:
     env: tuple[str, ...] = ()
     limits: Limits = field(default_factory=Limits)
     quota: QuotaLimits = field(default_factory=QuotaLimits)
+    # Of a team started on the web only.
+    number: int = 0  # of the project in Orylunex
+    workspace: Path | None = None  # orbit's own folder of the project, with its copy of the repository
+    author: Author | None = None  # None: as the owner commits
+    programs: Programs = field(default_factory=Programs)
+    socket: str = ""  # of the program that manages the orbits, which no session may reach
 
     @property
     def worktrees(self) -> Path:
+        if self.workspace is not None:
+            return self.workspace / "worktrees"
         return self.repository.with_name(self.repository.name + "-team")
+
+    @property
+    def written_in(self) -> str:
+        """Where a person changes it."""
+        return str(self.path) if self.workspace is None else "the configuration"
 
 
 def _take[T](table: dict[str, Any], key: str, kind: type[T], default: T | None = None) -> T:
@@ -171,18 +185,44 @@ def _check(team: Team, private: tuple[str, ...]) -> None:
         raise InvalidError("network is a list of domains")
     if any(g.startswith("/") or ".." in Path(g).parts for g in team.guarded):
         raise InvalidError("guarded is a list of files and folders inside the repository")
-    home = [str(Path(p).expanduser()) for p in (*PRIVATE, team.claude_config_dir) if p]
+    always = [p for p in (str(team.path), *PRIVATE, WORKSPACES, team.claude_config_dir) if p]
     for opened in team.allow_read:  # what it opens is open, private or not
-        closed = [p for p in (str(team.path), *home, *team.private_paths) if Path(p).is_relative_to(opened)]
-        if closed:
+        if inside := next((p for p in always if within(places(opened), places(p))), None):
+            raise InvalidError(f"allow_read: {opened} is in {inside}, which is private: leave it out")
+        if closed := next((p for p in (*always, *team.private_paths) if within(places(p), places(opened))), None):
             raise InvalidError(
-                f"allow_read: {opened} would open {closed[0]}, which is private: leave it out, or name what is inside"
+                f"allow_read: {opened} would open {closed}, which is private: leave it out, or name what is inside"
             )
     if not private and on_this_machine(team.server):
         raise InvalidError(
             "private_paths: name the folder of Orylunex's database, which who opens it can change as you; or"
             f' ["{NOT_ON_THIS_MACHINE}"] when it is not on this machine'
         )
+
+
+def managed(
+    made: Configuration,
+    *,
+    number: int,
+    project: str,
+    server: str,
+    lead: Lead,
+    folders: tuple[str, ...],
+    socket: str = "",
+) -> Team:
+    """The team of a configuration written on the web. `folders`: where Orylunex keeps its data."""
+    workspace = Path(WORKSPACES).expanduser() / str(number)
+    taken = {f.name: getattr(made, f.name) for f in fields(Team) if hasattr(made, f.name)}
+    return Team(
+        **taken | {"private_paths": tuple(dict.fromkeys((*folders, *made.private_paths)))},
+        project=project,
+        server=server,
+        lead=lead,
+        path=Path.home() / ".orylunex" / "orbit" / str(number),
+        number=number,
+        workspace=workspace,
+        socket=socket,
+    )
 
 
 def not_named(team: Team, folders: Any) -> str:
@@ -202,10 +242,12 @@ def _open_among(team: Team, folders: list[Any]) -> str:
         if not any(path.is_relative_to(p) for p in closed):
             return (
                 f"Orylunex keeps backups of its data in {path}, which the sessions could read: add that folder to"
-                f" private_paths in {team.path}"
+                f" private_paths in {team.written_in}"
             )
         if any(path.is_relative_to(p) or p.is_relative_to(path) for p in opened):
-            return f"allow_read opens {path}, where Orylunex keeps backups of its data: take that out of {team.path}"
+            return (
+                f"allow_read opens {path}, where Orylunex keeps backups of its data: take that out of {team.written_in}"
+            )
     return ""
 
 
