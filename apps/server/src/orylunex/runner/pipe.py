@@ -5,6 +5,7 @@ import json
 import os
 import re
 import signal
+import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
@@ -123,7 +124,7 @@ class Reports(Owner):
     def __init__(self, state: State, out: Out, given: dict[str, bool], save: Callable[[], None] = lambda: None):
         """`given`: answers to questions of the last time, by digest, which hold once the same is asked again. `save`:
         keeps the state. Outside, an answer is let go of once it was taken."""
-        super().__init__(state, lambda text: out.send("said", text=plain(text)))
+        super().__init__(state)
         self._out, self._given, self._save = out, given, save
         self._how: dict[str, str] = {}  # of the questions that were answered
         self._taken: dict[str, str] = {}  # the same, until the same is asked again
@@ -131,8 +132,18 @@ class Reports(Owner):
         self._new: dict[str, Material] = {}  # those whose content is still to be sent
         self._old: set[str] = set()  # those of the last time, not asked again yet
 
-    def say(self, text: str) -> None:
-        self.write(text)
+    def say(self, text: str, *, who: str = "", task: int | None = None, bad: bool = False, then: str = "") -> None:
+        task = self.about if task is None else task
+        self._out.send("said", text=plain(text), who=plain(who), task=task, bad=bad, then=plain(then))
+
+    def step(self, text: str, who: str, task: int | None, *, bad: bool) -> None:
+        self._out.send("said", text=plain(text), who=plain(who), task=task, bad=bad, then="", step=True)
+
+    def trace(self, text: str) -> None:
+        """To the log of the service."""
+        with suppress(OSError):
+            sys.stderr.write(self._out.hidden(text))
+            sys.stderr.flush()
 
     def goes_on_with(self, asked: Iterable[Mapping[str, Any]]) -> None:
         """The questions that were open when the last orbit of the project ended (`key`, `title`, `tasks`, `waits`).
@@ -144,7 +155,7 @@ class Reports(Owner):
             if how := self._decided(digest):
                 self._how[digest] = how
             elif not tasks or tasks & self.state.tasks.keys():
-                self.questions[digest] = Question(0, str(each["title"]), "", each["waits"] is True, tasks)
+                self.questions[digest] = Question(str(each["title"]), "", each["waits"] is True, tasks)
                 self._old.add(digest)
         for digest in [d for d in self._given if self._decided(d) or d in self.state.to_undo]:
             self.heard(digest, yes=self._given.pop(digest))
@@ -166,7 +177,7 @@ class Reports(Owner):
         more: Callable[[], Material] | None = None,
     ) -> bool:
         if (yes := self._given.pop(digest, None)) is not None:
-            self.questions[digest] = Question(0, title, shown, waits)
+            self.questions[digest] = Question(title, shown, waits)
             self._told.setdefault(digest, [])  # it is, as it was answered
             self.decide(digest, yes=yes)
         elif digest in self._old and digest in self.questions:

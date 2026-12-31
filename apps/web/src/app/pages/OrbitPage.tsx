@@ -1,6 +1,6 @@
 import { useParams } from "react-router";
 import { useIsAdmin } from "../../features/account";
-import { ConfigurationForm, OrbitNow, useOrbit, useOrbitConfiguration } from "../../features/orbit";
+import { ConfigurationForm, OrbitLog, OrbitNow, useOrbit, useOrbitConfiguration } from "../../features/orbit";
 import { useProject } from "../../features/projects";
 import { ColorDot } from "../../features/tasks";
 import { blockingError } from "../../shared/api/refresh";
@@ -8,7 +8,7 @@ import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { PageHeader, QueryError, Section, SkeletonList } from "../../shared/ui/Feedback";
 import { TabbedSection } from "../../shared/ui/TabbedSection";
 
-/** A project's orbit: what its team does now, for everybody, and its configuration, for admins. */
+/** A project's orbit: what its team does now, for everybody, and its configuration and its log, for admins. */
 export function OrbitPage() {
   const id = Number(useParams().projectId);
   const admin = useIsAdmin();
@@ -42,6 +42,12 @@ export function OrbitPage() {
               icon: "settings",
               title: "Configuration",
               content: <Configuration key={id} id={id} />,
+            },
+            {
+              id: "log",
+              icon: "list",
+              title: "Log",
+              content: <OrbitLog key={id} project={id} on={orbit.data.doing !== "off"} />,
             },
           ]}
         />

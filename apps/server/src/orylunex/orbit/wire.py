@@ -16,6 +16,11 @@ WITHIN = 20.0
 """Seconds for an answer: a Start waits for nothing but the database."""
 
 
+def orbit_folder() -> Path:
+    """With a folder for each project, by its number: what its teams keep, and their log."""
+    return Path.home() / ".orylunex" / "orbit"
+
+
 def socket_path() -> Path:
     return Path.home() / ".orylunex" / "orbit.sock"
 

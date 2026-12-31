@@ -25,9 +25,8 @@ from orylunex.config_cli import add_config_command, choose_settings
 from orylunex.core.db import Database, DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError
 from orylunex.core.files import lock_of, mcp_lock_of, readable_by_others, take, why_no_database
-from orylunex.manager_cli import add_orbits_command, run_orbits_command
+from orylunex.manager_cli import add_orbits_command, run_orbits_command, say_where_orbit_is
 from orylunex.restore_cli import add_restore_command, run_restore_command
-from orylunex.runner.cli import add_orbit_command, run_orbit_command
 from orylunex.sample import NotEmptyError, add_sample_data
 from orylunex.service_cli import add_service_command, run_service_command
 from orylunex.services import build_services
@@ -108,7 +107,6 @@ def build_parser() -> argparse.ArgumentParser:
     add_service_command(sub)
     add_actor_commands(sub)
     add_account_commands(sub)
-    add_orbit_command(sub)
     add_orbits_command(sub)
     return parser
 
@@ -412,8 +410,6 @@ def run_command(argv: list[str] | None) -> int:
         parser.error("--as is for stdio: over http, each request names its agent (X-Orylunex-Agent)")
     if args.command == "mcp" and args.transport == "stdio" and args.actor is None:
         parser.error("the following arguments are required: --as")
-    if args.command == "orbit":  # it reaches Orylunex over HTTP, and opens no database
-        return run_orbit_command(args)
     if args.command == "service":  # it finds the database and the settings of the service, not of this terminal
         return run_service_command(args)
     if args.command == "restore":  # it asks whether the database was named
@@ -427,6 +423,8 @@ def run_command(argv: list[str] | None) -> int:
         return serve(args)
     if args.command == "mcp":
         return mcp(args)
+    if args.command == "orbit":
+        return say_where_orbit_is()
     if args.command == "orbits":
         return run_orbits_command(args)
     if args.command == "actor":

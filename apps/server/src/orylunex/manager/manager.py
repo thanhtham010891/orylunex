@@ -20,6 +20,7 @@ from orylunex.manager.sharing import MOST, Sharing
 from orylunex.manager.watch import Watch
 from orylunex.orbit.questions import OrbitQuestionService
 from orylunex.orbit.service import OrbitService
+from orylunex.orbit.wire import orbit_folder
 from orylunex.projects.service import ProjectService
 from orylunex.runner import shown
 
@@ -45,7 +46,7 @@ class Manager:
     def __init__(self, orylunex: Orylunex, most: int = MOST, times: Times | None = None, home: Path | None = None):
         """`home`: the folder with one for each project, by its number."""
         self._of, self._times = orylunex, times or Times()
-        self._home = home or Path.home() / ".orylunex" / "orbit"
+        self._home = home or orbit_folder()
         self._watch, self._sharing = Watch(), Sharing(most)
         self._keepers: dict[int, Keeper] = {}
         self._lock = threading.Lock()  # of the keepers: held for a moment only
@@ -96,19 +97,19 @@ class Manager:
         starts = again or command == "start"
         # Before anything is held: a disk that hangs must hold up neither another project nor a Stop of this one.
         ready = self._of.orbit.ready(project, self._of.folders(), again=again) if starts else None
-        keeper = self._keeper(project)
+        keeper, name = self._keeper(project), str((by or {}).get("name") or "somebody")
         with keeper.commands, acting(by):  # what is wanted is written and told in one order
             if starts:
                 self._of.orbit.switch_on(project, ready, again=again)
                 if again:
-                    keeper.stop()
-                keeper.start(decided)
+                    keeper.stop(name)
+                keeper.start(decided, name)
             elif command == "fetch":
-                keeper.tell("fetch")
+                keeper.fetch(name)
             else:
                 force = command == "force-stop"
                 self._of.orbit.stop(project, force=force)
-                (keeper.force if force else keeper.stop)()
+                (keeper.force if force else keeper.stop)(name)
         return self.state(project)
 
     def _pass_on(self, project: int) -> None:
@@ -156,6 +157,7 @@ class Manager:
                     raise ConflictError("The orbit service ends now")
                 books = Books(
                     begin=lambda: self._begin(project),
+                    copy=lambda: self._of.orbit.copy_of(project) or "",
                     ended=lambda: self._of.callers.end_orbit(project),
                     stopped_by_itself=lambda code, about: self._of.orbit.stopped_by_itself(
                         project, code, about, self._since.get(project)

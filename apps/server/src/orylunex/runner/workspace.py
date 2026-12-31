@@ -11,8 +11,8 @@ from orylunex.runner.commits import GitError, milestone_branch, task_branch
 from orylunex.runner.copy import Copy, CopyError, Fetch
 from orylunex.runner.ending import TeamEndsError
 from orylunex.runner.git import Repo
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.state import State, Store
+from orylunex.runner.team import Team
 
 SAME, NEW = "same", "new"
 

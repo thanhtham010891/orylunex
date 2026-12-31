@@ -1,11 +1,10 @@
-"""What an orbit file may say, whoever reads it: the runner in a terminal (runner/orbitfile.py), or the web app for the
-configuration of a project (core/orbit_config.py)."""
+"""What the configuration of a project's orbit may say (core/orbit_config.py reads it), and what its runner holds to."""
 
 import re
 from dataclasses import dataclass
 
 MODELS = ("opus", "sonnet", "haiku", "fable")
-# What would make a session led astray reach the owner's accounts, beside the private paths of the orbit file.
+# What would make a session led astray reach the owner's accounts, beside the private paths of the configuration.
 PRIVATE = (
     "~/.orylunex",
     "~/.ssh",

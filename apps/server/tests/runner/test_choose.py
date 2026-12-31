@@ -160,7 +160,7 @@ def test_a_run_whose_runner_was_killed_counts_against_nothing(world):
     begin(state, next(s for s in starts(world, state) if s.task == 1), world.view(), 0)
     assert state.tasks[1].runs == 2
     text = json.dumps({"version": 2, **asdict(state)})
-    assert decode(text).tasks[1].runs == 1 and decode(text, at_work=True).tasks[1].runs == 2
+    assert decode(text).tasks[1].runs == 1
 
 
 def test_work_sent_back_starts_again(world):

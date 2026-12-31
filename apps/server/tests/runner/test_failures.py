@@ -1,7 +1,6 @@
 """What goes wrong around the sessions: errors, closed windows, outages, two teams, tasks that go round for ever."""
 
 import os
-import shutil
 import signal
 import subprocess
 import threading
@@ -10,16 +9,17 @@ import urllib.error
 from dataclasses import replace
 
 import pytest
-from runner_world import DEV, DOING, PM, REVIEWER, STEERING, TODO, commit, git
+from runner_world import DEV, DOING, PM, REVIEWER, STEERING, TODO, commit
 
-from orylunex.runner import choose, cli, loop, owner, processes, runs, session, start
+from orylunex.core.orbit_config import Programs
+from orylunex.runner import choose, loop, processes, runs, session, start
 from orylunex.runner import commits as runner_git
-from orylunex.runner.git import Repo
-from orylunex.runner.orbitfile import Lead
+from orylunex.runner.ending import TeamEndsError
 from orylunex.runner.processes import signal_group, started_at
 from orylunex.runner.quota import Allowance
 from orylunex.runner.server import Client, NoAnswerError, NotFoundError, UnavailableError
-from orylunex.runner.state import Lock, Store, lock_of
+from orylunex.runner.state import Lock, Store, folder_before, lock_of
+from orylunex.runner.team import Lead
 
 
 def at_work(s, *tasks):
@@ -41,7 +41,7 @@ def test_an_error_nobody_expected_ends_every_session(stage, monkeypatch):
 
     monkeypatch.setattr(s.runner, "tick", broken)
     s.runner.run()
-    assert "what is this" in s.runner.failed and any("Traceback" in line for line in s.said)
+    assert s.runner.failed.endswith("(RuntimeError)") and any("Traceback" in line for line in s.said)
     assert all(r.run.over for r in left) and not s.runner.runs.live
 
 
@@ -64,23 +64,6 @@ def test_a_worktree_that_cannot_be_read_sticks_its_task_only(stage):
     s.until(lambda: s.state.tasks[review.start.task].stuck)
     assert "is a link" in s.state.tasks[review.start.task].stuck["reason"]
     assert not review.files.exists() and Lock(review.lock.path).take()
-
-
-def test_a_closed_window_does_not_stop_the_end(stage, monkeypatch):
-    class Gone:
-        def write(self, _text):
-            raise OSError(5, "Input/output error")
-
-        flush = write
-
-    monkeypatch.setattr(loop, "STOP_GRACE", 0.1)
-    s = stage({40: [1]})
-    s.plan(dev=["hang"])
-    (live,) = at_work(s, 1)
-    monkeypatch.setattr(owner.sys, "stdout", Gone())
-    s.runner.owner.write = owner.to_terminal
-    s.runner.stop()
-    assert live.run.over and not started_at(live.run.process.pid)
 
 
 def test_a_command_in_a_group_of_its_own_ends_with_its_session(stage):
@@ -182,7 +165,7 @@ def steered(s):
 def test_a_no_sticks_the_task_until_somebody_does_something(stage):
     s = stage({40: [1]})
     tree = steered(s)
-    s.runner.take("line", "no 1")
+    s.runner.owner.answer("no 1")
     s.until(lambda: s.state.tasks[1].stuck)
     assert "you refused" in s.state.tasks[1].stuck["reason"] and str(tree) in s.state.tasks[1].stuck["reason"]
     assert not s.state.waiting
@@ -206,92 +189,49 @@ def test_a_question_goes_when_its_file_is_put_back(stage):
     assert not s.state.waiting and not s.runner.owner.questions
 
 
-def test_the_status_of_a_team_at_work_names_its_sessions_and_questions(stage, monkeypatch, tmp_path, capsys):
-    s = stage({40: [1, 2]})
-    s.plan(dev=["hang", "hang"])
-    at_work(s, 1)
-    s.state.waiting = [f"task-2: {STEERING} is new: use it"]
-    s.runner._save()
-    monkeypatch.setattr(cli, "folder_of", lambda _team: s.store.folder)
-    lock = Lock(s.store.folder / cli.LOCK)
-    assert lock.take()
-    cli.show_status(s.team)
-    said = capsys.readouterr().out
-    assert "The team works now" in said and "dev works on it" in said and "For you     task-2" in said
-    lock.free()
-    cli.show_status(s.team)
-    said = capsys.readouterr().out
-    assert "does not run now" in said and "works on it" not in said and "For you" not in said
-
-
 def test_two_repositories_of_one_code_have_a_folder_each(stage, make_team, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     one, two = make_team(), make_team(repository=tmp_path / "other")
-    assert cli.folder_of(one) == cli.folder_of(two) == tmp_path / ".orylunex" / "orbit" / "WEB"
-    store = Store(cli.folder_of(one))
+    assert folder_before(one) == folder_before(two) == tmp_path / ".orylunex" / "orbit" / "WEB"
+    store = Store(folder_before(one))
     state, _ = store.load()
     state.repository = str(one.repository)
     store.save(state)
-    assert cli.folder_of(one) == store.folder != cli.folder_of(two)
-    other = Store(cli.folder_of(two))
+    assert folder_before(one) == store.folder != folder_before(two)
+    other = Store(folder_before(two))
     theirs, _ = other.load()
     theirs.repository = str(two.repository)
     other.save(theirs)
     store.folder.rename(tmp_path / "away")  # the first is put away: the second keeps the one it has
-    assert cli.folder_of(two) == other.folder
+    assert folder_before(two) == other.folder
 
 
-@pytest.fixture
-def command(tmp_path, repo, make_team, monkeypatch, stage):
-    """`orylunex orbit` itself, up to its first round."""
+def refused(client, team):
+    with pytest.raises(TeamEndsError) as wrong:
+        start.check_project(client, team)
+    return wrong.value.kind, str(wrong.value)
+
+
+def test_a_project_the_lead_cannot_work_on_is_refused(stage, tmp_path):
     s = stage({40: [1]})
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    (tmp_path / "home").mkdir()
-    monkeypatch.setattr(start.shutil, "which", lambda name, **_: str(s.claude) if name == "claude" else None)
-    monkeypatch.setattr(cli, "listen", lambda _events: None)
-    monkeypatch.setattr(loop, "Client", lambda *_, **__: s.client)
-    monkeypatch.setattr(loop.Runner, "listen", lambda _self: None)
-    monkeypatch.setattr(loop.Runner, "run", lambda self: setattr(self, "ran", True))
-    monkeypatch.setattr(start, "try_sandbox", lambda *_: "")
-    s.make_team = make_team
-    return s
-
-
-def test_the_command_refuses_what_cannot_work(command, monkeypatch):
-    s = command
-    assert cli.work(s.team) == 0
-    with monkeypatch.context() as patch, pytest.raises(cli.InvalidError, match=r"git 99\.0 or later is needed"):
-        patch.setattr(runner_git, "OLDEST", (99, 0))
-        cli.work(s.team)
-    lock = Lock(s.repo.common / "orylunex-team.lock")
-    assert lock.take()
-    with pytest.raises(cli.InvalidError, match="Another team already works on"):
-        cli.work(s.team)
-    lock.free()
-    folder = Lock(cli.folder_of(s.team) / cli.LOCK)
-    assert folder.take()
-    with pytest.raises(cli.InvalidError, match="Another team already works with"):
-        cli.work(s.team)
-    folder.free()
-    monkeypatch.setattr(start, "version_of", lambda _claude: "2.0.0 (Claude Code)")
-    with pytest.raises(cli.InvalidError, match="too old"):
-        cli.work(s.team)
-
-
-def test_the_command_refuses_a_lead_without_the_role(command):
-    s = command
-    real = s.client.ready
-    s.client.ready = lambda project: {k: v for k, v in real(project).items() if k not in ("pm", "team")}
-    with pytest.raises(cli.InvalidError, match="PM"):
-        cli.work(s.team)
-
-
-def test_the_command_refuses_a_folder_of_backups_the_file_does_not_name(command, tmp_path):
-    s = command
     real = s.client.ready
     s.client.ready = lambda project: real(project) | {"private_folders": [str(tmp_path)]}
-    with pytest.raises(cli.InvalidError, match="private_paths"):
-        cli.work(s.team)
+    code, words = refused(s.client, s.team)
+    assert code == "folders" and "private_paths" in words
+    s.client.ready = lambda project: {k: v for k, v in real(project).items() if k != "team"}
+    assert refused(s.client, s.team)[0] == "pm"
+
+
+def test_programs_that_are_too_old_are_refused(stage, monkeypatch):
+    s = stage({40: [1]})
+    team = replace(s.team, programs=Programs(claude=str(s.claude)))
+    assert start.programs(team)[0] == str(s.claude)
+    with monkeypatch.context() as patch, pytest.raises(TeamEndsError, match=r"git 99\.0 or later is needed"):
+        patch.setattr(runner_git, "OLDEST", (99, 0))
+        start.programs(team)
+    monkeypatch.setattr(start, "version_of", lambda _claude: "2.0.0 (Claude Code)")
+    with pytest.raises(TeamEndsError, match="too old"):
+        start.programs(team)
 
 
 def test_a_team_at_work_stops_when_the_backups_go_to_a_folder_it_may_read(stage, tmp_path):
@@ -300,52 +240,6 @@ def test_a_team_at_work_stops_when_the_backups_go_to_a_folder_it_may_read(stage,
     s.client.ready = lambda project: real(project) | {"private_folders": [str(tmp_path)]}
     s.again()
     assert "private_paths" in s.runner.failed and not s.calls()
-
-
-def test_the_command_refuses_the_state_of_an_older_orylunex(command):
-    folder = cli.folder_of(command.team)
-    Store(folder).file.write_text('{"version": 1}')
-    with pytest.raises(cli.InvalidError, match="older Orylunex"):
-        cli.work(command.team)
-    assert (folder / "state.json").read_text() == '{"version": 1}'
-    with pytest.raises(cli.InvalidError, match=r"state\.json away, only that file"):  # the orbit file may be beside it
-        cli.work(command.team)
-    (folder / "state.json").unlink()
-    assert cli.work(command.team) == 0
-
-
-def test_the_command_refuses_a_project_that_is_worked_on_from_the_web(command):
-    store = Store(cli.folder_of(command.team))
-    state, _ = store.load()
-    state.copy = "copy-1"
-    store.save(state)
-    with pytest.raises(cli.InvalidError, match="from the web"):
-        cli.work(command.team)
-
-
-def test_a_start_that_got_no_answer_does_not_change_whose_state_it_is(command):
-    """A wrong address in the orbit file: once it is right again, nobody is told to move the state away."""
-    s = command
-    assert cli.work(s.team) == 0
-    real, wrong = s.client.ready, replace(s.team, server="http://127.0.0.1:1")
-
-    def away(_project):
-        raise UnavailableError("does not answer")
-
-    s.client.ready = away
-    with pytest.raises(cli.InvalidError, match="does not answer"):
-        cli.work(wrong)
-    s.client.ready = real
-    s.said.clear()
-    assert cli.work(s.team) == 0
-    assert Store(cli.folder_of(s.team)).load()[0].server == s.team.server
-
-
-def test_old_branches_are_named(command, capsys):
-    s = command
-    git(s.repo.path, "branch", "agent/old", git(s.repo.path, "commit-tree", "HEAD^{tree}", "-m", "old work"))
-    cli.work(s.team)
-    assert "agent/old" in capsys.readouterr().out
 
 
 NPM = 'setup = "npm install --ignore-scripts"'
@@ -378,13 +272,6 @@ def test_a_session_claude_no_longer_knows_begins_anew(stage):
     first, lost, new = [c for c in s.calls() if c["step"] == "dev"]
     assert lost["talk"] == first["talk"] and lost["resume"]
     assert new["talk"] != first["talk"] and not new["resume"]
-
-
-def test_a_second_team_does_not_take_the_sessions_of_the_first(command, tmp_path, template):
-    other = Repo(shutil.copytree(template, tmp_path / "b" / "shop"))
-    cli.work(command.team)
-    cli.work(command.make_team(repository=other.path))
-    assert len(list((tmp_path / "home" / ".orylunex" / "orbit").iterdir())) == 2
 
 
 # ---------------- the moments a stop must survive ----------------
@@ -494,17 +381,6 @@ def test_ctrl_c_while_a_session_is_ended_leaves_none(stage, monkeypatch, opened)
     s.runner.run()
     assert broken and not s.runner.runs.live
     assert all(run.process.poll() is not None for run in opened)
-
-
-def test_a_lead_that_lost_the_role_starts_nothing_and_comes_back(stage):
-    s = stage({40: [1]})
-    real = s.client.ready
-    s.client.ready = lambda project: {k: v for k, v in real(project).items() if k not in ("pm", "team")}
-    s.again()
-    assert not s.runner.failed and not s.calls()
-    assert len([line for line in s.said if "give it that role" in line]) == 1
-    s.client.ready = real
-    s.until(lambda: not s.world.tasks)
 
 
 def test_a_runner_killed_while_a_teammate_commits_asks_again(stage):
@@ -634,45 +510,28 @@ def test_tokens_are_renewed_while_setup_runs_and_one_runs_at_a_time(stage, monke
     assert len(s.runner.runs.live) == 2 and 1 in s.client.renewed
 
 
-def test_a_second_team_of_one_project_is_refused_in_another_repository(command, tmp_path, template):
-    other = Repo(shutil.copytree(template, tmp_path / "b" / "shop"))
-    where = lock_of(command.team)
-    where.parent.mkdir(parents=True)
-    lock = Lock(where)
-    assert lock.take()
-    with pytest.raises(cli.InvalidError, match="in another repository"):
-        cli.work(command.make_team(repository=other.path))
-    lock.free()
-    here = replace(command.team, server="http://localhost:8765")
-    assert lock_of(here) == where != lock_of(replace(here, server="http://localhost:8766"))
+def test_the_lock_of_a_project_is_one_for_every_name_of_this_machine(make_team):
+    team = make_team()
+    here = replace(team, server="http://localhost:8765")
+    assert lock_of(here) == lock_of(team) != lock_of(replace(here, server="http://localhost:8766"))
 
 
-def test_what_a_killed_runner_left_is_ended_though_orylunex_is_away(command, monkeypatch):
-    s = command
-    ended = []
-    monkeypatch.setattr(runs.Runs, "recover", lambda _self: ended.append(True))
-    s.client.down = True
-    with pytest.raises(cli.InvalidError, match="down"):
-        cli.work(s.team)
-    assert ended
-
-
-def test_an_mcp_server_that_does_not_answer_says_the_command_to_run_it(command, monkeypatch):
-    s = command
+def test_an_mcp_server_that_does_not_answer_says_the_command_to_run_it(stage, monkeypatch):
+    s = stage({40: [1]})
 
     def nothing(_project):
         raise NoAnswerError("Orylunex does not answer (URLError)")
 
     monkeypatch.setattr(s.client, "ready", nothing)
-    with pytest.raises(cli.InvalidError, match=r"does not answer at .*orylunex service install --mcp"):
-        cli.work(s.team)
+    code, words = refused(s.client, s.team)
+    assert code == "server" and "does not answer at" in words and "orylunex service install --mcp" in words
     away = start._no_answer("https://plans.example")
     assert "on that machine" in away and "install" not in away
 
 
 def test_a_proxy_that_gets_no_answer_is_no_answer(monkeypatch):
     """As a refused connection; what the MCP server itself answers is not."""
-    client = Client("https://plans.example", Lead("act_1", "token"), is_here=False)
+    client = Client("https://plans.example", Lead("act_1", "token", "opus"), is_here=False)
 
     def answers(code):
         def fail(request, timeout):

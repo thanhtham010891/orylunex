@@ -58,6 +58,13 @@ def how_to_add_mcp(db: Path) -> str:
     return f"The MCP server for AI agents can run in the background too, instead of in a terminal: {add_mcp(db)}"
 
 
+def how_to_add_orbit(db: Path) -> str:
+    return (
+        "A team of AI agents can work on a project too, started on its page Orbit:"
+        f" orylunex{named(db)} service install --orbit"
+    )
+
+
 def add_mcp(db: Path) -> str:
     return f"orylunex{named(db)} service install --mcp"
 

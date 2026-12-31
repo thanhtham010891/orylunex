@@ -47,13 +47,13 @@ from orylunex.core.middleware import (
 )
 from orylunex.core.scheduler import Scheduler
 from orylunex.dependencies import api as dependencies_api
-from orylunex.launch import api as launch_api
 from orylunex.mentions import api as mentions_api
 from orylunex.orbit import api as orbit_api
+from orylunex.orbit import log_api as orbit_log_api
 from orylunex.orbit import questions_api as orbit_questions_api
 from orylunex.orbit import run_api as orbit_run_api
 from orylunex.orbit.models import OrbitConfiguration
-from orylunex.orbit.wire import AwayError, RefusedError, Wire, socket_path
+from orylunex.orbit.wire import AwayError, RefusedError, Wire, orbit_folder, socket_path
 from orylunex.ordering import api as ordering_api
 from orylunex.projects import api as projects_api
 from orylunex.projects.models import Project
@@ -252,7 +252,6 @@ def create_app(
         settings_api.router(services.settings, guarded, admin),
         backups_api.router(backups, admin),
         team_api.router(services.team, guarded, live, lambda request: still_signed_in(services.accounts, request)),
-        launch_api.router(services.launch, guarded, admin, private_folders),
         orbit_api.router(services.orbit, guarded, admin, private_folders),
         orbit_run_api.router(
             services.orbit,
@@ -263,6 +262,7 @@ def create_app(
             services.orbit_questions.count,
         ),
         orbit_questions_api.router(services.orbit_questions, guarded, admin, tell_answered),
+        orbit_log_api.router(services.orbit.copy_of, guarded, admin, orbit_folder),
     ):
         app.include_router(router)
 

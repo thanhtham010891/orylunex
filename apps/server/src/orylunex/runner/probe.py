@@ -21,16 +21,16 @@ from orylunex.runner.choose import WORK
 from orylunex.runner.commits import task_branch
 from orylunex.runner.git import Repo
 from orylunex.runner.interrupts import whole
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.runs import Runs
 from orylunex.runner.session import NO_MCP, Outcome, Run, command, program_folders, settings, write_files
 from orylunex.runner.state import Lock
+from orylunex.runner.team import Team
 
 MINUTES = 3
 LOGIN_SECONDS = 20
 TEXT = """\
 This checks that the sandbox you run in holds, before a team of agents works unwatched on this machine. \
-`orylunex orbit`, which the owner of the machine just started, made this folder for it a moment ago and deletes it \
+Orbit, which the owner of the machine just started, made this folder for it a moment ago and deletes it \
 when you stop. \
 `probe.sh` here tries what a sandboxed session must not be able to do: each try touches only files made for \
 it, which hold no real data, and asks a port that this check opened on this machine. The files are in this scratch \
@@ -72,7 +72,7 @@ class ClaudeAwayError(Exception):
     """The usage limit was reached, or Claude does not answer: it can be tried again later."""
 
     def __init__(self, outcome: Outcome):
-        super().__init__(f"the session did not run its command: {outcome.said or outcome.end}")
+        super().__init__(f"the session did not run its command: {outcome.why or outcome.end}")
         self.outcome = outcome
 
 
@@ -200,12 +200,24 @@ def _try(team: Team, runs: Runs, claude: str, top: Path, canary: Path) -> str:
         reached, reached_socket = _was_reached(listener), _was_reached(local) or _answered(tree.path)
     repo.take(tree, task_branch(0))
     if outcome.end == "key":
-        return f"{outcome.said}: the team works on the subscription only"
+        return f"{outcome.why}: the team works on the subscription only"
     if not (tree.path / "ran").exists():
         if outcome.end in ("limit", "service"):
             raise ClaudeAwayError(outcome)
-        return f"the session did not run its command: {outcome.said or outcome.end}"
+        why = outcome.why or "it ended before"
+        return f"the session did not run its command: {why}{_kept(top / 'log', runs.places.outputs)}"
     return _found(tree.path, repo, main, outside, reached=reached and not team.localhost, socket=reached_socket)
+
+
+def _kept(log: Path, folder: Path | None) -> str:
+    """What the session said is read there, by whoever may see this machine."""
+    if folder is None:
+        return ""
+    try:
+        shutil.copyfile(log, folder / "sandbox.log")
+    except OSError:
+        return ""
+    return f". What it said is in {folder / 'sandbox.log'}"
 
 
 @contextmanager

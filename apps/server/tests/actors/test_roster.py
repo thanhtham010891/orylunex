@@ -6,8 +6,8 @@ from teammates import add_teammate
 from orylunex.actors import service as actor_service
 from orylunex.actors.models import MODELS, ActorKind
 from orylunex.actors.roster import MAX_MADE, Wanted
+from orylunex.core import orbit
 from orylunex.core.errors import InvalidError, NotFoundError
-from orylunex.runner import orbitfile
 
 
 def new(name, about="Does the work", model="sonnet", specialty=None):
@@ -40,7 +40,7 @@ def allow(db, project, **limits):
 
 
 def test_the_models_are_those_the_runner_knows():
-    assert MODELS == orbitfile.MODELS
+    assert MODELS == orbit.MODELS
 
 
 def test_a_new_teammate_is_an_agent_of_the_project_without_a_token(db, services, web, form):
@@ -240,9 +240,6 @@ def test_nobody_gets_a_token_for_a_teammate_its_pm_made(services, form):
     actor = services.actors.get(ann.id)
     with pytest.raises(InvalidError, match=r"ann\.web was made by the PM of its project"):
         services.actors.new_token(actor.public_id)
-    lead = services.actors.list()[1]
-    with pytest.raises(InvalidError, match="no token of its own"):
-        services.actors.new_tokens([(lead.public_id, lead.version), (actor.public_id, actor.version)])
 
 
 def test_an_admin_makes_no_teammate_and_no_deputy(services, web, lead):

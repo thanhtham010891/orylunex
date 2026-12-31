@@ -18,8 +18,8 @@ from orylunex.actors.models import actor_ref
 from orylunex.actors.roster import Wanted
 from orylunex.assistant import watch
 from orylunex.core.db import Database
-from orylunex.runner.orbitfile import Lead
 from orylunex.runner.server import Client, NotFoundError, PausedError, RefusedError, UnavailableError
+from orylunex.runner.team import Lead
 from orylunex.services import build_services
 
 TALK = "11111111-2222-3333-4444-555555555555"
@@ -43,7 +43,7 @@ def world(tmp_path):
         """The PM of WEB, or of `projects` (ids)."""
         led = [project.id] if projects is None else projects
         made = services.actors.add_agent(name, dict.fromkeys(led, "pm"))
-        client = Client(url, Lead(made.actor.public_id, made.token))
+        client = Client(url, Lead(made.actor.public_id, made.token, "opus"))
         client.actor = made.actor
         return client
 
@@ -124,7 +124,7 @@ def test_a_stream_ends_with_its_agent_and_gives_way_to_a_new_one(world):
     second = listen(dev, dev.ready("WEB")["cursor"])
     assert first.get(timeout=5) == "end"
     assert listen(idle, "").get(timeout=5) == "NotFoundError"
-    wrong = Client(world.url, Lead(dev.actor.public_id, "oryl_wrong"))
+    wrong = Client(world.url, Lead(dev.actor.public_id, "oryl_wrong", "opus"))
     assert listen(wrong, "").get(timeout=5) == "RefusedError"
     world.services.actors.set_disabled(dev.actor.public_id, True)
     assert second.get(timeout=5) == "end"
@@ -185,7 +185,7 @@ def test_a_session_from_its_start_to_its_code(world):
     pm.renew(opened.number)
     assert pm.ready("WEB")["team"]["unreported"] == [task.id]
     with pytest.raises(NotFoundError):  # its token is no runner's
-        Client(world.url, Lead(opened.agent, opened.token)).ready("WEB")
+        Client(world.url, Lead(opened.agent, opened.token, "opus")).ready("WEB")
     pm.end_session(opened.number)
     with pytest.raises(NotFoundError):
         pm.renew(opened.number)

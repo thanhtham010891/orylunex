@@ -1,17 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { json, request, send } from "../../shared/api/http";
 import { keys, useInvalidateAll } from "../../shared/api/keys";
-import type {
-  Agent,
-  AgentAccess,
-  AgentCreate,
-  AgentSettings,
-  AgentWithToken,
-  OrbitFile,
-  OrbitFileRequest,
-  Team,
-  TeamLimits,
-} from "./types";
+import type { Agent, AgentAccess, AgentCreate, AgentWithToken, Team, TeamLimits } from "./types";
 
 export const agentsApi = {
   list: (signal?: AbortSignal) => json<Agent[]>("/api/agents", { signal }),
@@ -26,9 +16,6 @@ export const agentsApi = {
   setLimits: (project: number, data: TeamLimits) =>
     json<Team>(`/api/projects/${project}/team/limits`, send("PUT", data)),
   dismiss: (project: number, actor: number) => request(`/api/projects/${project}/team/${actor}`, send("DELETE")),
-  settings: (signal?: AbortSignal) => json<AgentSettings>("/api/agents/settings", { signal }),
-  orbitFile: (project: number, data: OrbitFileRequest) =>
-    json<OrbitFile>(`/api/projects/${project}/orbit-file`, send("POST", data)),
 };
 
 export const useAgents = () => useQuery({ queryKey: keys.agents, queryFn: ({ signal }) => agentsApi.list(signal) });
@@ -50,23 +37,6 @@ export const useSetDisabled = () =>
     agentsApi.setDisabled(id, disabled, version),
   );
 export const useRemoveAgent = () => useAgentMutation(agentsApi.remove);
-
-export const useAgentSettings = () =>
-  useQuery({ queryKey: keys.agentSettings, queryFn: ({ signal }) => agentsApi.settings(signal) });
-
-/** The file of Start orbit. Its answer holds tokens: it is dropped as soon as the dialog resets the mutation
- * (`gcTime: 0`), never cached. New tokens change the agents' versions, so everything is refreshed after. */
-export function useOrbitFile() {
-  const invalidate = useInvalidateAll();
-  return useMutation({
-    mutationFn: ({ project, data }: { project: number; data: OrbitFileRequest }) => agentsApi.orbitFile(project, data),
-    // Offline it fails, and says so: held back, it would be sent when nobody waits for its tokens any more.
-    networkMode: "always",
-    // Not awaited: the file is shown as soon as it is there, whatever the lists take.
-    onSettled: () => void invalidate(),
-    gcTime: 0,
-  });
-}
 
 export const useTeam = (project: number) =>
   useQuery({ queryKey: keys.projectTeam(project), queryFn: ({ signal }) => agentsApi.team(project, signal) });
@@ -100,7 +70,7 @@ export const useHasLead = (project: number | undefined): boolean =>
     select: ({ lead }) => !!lead && !lead.disabled,
   }).data ?? false;
 
-/** Makes the PM of a project. Its token is dropped: Start orbit makes the one that is used. */
+/** Makes the PM of a project. Its token is dropped: the start of its orbit makes the one that is used. */
 export const useAddLead = () =>
   useAgentMutation(({ project, name }: { project: number; name: string }) =>
     agentsApi.add({ name, projects: [{ project_id: project, role: "pm" }] }).then(() => undefined),

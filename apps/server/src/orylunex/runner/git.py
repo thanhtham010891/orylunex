@@ -354,13 +354,10 @@ class Repo(Commits):
         self.git("update-ref", "-d", self._mark(tree.path))
 
 
-def identity(repo: Repo, author: Author | None = None) -> dict[str, str]:
-    """Who the team commits as: the `author` of its configuration, or else the owner, whose own settings of git are out
-    of the sessions' reach."""
+def identity(repo: Repo, author: Author) -> dict[str, str]:
+    """Who the team commits as."""
     found = {**stores.NOT_THE_OWNERS, **repo.own}
     for name in ("name", "email"):
-        value = repo.setting(f"user.{name}") if author is None else getattr(author, name)
-        if not value:
-            raise GitError(f"git does not know who you are: set user.{name} with git config")
+        value = getattr(author, name)
         found |= {f"GIT_AUTHOR_{name.upper()}": value, f"GIT_COMMITTER_{name.upper()}": value}
     return found

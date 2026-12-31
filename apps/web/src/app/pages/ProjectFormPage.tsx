@@ -1,4 +1,4 @@
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { useIsAdmin } from "../../features/account";
 import { TeamSection } from "../../features/agents";
 import { LeftBehind } from "../../features/orbit";
@@ -8,7 +8,6 @@ import { ColorDot } from "../../features/tasks";
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { blockingError } from "../../shared/api/refresh";
 import { BackLink, PageHeader, QueryError, SkeletonList } from "../../shared/ui/Feedback";
-import { StartOrbitButton } from "./StartOrbitButton";
 
 export function NewProjectPage() {
   useDocumentTitle("New project");
@@ -45,7 +44,13 @@ export function EditProjectPage() {
         key={`team-${id}`}
         project={data}
         admin={admin}
-        start={<StartOrbitButton project={id} />}
+        start={
+          admin && (
+            <Link to={`/projects/${id}/orbit`} className="btn">
+              Orbit
+            </Link>
+          )
+        }
         proposals={<ProjectProposals project={id} of={data} />}
       />
       <ProjectActions key={`actions-${id}`} project={data} canDelete={admin} leaves={<LeftBehind project={id} />} />

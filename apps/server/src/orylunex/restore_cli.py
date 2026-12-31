@@ -28,14 +28,14 @@ ABOUT = (
 )
 IN_USE = (
     "{db} is in use. Stop Orylunex first: orylunex service stop, or Ctrl-C in its terminal. Stop"
-    " orylunex mcp in a terminal and orylunex orbit too, and close the AI agents that use it"
+    " orylunex mcp in a terminal too, and close the AI agents that use it"
 )
 CANNOT_TELL = "It cannot be seen here whether something still uses the database. Make sure that nothing does."
 WHAT_CHANGES = """\
 - What was added or changed since the last change of the backup is no longer in Orylunex.
 - What was taken away since comes back: people you removed, agents you paused or disabled, old passwords, old tokens of
   agents.
-- What was given since no longer works: new passwords, new tokens, the orbit files with them.
+- What was given since no longer works: new passwords, new tokens.
 - Questions and decisions that were answered since wait again.
 - Everybody signs in again, and open invite and password links end.
 - What is in the trash stays there as long as if it was deleted today.
@@ -202,7 +202,7 @@ def tell(plan: Plan, done: Restored, work: Restore, db: Path, *, has_service: bo
     elif done.aside is not None:
         print(f"The data of before is in {done.aside}. It could not be read, so orylunex restore cannot go back to it.")
         print(
-            "New tasks can get numbers that were used already. If you use orylunex orbit, move state.json out of the"
+            "New tasks can get numbers that were used already. If a project has an orbit, move state.json out of the"
             " folder of the project in ~/.orylunex/orbit before you start it, and delete the branches it made for tasks"
             " that are gone."
         )
@@ -215,9 +215,9 @@ def tell(plan: Plan, done: Restored, work: Restore, db: Path, *, has_service: bo
     print(f"Start Orylunex again: {'orylunex service start' if has_service else f'orylunex{option} serve'}")
     if mcp_in_background():
         too = "It starts the MCP server too." if has_service else "Then the MCP server: orylunex service start"
-        print(f"{too}\nAfter it, start orylunex orbit, if you use it.")
+        print(too)
     else:
-        print("After it, start orylunex mcp --transport http and orylunex orbit, if you use them.")
+        print("After it, start orylunex mcp --transport http, if you use it.")
 
 
 def moment(at: datetime | None) -> str:

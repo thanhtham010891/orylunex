@@ -1,41 +1,23 @@
-"""The terminal: what the runner says, and what it asks the owner. An answer holds for one content, named by its
-digest. A yes is kept in the state, and so is a no, until somebody does something about what it stopped."""
+"""What the runner says, and what it asks the admins. An answer holds for one content, named by its digest. A yes is
+kept in the state, and so is a no, until somebody does something about what it stopped."""
 
 import re
-import sys
-import threading
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import datetime
-from queue import Queue
 
 from orylunex.runner.material import Material
 from orylunex.runner.state import State
 
-HELP = "yes N: agree to question N · no N: refuse it · show N: what it is about · status · help"
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
 
 
 class SaidNoError(Exception):
-    """The owner refused it: what the question was."""
+    """An admin refused it: what the question was."""
 
 
 def plain(text: str) -> str:
     """Without what a terminal obeys: agents and packages wrote some of what is shown."""
     return _CONTROL.sub("?", text.replace("\t", "    "))
-
-
-def in_lines(text: str) -> str:
-    """Of several lines, each but the first is marked: none passes for one the runner says itself."""
-    return text.replace("\n", "\n    | ")
-
-
-def to_terminal(text: str) -> None:
-    """Best-effort: the window may be closed, and the sessions must still be ended."""
-    with suppress(OSError, ValueError):
-        sys.stdout.write(plain(text) + "\n")
-        sys.stdout.flush()
 
 
 def _add(kept: list[str], digest: str) -> None:
@@ -50,7 +32,6 @@ def _drop(kept: list[str], digest: str) -> None:
 
 @dataclass
 class Question:
-    number: int
     title: str
     shown: str = ""
     waits: bool = True  # whether something waits for it
@@ -60,20 +41,25 @@ class Question:
 @dataclass
 class Owner:
     state: State
-    write: Callable[[str], None] = to_terminal
     questions: dict[str, Question] = field(default_factory=dict)
     about: int | None = None  # the task whose start asks
-    _asked: int = 0
     _said: dict[str, str] = field(default_factory=dict)
 
-    def say(self, text: str) -> None:
-        self.write(f"{datetime.now().astimezone():%H:%M:%S} {in_lines(text)}")
+    def say(self, text: str, *, who: str = "", task: int | None = None, bad: bool = False, then: str = "") -> None:
+        """`who`: the teammate that did it. `task`: the one it is about, else the one whose start asks. `bad`: somebody
+        should look at it. `then`: what they can do. Never what a program or an agent wrote."""
 
-    def once(self, text: str, about: str = "") -> None:
+    def step(self, text: str, who: str, task: int | None, *, bad: bool) -> None:
+        """Something a session did, from any thread."""
+
+    def trace(self, text: str) -> None:
+        """Of an error nobody foresaw, for whoever corrects it."""
+
+    def once(self, text: str, about: str = "", *, task: int | None = None, bad: bool = False, then: str = "") -> None:
         """Said the first time only; `about` names what it is about, until `over`."""
         if self._said.get(about or text) != text:
             self._said[about or text] = text
-            self.say(text)
+            self.say(text, task=task, bad=bad, then=then)
 
     def over(self, about: str) -> None:
         """It is no longer so: said again the next time."""
@@ -82,7 +68,7 @@ class Owner:
     def stands(self, text: str, about: str) -> bool:
         """Whether there is something to say of `about`: said once, until `text` is empty."""
         if text:
-            self.once(text, about)
+            self.once(text, about, bad=True)
         else:
             self.over(about)
         return bool(text)
@@ -105,9 +91,7 @@ class Owner:
         if digest in self.state.refused:
             raise SaidNoError(title)
         if digest not in self.questions:
-            self._asked += 1
-            title = title.replace("\n", "?")
-            question = self.questions[digest] = Question(self._asked, title, shown, waits)
+            question = self.questions[digest] = Question(title.replace("\n", "?"), shown, waits)
             question.tasks |= {self.about} if waits and self.about is not None else set()
             self._ask(digest, question, more)
             self._note()
@@ -116,11 +100,7 @@ class Owner:
         return False
 
     def _ask(self, digest: str, question: Question, more: Callable[[], Material] | None) -> None:
-        number = question.number
-        self.say(
-            f"[{number}] {question.title}. Agree with: yes {number}, refuse with: no {number}"
-            + (f", see it: show {number}" * bool(question.shown))
-        )
+        """It is new, or was asked again."""
 
     def withdraw(self, kind: str, *but: str) -> None:
         """What was asked of this `kind`, the beginning of its digest, was about something that is no longer so."""
@@ -175,33 +155,3 @@ class Owner:
         for task in self.state.tasks.values():  # looked at again: what else waits is asked again
             task.waits_owner = False
         self._note()
-
-    def answer(self, line: str) -> bool:
-        """Takes a line typed in the terminal. True when it answered something."""
-        words = line.split()
-        found = None
-        if len(words) == 2 and words[1].isdecimal():
-            found = next(((d, q) for d, q in self.questions.items() if q.number == int(words[1])), None)
-            if found is None:
-                self.write(f"There is no question {words[1]}")
-                return False
-        if found and words[0] == "show":
-            self.write(in_lines(f"[{found[1].number}]\n{found[1].shown or found[1].title}"))
-        elif found and words[0] in ("yes", "no"):
-            self.decide(found[0], yes=words[0] == "yes")
-            self.say(f"[{found[1].number}] {'agreed' if words[0] == 'yes' else 'refused'}")
-            return True
-        elif words:
-            self.write(HELP)
-        return False
-
-
-def listen(events: "Queue[tuple[str, str]]") -> None:
-    """Puts each line typed in the queue, from a thread of its own."""
-
-    def read() -> None:
-        with suppress(OSError, ValueError):
-            for line in sys.stdin:
-                events.put(("line", line))
-
-    threading.Thread(target=read, daemon=True).start()

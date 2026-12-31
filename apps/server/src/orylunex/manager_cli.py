@@ -22,6 +22,19 @@ from orylunex.services import build_services
 
 def add_orbits_command(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     sub.add_parser("orbits", description="Runs the orbits that are started on the web. The service does it")
+    before = sub.add_parser("orbit", description="Orbit is started on the web now")  # what was typed up to 0.2.4
+    before.add_argument("-f", "--file", help=argparse.SUPPRESS)
+    before.add_argument("--status", action="store_true", help=argparse.SUPPRESS)
+
+
+def say_where_orbit_is() -> int:
+    print(
+        "Orbit is started on the web now. An admin opens a project there, then Orbit in its settings:"
+        f" {config.web_address()}\n"
+        "It runs in the background on this machine. To install that, once: orylunex service install --orbit",
+        file=sys.stderr,
+    )
+    return 1
 
 
 def run_orbits_command(args: argparse.Namespace) -> int:

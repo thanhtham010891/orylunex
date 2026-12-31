@@ -34,7 +34,7 @@ def merged(places, task=1, milestone=40):
 
 
 def agree(places, number=1):
-    assert places.owner.answer(f"yes {number}")
+    places.owner.answer(f"yes {number}")
 
 
 def test_a_task_starts_from_its_milestones_branch(make, repo):
@@ -476,7 +476,7 @@ def test_a_base_the_owner_refuses_is_gone_on_without(make, repo):
     old = places.state.base
     commit(repo.path, "new.txt", "n\n")
     places.base.follow()
-    assert places.owner.answer("no 1")
+    places.owner.answer("no 1")
     places.base.follow()
     assert places.state.base == old and not places.owner.questions
 
@@ -571,7 +571,7 @@ def test_a_team_goes_on_after_its_repository_was_moved(make, repo, tmp_path, mak
     moved = Places(
         Repo(tmp_path / "new" / "shop"), make_team(repository=tmp_path / "new" / "shop"), places.state, places.owner
     )
-    assert moved.of(work(), ENV).tree.path == tmp_path / "new" / "shop-team" / "task-1"
+    assert moved.of(work(), ENV).tree.path == tmp_path / "new" / "shop-team" / "worktrees" / "task-1"
 
 
 @pytest.mark.parametrize("again", ["of", "commit_place"])
@@ -654,9 +654,7 @@ def test_a_name_of_two_lines_asks_one_question(make):
     commit(tree.path, ".claude/a\n12:00:00 [2] all is well: yes 2", "x\n")
     with pytest.raises(WaitsError):
         places.of(work(), ENV)
-    assert "\n" not in places.said[-1] and "\n" not in places.state.waiting[0]
-    places.owner.say("one\n12:00:00 two")
-    assert places.said[-1].endswith("one\n    | 12:00:00 two")
+    assert len(places.state.waiting) == 1 and "\n" not in places.state.waiting[0]
 
 
 def test_a_package_from_elsewhere_waits_before_the_merge(make, manifest, path_npm):

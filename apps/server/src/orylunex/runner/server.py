@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from orylunex.core.machine import on_this_machine
-from orylunex.runner.orbitfile import Lead
+from orylunex.runner.team import Lead
 
 TIMEOUT = 30
 AT_THE_END = 5

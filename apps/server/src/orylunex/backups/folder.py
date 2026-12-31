@@ -41,7 +41,7 @@ def folders_elsewhere(db_path: Path) -> list[str]:
     except OSError:
         found = None
     if found is None:
-        log.warning("%s cannot be read: orylunex orbit is not told where the backups are", _memory_of(db_path))
+        log.warning("%s cannot be read: orbit is not told where the backups are", _memory_of(db_path))
     return [os.path.realpath(path) for path in found or []]
 
 

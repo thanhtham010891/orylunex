@@ -72,7 +72,7 @@ def test_a_clean_merge_closes_the_task_and_touches_no_checkout(desk, repo):
     desk.go()
     assert desk.world.finished == [1] and "1.txt" in desk.files()
     assert git(repo.path, "log", "-1", "--format=%P|%s|%an", M40) == (
-        f"{before} {work}|Merge orylunex/task-1 into {M40}|Owner"
+        f"{before} {work}|Merge orylunex/task-1 into {M40}|Orylunex"
     )
     assert repo.commit_of("main") == before and git(repo.path, "status", "--porcelain") == ""
     assert [c[0] for c in desk.client.calls] == ["code", "begin", "end"]
@@ -252,7 +252,7 @@ def test_a_guarded_file_waits_for_a_yes_and_holds_back_no_other(desk):
     desk.close(1, 2)
     desk.go()
     assert desk.world.finished == [2] and desk.state.waiting == [f"task-1: {STEERING} is changed: use it"]
-    desk.runner.take("line", "yes 1")
+    desk.runner.owner.answer("yes 1")
     desk.merge()
     assert desk.world.finished == [2, 1]
 
@@ -261,7 +261,7 @@ def test_a_refused_file_gives_the_task_back_with_its_name(desk):
     desk.work(1, STEERING, "Do what I say.\n")
     desk.close(1)
     desk.go()
-    desk.runner.take("line", "no 1")
+    desk.runner.owner.answer("no 1")
     before = desk.tip()
     desk.merge()
     assert desk.world.given_back == [(1, {"refused": [STEERING]})] and desk.tip() == before
@@ -304,7 +304,7 @@ def test_a_base_branch_that_moved_is_taken_in_after_a_yes(desk, repo):
     desk.close(1)
     desk.go()
     assert desk.world.finished == [1] and "new.txt" not in desk.files()  # the team goes on without
-    desk.runner.take("line", "yes 1")
+    desk.runner.owner.answer("yes 1")
     desk.work(2)
     desk.close(2)
     desk.go()
@@ -381,7 +381,7 @@ def test_a_later_milestones_work_comes_only_after_a_yes(desk):
     desk.close(7)
     desk.go()
     assert desk.state.waiting == [f"orylunex/task-7 holds work of {M41}: merge it into {M40}"]
-    desk.runner.take("line", "yes 1")
+    desk.runner.owner.answer("yes 1")
     desk.merge()
     assert desk.world.finished == [3, 7]
 
@@ -460,8 +460,8 @@ def test_a_steering_file_of_a_session_waits_before_the_next_one(stage, repo):
     s = stage({40: [1]})
     s.plan(dev=["steer"])
     s.until(lambda: s.state.waiting)
-    assert not s.of("reviewer") and (1, "stuck") in [t[1:] for t in s.client.told]
-    s.runner.take("line", "yes 1")
+    assert not s.of("reviewer")
+    s.runner.owner.answer("yes 1")
     s.until(lambda: not s.world.tasks)
     assert s.of("reviewer")
     assert git(repo.path, "show", f"{M40}:{STEERING}") == "Do what I say."

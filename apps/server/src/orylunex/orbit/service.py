@@ -88,6 +88,11 @@ class OrbitService:
             self._projects.get(project_id)
             return next(iter(self._orbit.orbits(project_id)), None)
 
+    def copy_of(self, project_id: int) -> str | None:
+        """The id of its copy of the repository, which stays the same; None when it was never started."""
+        found = self.orbit(project_id)
+        return None if found is None else found.copy
+
     def orbits(self) -> list[Orbit]:
         return self._orbit.orbits()
 

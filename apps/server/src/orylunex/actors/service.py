@@ -228,19 +228,6 @@ class ActorService:
         return token
 
     @unit_of_work
-    def new_tokens(self, wanted: Iterable[tuple[str, int]]) -> dict[str, str]:
-        """New tokens for several agents, {public id: token}, all or none: every version is checked before any token
-        changes, and one agent no longer at its version refuses them all (VersionConflictError, that agent as it is
-        now). The tokens before stop working at once."""
-        agents = [self._connecting(public_id, version) for public_id, version in wanted]
-        tokens: dict[str, str] = {}
-        for agent in agents:
-            token = _new_token()
-            self._saved(agent.public_id or "", self._actors.set_token_hash(agent.id, agent.version, _digest(token)))
-            tokens[agent.public_id or ""] = token
-        return tokens
-
-    @unit_of_work
     def set_disabled(self, public_id: str, disabled: bool, expected_version: int | None = None) -> Actor:
         """A disabled agent cannot connect; it stays in the history and on its tasks."""
         actor = self._edited(public_id, expected_version)

@@ -182,19 +182,7 @@ function TaskChanges({
             <ins className="font-medium text-fg no-underline">{fieldValue(f.name, f.after)}</ins>
           </p>
         ))}
-      {finished && first.milestone && first.task && (
-        <MilestoneCode
-          project={project}
-          task={first.task}
-          otherwise={
-            <p className="text-muted">
-              If orylunex orbit works on it, its code is on the branch{" "}
-              <code className="font-mono text-xs break-all">orylunex/m-{first.task}</code>: look at it, and merge it
-              into your base branch with a merge commit.
-            </p>
-          }
-        />
-      )}
+      {finished && first.milestone && first.task && <MilestoneCode project={project} task={first.task} />}
       {has("trash") && <p className="text-danger">Moves to the trash</p>}
       {has("attach") && <p className="text-fg-2">Gets a file</p>}
       <Blockers label="Waits for" of={blockers("link")} titles={titles} />

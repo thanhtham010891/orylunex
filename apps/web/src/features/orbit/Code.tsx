@@ -79,16 +79,15 @@ function Merging({ code, milestone }: { code: OrbitCode; milestone: OrbitMilesto
   );
 }
 
-/** The commands for the code of a milestone, where it is spoken of elsewhere; `otherwise` when orbit does not know it
- * or this person may not have them. */
-export function MilestoneCode({ project, task, otherwise }: { project: number; task: number; otherwise: ReactNode }) {
+/** The commands for the code of a milestone, where it is spoken of elsewhere; nothing when orbit does not know
+ * it. */
+export function MilestoneCode({ project, task }: { project: number; task: number }) {
   const { data, isLoading } = useOrbit(project, { watched: false });
   const code = data?.code;
   const milestone = code?.milestones.find((m) => m.task === task);
   if (isLoading) return null;
   if (data?.away) return <p className="text-muted">The orbit service does not answer, so its code is not shown.</p>;
-  if (!code) return otherwise;
-  if (!milestone) return null;
+  if (!code || !milestone) return null;
   if (!code.copy_path) return <p className="text-muted">Ask an admin for its code.</p>;
   return <Merging code={code} milestone={milestone} />;
 }

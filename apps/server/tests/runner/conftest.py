@@ -1,27 +1,23 @@
 import shutil
 import signal
+from dataclasses import replace
 
 import pytest
-from runner_stage import Stage
+from runner_stage import Heard, Stage
 from runner_world import STEERING, commit, git
 
+from orylunex.core.orbit_config import check
 from orylunex.runner import asking, loop
 from orylunex.runner.git import Repo
-from orylunex.runner.orbitfile import parse
-from orylunex.runner.owner import Owner
 from orylunex.runner.places import Places
 from orylunex.runner.state import State
+from orylunex.runner.team import Lead, managed
 
 TEXT = """
-project = "WEB"
-server = "http://127.0.0.1:8765"
 repository = "{repository}"
 base_branch = "main"
 {named}
 {more}
-[lead]
-id = "act_pm000000"
-token = "oryl_pm"
 [limits]
 {limits}
 """
@@ -30,8 +26,16 @@ token = "oryl_pm"
 @pytest.fixture
 def make_team(tmp_path):
     def make(more="", limits="", repository=None, named='private_paths = ["/work/data"]'):
-        text = TEXT.format(repository=repository or tmp_path / "shop", more=more, limits=limits, named=named)
-        return parse(text, tmp_path / "orbit.toml")
+        shop = repository or tmp_path / "shop"
+        found = check(TEXT.format(repository=shop, more=more, limits=limits, named=named))
+        assert found.configuration is not None, found.problems
+        lead = Lead("act_pm000000", "oryl_pm", found.configuration.lead_model)
+        team = managed(
+            found.configuration, number=3, project="WEB", server="http://127.0.0.1:8765", lead=lead, folders=()
+        )
+        workspace = shop.with_name(f"{shop.name}-team")
+        workspace.mkdir(parents=True, exist_ok=True)  # as workspace.py does
+        return replace(team, path=tmp_path / "state", workspace=workspace)
 
     return make
 
@@ -60,7 +64,7 @@ def make(repo, make_team):
     def build(more=""):
         state = State(base=repo.commit_of("main"))
         said = []
-        places = Places(repo, make_team(more), state, Owner(state, said.append))
+        places = Places(repo, make_team(more), state, Heard(state, said))
         places.said = said
         return places
 

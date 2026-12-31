@@ -10,17 +10,11 @@ export type AgentWithToken = Schemas["AgentWithToken"];
 export type AgentAccess = Schemas["AgentAccessUpdate"];
 export type AgentCreate = Schemas["AgentCreate"];
 export type Role = Schemas["Role"];
-/** What the server knows of the agents' MCP server: its address, when `serve` was given ORYLUNEX_MCP_URL. */
-export type AgentSettings = Schemas["AgentSettings"];
-/** The orbit file `orylunex orbit` reads: the machine, and the lead with its model. It always holds a new token. */
-export type OrbitFileRequest = Schemas["OrbitFileRequest"];
-export type OrbitFile = Schemas["OrbitFile"];
 /** A project's PM, its teammates and what an admin allows it. */
 export type Team = Schemas["TeamOut"];
 export type Teammate = Schemas["TeammateOut"];
 export type TeamLimits = Schemas["TeamLimitsIn"];
 export type Model = TeamLimits["models"][number];
-export type LeadModel = Schemas["LeadChoice"]["model"];
 
 const ROLES: Record<Role, string> = { pm: "Project manager", deputy: "Deputy", teammate: "Teammate" };
 
@@ -30,8 +24,6 @@ export const roleLabel = (role: Role) => ROLES[role];
 export interface ProjectChoice {
   id: number;
   name: string;
-  /** How agents name it (SHP); Start orbit names the lead's other projects by it. */
+  /** How agents name it (SHP). */
   code?: string;
-  /** What its lead plans from. */
-  description?: string;
 }

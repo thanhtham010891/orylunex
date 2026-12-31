@@ -4,8 +4,8 @@ from collections.abc import Mapping
 
 from orylunex.runner import guard
 from orylunex.runner.git import Repo, Worktree
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.state import State
+from orylunex.runner.team import Team
 
 LOOK = "merge"
 """The worktree where the runner looks at a commit before it is merged: nobody works there."""

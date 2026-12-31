@@ -18,15 +18,15 @@ from orylunex.runner.git import OutError, Repo
 from orylunex.runner.guard import StuckError
 from orylunex.runner.merging import Code
 from orylunex.runner.notes import pass_notes
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.outside import Outside
-from orylunex.runner.owner import Owner, in_lines
+from orylunex.runner.owner import Owner
 from orylunex.runner.places import WaitsError
 from orylunex.runner.probe import logged_in
 from orylunex.runner.runs import BusyError, Live, NotNowError, Runs
 from orylunex.runner.server import AT_THE_END, Client, NotFoundError, PausedError, RefusedError, UnavailableError
 from orylunex.runner.state import State, Store
-from orylunex.runner.status import idle_line, status_lines
+from orylunex.runner.status import idle_line
+from orylunex.runner.team import Team
 from orylunex.runner.telling import Telling
 
 SAY_EVERY = 60
@@ -122,11 +122,6 @@ class Runner:
         elif kind in ("open", "closed"):
             self.asking.stream = kind == "open"
         elif self._outside.heard(self, kind, value):
-            self._save()
-        elif value.strip() == "status":
-            for line in status_lines(self.state, self.team, self._clock()):
-                self.owner.write(in_lines(line))
-        elif self.owner.answer(value):
             self._save()
 
     # ---------------- one round ----------------
@@ -258,7 +253,7 @@ class Runner:
     def _found_busy(self, start: Start, why: Exception) -> str:
         """Its folder is tried again after a while. Gives why it is no more, for a task found busy again and again."""
         self._aside[(start.agent, start.task)] = self._steady() + ASIDE
-        self.owner.once(str(why), f"busy:{start.task}")
+        self.owner.once(str(why), f"busy:{start.task}", task=start.task)
         rounds = self._busy.pop(start.task or 0, 0) + isinstance(why, BusyError)
         if start.task is None or rounds < BUSY_ROUNDS:
             self._busy[start.task or 0] = rounds
@@ -266,7 +261,7 @@ class Runner:
         return f"{why}: end it"
 
     def _wait_for_owner(self, start: Start, view: View) -> None:
-        """Until an answer in the terminal, or until somebody does something about the task."""
+        """Until an answer of an admin, or until somebody does something about the task."""
         if start.task is not None:
             task = self.state.task(start.task)
             task.waits_owner = True
@@ -275,7 +270,7 @@ class Runner:
     def _stick(self, start: Start, view: View, why: Exception) -> None:
         if start.task is None:
             self.state.lead.end, self.state.lead.after = "again", self._clock() + choose.LEAD_RETRY_AFTER[-1]
-            self.owner.say(f"the lead cannot start: {why}")
+            self.owner.say(f"the lead cannot start: {why}", bad=True)
             return
         tip, said = self.runs.places.tip_of(start.task), why.said if isinstance(why, StuckError) else ""
         choose.stick(self.state, view, start.task, start.turn, str(why), tip, said)
@@ -283,16 +278,17 @@ class Runner:
 
     def _say_stuck(self, task_id: int) -> None:
         stuck = self.state.task(task_id).stuck or {}
-        then = "comment on it, or change it, to try again" if stuck["only_person"] else "the lead is told"
-        self.owner.say(f"task {task_id} is stuck: {stuck['reason']}. {then[0].upper()}{then[1:]}")
+        then = "Comment on it, or change it, to try again" if stuck["only_person"] else "The lead is told"
+        self.owner.say(f"task {task_id} is stuck: {stuck['reason']}", task=task_id, bad=True, then=then)
 
     def _tell_people(self) -> None:
-        """Of the tasks that nobody but a person moves on now: in the terminal, and on the web."""
+        """Of the tasks that nobody but a person moves on now."""
         for task_id in choose.for_people(self.state):
             if not (self.state.task(task_id).stuck or {})["only_person"]:
-                self.owner.say(f"task {task_id} is stuck, and the lead left it so: comment on it, or change it")
+                words = f"task {task_id} is stuck, and the lead left it so"
+                self.owner.say(words, task=task_id, bad=True, then="Comment on it, or change it")
             self._save()
-        self._telling.people(self.view, *self.code.for_people())
+        self._telling.people(self.view, self.code.for_people())
 
     # ---------------- runs under way ----------------
 
@@ -310,11 +306,10 @@ class Runner:
     def _end(self, live: Live) -> None:
         start, name = live.start, self.state.name(live.start.agent)
         end = self.runs.end(live, self._clock())
-        about = f"task {start.task}" if start.task is not None else self.team.project
         if not self.asking.closed() and not self.runs.close(live.session) and self.asking.last:
             self.asking.no_answer(UnavailableError("Orylunex does not answer"))
         if end == "key":
-            self.failed = f"{live.run.outcome.said}: the team works on the subscription only. Log in with claude /login"
+            self.failed = f"{live.run.outcome.why}: the team works on the subscription only. Log in with claude /login"
             end, self._at_once, self.failed_code = "cut", True, "key"
         elif end == "error" and not logged_in(self._claude, self.runs.env(live.place.tree.path)):
             self.failed = "Claude Code is not logged in any more: log in with claude /login, then start again"
@@ -322,7 +317,7 @@ class Runner:
         if live.commits_only:
             if end != "cut":
                 self.state.task(start.task or 0).leftover = "asked"
-            self.owner.say(f"{name}: committed, {about}")
+            self.owner.say("committed" if end != "cut" else "was cut off", who=name, task=start.task)
             self._save()
             return
         view = self._ask_now()
@@ -335,13 +330,14 @@ class Runner:
             end = "asked"
         tip = self.runs.places.tip_of(start.task) if start.task is not None else ""
         said = choose.settle(self.state, self.team, start, end, view, self._clock(), tip)
-        self.owner.say(f"{name}: ended, {about}: {said}")
+        bad = end == "error" or said.startswith("stuck")
+        self.owner.say("ended" if said == "ended" else f"ended: {said}", who=name, task=start.task, bad=bad)
         self._save()
         self.asking.due = True
         if said.startswith("stuck") and start.task is None:
             self._telling.send(start, live.talk, "stuck", live.steps.last())
         else:
-            self._telling.of(live, "failed" if end == "error" or said.startswith("stuck") else "ended")
+            self._telling.of(live, "failed" if bad else "ended")
 
     def _finished(self, task_id: int) -> None:
         """A task that is finished or trashed: nothing goes on there, and its worktree goes once it is merged."""
@@ -353,10 +349,11 @@ class Runner:
         try:
             left = self.runs.places.drop(task_id)
         except (GitError, OSError) as exc:
-            self.owner.say(f"task {task_id}: {exc}")
+            self.owner.say(f"task {task_id}: {exc}", task=task_id, bad=True)
         else:
             if left:
-                self.owner.say(f"task {task_id} is closed with commits that are not merged: they stay on its branch")
+                words = f"task {task_id} is closed with commits that are not merged: they stay on its branch"
+                self.owner.say(words, task=task_id)
                 self.state.task(task_id).unmerged = left
         self._save()
 
@@ -379,7 +376,7 @@ class Runner:
         if self.runs.live or view["paused"]:
             self.idle = ""
             return
-        line = idle_line(self.state, view, 0 if self.team.workspace else len(self.owner.questions), why)
+        line = idle_line(self.state, view, why)
         if line != self.idle:
             self.idle = line
             self.owner.say(line)
@@ -399,8 +396,8 @@ class Runner:
         except TeamEndsError as exc:
             self.failed, self.failed_code = str(exc), exc.kind
         except Exception as exc:
-            self.owner.write(traceback.format_exc())
-            self.failed = f"the team stopped on an error it does not know ({type(exc).__name__}: {exc})"
+            self.owner.trace(traceback.format_exc())
+            self.failed = f"the team stopped on an error it does not know ({type(exc).__name__})"
             self._at_once = True
         self.stop()
 
@@ -435,9 +432,11 @@ class Runner:
             try:
                 self._end(live)
             except Exception as exc:  # the others are ended all the same
-                self.owner.say(f"{live.start.kind} {live.start.task or ''}: {type(exc).__name__}: {exc}")
-        self._telling.no_terminal(self.view, self.code.for_people()[1])
+                words, name = f"its end: {type(exc).__name__}: {exc}", self.state.name(live.start.agent)
+                self.owner.say(words, who=name, task=live.start.task, bad=True)
+        with suppress(Exception):  # the sessions are ended by now: nothing may fail here
+            self._telling.people(self.view, self.code.for_people())
         try:
             self._save()
         except OSError as exc:
-            self.owner.say(f"the state could not be saved: {exc}")
+            self.owner.say(f"the state could not be saved: {exc}", bad=True)

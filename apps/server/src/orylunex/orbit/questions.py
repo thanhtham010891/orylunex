@@ -44,9 +44,12 @@ class OrbitQuestionService:
             self._questions.note_tasks(project_id, key, tasks)
         return None
 
-    def close(self, project_id: int, key: str, how: str) -> None:
-        """The team took the answer, or what it asked about is no longer so."""
+    def close(self, project_id: int, key: str, how: str) -> str:
+        """The team took the answer, or what it asked about is no longer so. Gives the name of who answered, if anybody
+        did."""
+        found = next((q for q in self._questions.unsettled(project_id) if q.key == key), None)
         self._questions.settle(project_id, key, how if how in (ALLOWED, REFUSED) else WITHDRAWN, self._clock())
+        return str(found.closed_by["name"]) if found is not None and found.closed_by else ""
 
     def answers(self, project_id: int) -> dict[str, bool]:
         """Those the team did not take yet, by the key of the question."""

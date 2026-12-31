@@ -279,13 +279,13 @@ FLAT = [
     pytest.param("/api/people/links", id="open-links"),
     pytest.param("/api/actors", id="actors"),
     pytest.param("/api/agents", id="agents"),  # 200 actors at most
-    pytest.param("/api/agents/settings", id="agents-settings"),
     pytest.param("/api/projects/{small_project}", id="small-project"),
     pytest.param("/api/projects/{small_project}/team", id="agents-of-small-project"),
     pytest.param("/api/projects/{small_project}/reports", id="reports-of-small-project"),
     pytest.param("/api/projects/{small_project}/history", id="history-of-small-project"),
     pytest.param("/api/projects/{small_project}/orbit", id="orbit-now-of-small-project"),
     pytest.param("/api/projects/{small_project}/orbit/configuration", id="orbit-of-small-project"),
+    pytest.param("/api/projects/{small_project}/orbit/log", id="logs-of-orbit-of-small-project"),
     pytest.param("/api/orbit/questions", id="questions-of-orbit"),
     pytest.param("/api/orbit/questions?project={small_project}", id="questions-of-orbit-of-small-project"),
     pytest.param("/api/orbit/questions/{orbit_question}", id="question-of-orbit"),
@@ -366,7 +366,8 @@ def test_every_get_route_is_measured():
     snapshot = json.loads((Path(__file__).parent / "snapshots" / "openapi.json").read_text())
     routes = {re.sub(r"\{\w+\}", "{}", path) for path, ops in snapshot["paths"].items() if "get" in ops}
     measured = {re.sub(r"\{\w+\}", "{}", p.values[0].split("?")[0]) for p in [*FLAT, *AGGREGATE, *WHOLE_ORG]}
-    assert routes - measured == set()
+    a_file = {"/api/projects/{}/orbit/log/{}"}  # of the database only the project, as in the list of its runs
+    assert routes - measured == a_file
 
 
 def test_the_orgs_differ_in_size(orgs):

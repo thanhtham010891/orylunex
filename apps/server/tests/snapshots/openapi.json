@@ -365,28 +365,6 @@
         "title": "AgentSessionOut",
         "type": "object"
       },
-      "AgentSettings": {
-        "additionalProperties": false,
-        "description": "What the web server knows of the agents' MCP server: its address (ORYLUNEX_MCP_URL), else null.",
-        "properties": {
-          "mcp_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mcp Url"
-          }
-        },
-        "required": [
-          "mcp_url"
-        ],
-        "title": "AgentSettings",
-        "type": "object"
-      },
       "AgentWithToken": {
         "additionalProperties": false,
         "description": "An agent with its new token, shown this once (only its digest is kept), and the settings of an MCP client\nthat connects as it.",
@@ -1462,38 +1440,6 @@
         "title": "LatestOut",
         "type": "object"
       },
-      "LeadChoice": {
-        "additionalProperties": false,
-        "description": "The project manager an orbit file is for, and its model; `version` is the one the dialog read.",
-        "properties": {
-          "id": {
-            "pattern": "^act_[0-9a-z]{8}$",
-            "title": "Id",
-            "type": "string"
-          },
-          "model": {
-            "enum": [
-              "opus",
-              "sonnet"
-            ],
-            "title": "Model",
-            "type": "string"
-          },
-          "version": {
-            "maximum": 9.223372036854776e+18,
-            "minimum": 1.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "model"
-        ],
-        "title": "LeadChoice",
-        "type": "object"
-      },
       "LeadOut": {
         "additionalProperties": false,
         "description": "The project's PM.",
@@ -1626,6 +1572,125 @@
           "name"
         ],
         "title": "LinkedPersonOut",
+        "type": "object"
+      },
+      "LogLineOut": {
+        "additionalProperties": false,
+        "description": "`place`: where it is in the log of its run. `who`: a teammate or a person, empty for orbit itself. `bad`: an\nerror, and `then` what to do about it. `step`: what a session did, never what that printed.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "integer"
+          },
+          "bad": {
+            "default": false,
+            "title": "Bad",
+            "type": "boolean"
+          },
+          "place": {
+            "title": "Place",
+            "type": "integer"
+          },
+          "step": {
+            "default": false,
+            "title": "Step",
+            "type": "boolean"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "then": {
+            "default": "",
+            "title": "Then",
+            "type": "string"
+          },
+          "who": {
+            "default": "",
+            "title": "Who",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "at",
+          "text"
+        ],
+        "title": "LogLineOut",
+        "type": "object"
+      },
+      "LogPageOut": {
+        "additionalProperties": false,
+        "description": "Lines in their order. `start`, `end`: the places to go on from, with `before` and `after`. `earlier`, `rest`:\nwhether there may be more.",
+        "properties": {
+          "earlier": {
+            "title": "Earlier",
+            "type": "boolean"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LogLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "rest": {
+            "title": "Rest",
+            "type": "boolean"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "start",
+          "end",
+          "earlier",
+          "rest"
+        ],
+        "title": "LogPageOut",
+        "type": "object"
+      },
+      "LogRunOut": {
+        "additionalProperties": false,
+        "description": "From a Start to its end. `at`: seconds since 1970. `by`: who pressed; empty when the service began again.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "integer"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "by"
+        ],
+        "title": "LogRunOut",
         "type": "object"
       },
       "ManagedPersonOut": {
@@ -1956,83 +2021,6 @@
           "line"
         ],
         "title": "NoteOut",
-        "type": "object"
-      },
-      "OrbitFile": {
-        "additionalProperties": false,
-        "description": "The orbit file `orylunex orbit` reads on the owner's machine. It holds the new token of the lead.\n`other_projects`: the codes of the other projects the lead works in, whose files stop.",
-        "properties": {
-          "filename": {
-            "title": "Filename",
-            "type": "string"
-          },
-          "other_projects": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Other Projects",
-            "type": "array"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "text",
-          "filename",
-          "other_projects"
-        ],
-        "title": "OrbitFile",
-        "type": "object"
-      },
-      "OrbitFileRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "base_branch": {
-            "maxLength": 100,
-            "title": "Base Branch",
-            "type": "string"
-          },
-          "check_command": {
-            "default": "",
-            "maxLength": 190,
-            "title": "Check Command",
-            "type": "string"
-          },
-          "claude_config_dir": {
-            "default": "",
-            "maxLength": 500,
-            "title": "Claude Config Dir",
-            "type": "string"
-          },
-          "lead": {
-            "$ref": "#/components/schemas/LeadChoice"
-          },
-          "mcp_url": {
-            "maxLength": 300,
-            "title": "Mcp Url",
-            "type": "string"
-          },
-          "repository": {
-            "maxLength": 500,
-            "title": "Repository",
-            "type": "string"
-          },
-          "setup": {
-            "default": "",
-            "maxLength": 190,
-            "title": "Setup",
-            "type": "string"
-          }
-        },
-        "required": [
-          "repository",
-          "base_branch",
-          "mcp_url",
-          "lead"
-        ],
-        "title": "OrbitFileRequest",
         "type": "object"
       },
       "OrbitOut": {
@@ -7169,25 +7157,6 @@
         "summary": "Add Agent"
       }
     },
-    "/api/agents/settings": {
-      "get": {
-        "description": "The address agents reach the MCP server at, when the web server was given it; the dialog's default.",
-        "operationId": "agent_settings_api_agents_settings_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AgentSettings"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Agent Settings"
-      }
-    },
     "/api/agents/{agent_id}": {
       "delete": {
         "description": "Remove an agent that did nothing; 409 if it did (disable it instead).",
@@ -8278,58 +8247,6 @@
         "summary": "State"
       }
     },
-    "/api/projects/{project_id}/orbit-file": {
-      "post": {
-        "description": "Write the orbit file of a project, with a new token for its lead; Orylunex runs nothing. 409\n`version_conflict` when the lead changed since, and no token is issued.",
-        "operationId": "orbit_file_api_projects__project_id__orbit_file_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project_id",
-            "required": true,
-            "schema": {
-              "maximum": 9223372036854775807,
-              "minimum": 1,
-              "title": "Project Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OrbitFileRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrbitFile"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Orbit File"
-      }
-    },
     "/api/projects/{project_id}/orbit/configuration": {
       "get": {
         "operationId": "configuration_api_projects__project_id__orbit_configuration_get",
@@ -8503,6 +8420,168 @@
           }
         },
         "summary": "Force Stop"
+      }
+    },
+    "/api/projects/{project_id}/orbit/log": {
+      "get": {
+        "description": "The runs that are kept, the newest first.",
+        "operationId": "runs_api_projects__project_id__orbit_log_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LogRunOut"
+                  },
+                  "title": "Response Runs Api Projects  Project Id  Orbit Log Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Runs"
+      }
+    },
+    "/api/projects/{project_id}/orbit/log/{run}": {
+      "get": {
+        "description": "The last lines; those `before` a place; or those that came `after` one. `task` and `errors` leave out the\nothers.",
+        "operationId": "page_api_projects__project_id__orbit_log__run__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{8}-\\d{6}-\\d{6}$",
+              "title": "Run",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 20000000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 20000000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task"
+            }
+          },
+          {
+            "in": "query",
+            "name": "errors",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Errors",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Page"
       }
     },
     "/api/projects/{project_id}/orbit/restart": {

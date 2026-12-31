@@ -12,7 +12,7 @@ from orylunex.runner.steps import KEPT, MAX_TEXT, Steps
 @pytest.fixture
 def steps(make_team, tmp_path, monkeypatch):
     monkeypatch.setenv("SHOP_KEY", "hunter2hunter2")
-    return Steps(make_team('env = ["SHOP_KEY"]'), tmp_path / "shop-team" / "task-1", "oryl_session")
+    return Steps(make_team('env = ["SHOP_KEY"]'), tmp_path / "shop-team" / "worktrees" / "task-1", "oryl_session")
 
 
 def used(tool, use="t1", **given):
@@ -27,7 +27,7 @@ def ended(use="t1", **more):
 
 
 def test_each_tool_reads_as_a_person_would_say_it(steps, tmp_path):
-    tree, shop = tmp_path / "shop-team" / "task-1", tmp_path / "shop"
+    tree, shop = tmp_path / "shop-team" / "worktrees" / "task-1", tmp_path / "shop"
     for tool, given, text in (
         ("Bash", {"command": f"cd {tree} && npm test"}, "$ cd . && npm test"),
         (
@@ -118,3 +118,15 @@ def test_a_step_runs_then_is_done_or_failed_and_the_last_ones_are_kept(steps):
 def test_a_line_of_another_shape_is_no_step(steps, line):
     steps.read(line)
     assert steps.last() == []
+
+
+def test_each_step_is_told_once_it_ended_and_what_never_did_is_known(make_team, tmp_path):
+    told = []
+    steps = Steps(make_team(""), tmp_path, "", lambda text, failed: told.append((text, failed)))
+    steps.read(used("Bash", "a", command="npm test"))
+    steps.read(used("Read", "b", file_path=f"{tmp_path}/a.py"))
+    steps.read(used("Bash", "c", command="sleep 9"))
+    steps.read(ended("b"))
+    steps.read(ended("a", is_error=True))
+    steps.read(ended("a"))
+    assert told == [("Read a.py", False), ("$ npm test", True)] and steps.cut_off() == ["$ sleep 9"]

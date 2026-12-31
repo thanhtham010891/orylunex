@@ -274,10 +274,12 @@ def test_every_command_on_a_database_checks_the_whole_file(folder, capsys, monke
     assert sorted(p.name for p in folder.iterdir()) == sorted([*before, "config.toml"])
 
 
-def test_orbit_does_not_read_it(folder, capsys, monkeypatch):
-    write(folder, "nonsense")
-    monkeypatch.setattr("orylunex.cli.run_orbit_command", lambda args: 0)
-    assert run(folder, "orbit") == 0
+@pytest.mark.parametrize("words", [(), ("-f", "shop.toml"), ("--status",)])
+def test_orbit_typed_as_before_says_where_it_is_now(folder, capsys, words):
+    assert run(folder, "orbit", *words) == 1
+    said = capsys.readouterr().err
+    assert "started on the web" in said and "http://127.0.0.1:8764" in said
+    assert "orylunex service install --orbit" in said
 
 
 def test_sample_data_goes_where_the_file_says(folder):

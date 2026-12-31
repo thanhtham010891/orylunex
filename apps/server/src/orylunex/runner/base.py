@@ -5,9 +5,9 @@ from orylunex.runner.commits import ConflictError, GitError, milestone_branch
 from orylunex.runner.ending import TeamEndsError
 from orylunex.runner.git import Repo
 from orylunex.runner.material import between, compared
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner
 from orylunex.runner.state import State
+from orylunex.runner.team import Team
 
 LOOKED_AT = 300
 """Of the new commits of the base branch, how many are looked at for a milestone that came in and was changed since."""
@@ -130,7 +130,8 @@ class Base:
             if self.unmerged(milestone):
                 self.owner.say(
                     f"milestone {milestone} is closed, and {self.team.base_branch} lacks work of"
-                    f" {milestone_branch(milestone)}: merge it"
+                    f" {milestone_branch(milestone)}: merge it",
+                    task=milestone,
                 )
         self._closed = closed
         return bool(new)

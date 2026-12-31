@@ -1,6 +1,7 @@
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { makeOrbit } from "../../features/orbit/testing";
 import { ALICE, makeChange, makeDetail, makeProposal } from "../../features/proposals/testing";
 import { keys } from "../../shared/api/keys";
 import { fakeApi, renderApp, type Routes } from "../../shared/test/render";
@@ -471,7 +472,9 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
   });
 
   it("say where the code of a milestone they finish is", async () => {
-    const { now, client } = serve([1]);
+    const milestones = [{ task: 40, branch: "orylunex/m-40", commit: "a".repeat(40), base: "b".repeat(40), ci: [] }];
+    const code = { branch: "main", commit: "c".repeat(40), at: 1_800_000_000, copy_path: "/copy", milestones };
+    const { now, client } = serve([1], { routes: { "GET /api/projects/3/orbit": () => makeOrbit({ code }) } });
     const status = (after: string) =>
       makeDetail(trash(1), {
         changes: [
@@ -485,11 +488,10 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
       });
     now.set(1, status("Doing"));
     expect(await screen.findByText("Doing")).toBeTruthy();
-    expect(screen.queryByText("orylunex/m-40")).toBeNull();
+    expect(screen.queryByText(/git merge/)).toBeNull();
     now.set(1, status("Shipped"));
     await refresh(client);
-    const branch = await screen.findByText("orylunex/m-40");
-    expect(branch.parentElement?.textContent).toMatch(/^If orylunex orbit works on it.*with a merge commit\.$/);
+    expect(await screen.findByText("git switch main && git merge aaaaaaaaaaaa")).toBeTruthy();
   });
 
   it("put the milestones first, and say how much there is", async () => {
