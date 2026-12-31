@@ -14,7 +14,8 @@ from typing import Any
 from orylunex.core.files import private_folder
 from orylunex.runner import facts, quota
 from orylunex.runner.choose import Member, Running, Start, View
-from orylunex.runner.git import GitError, Repo
+from orylunex.runner.commits import GitError
+from orylunex.runner.git import Repo
 from orylunex.runner.inbox import Inbox
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner
@@ -129,9 +130,7 @@ class Runs:
                 text = self._text(start, place, opened.text, view)
             talk, resume = self._talk(start)
             inbox = Inbox(files / "inbox")
-            write_files(
-                files, settings(self.team, self.repo, place.tree, place.branch, start.kind, inbox.folder), tools
-            )
+            write_files(files, settings(self.team, self.repo, place.tree, inbox.folder), tools)
             last = self.state.task(start.task).last.get(start.agent) if start.task is not None else None
             installed = last is not None and last.install
             note()
@@ -303,6 +302,7 @@ class Runs:
         start = live.start
         task = self.state.task(start.task or 0)
         task.log.append(entry)
+        self.places.tip_of(start.task or 0)  # the repository has its commits from now on
         if unknown:
             task.talks.pop(start.agent, None)
         last = task.last.get(start.agent)

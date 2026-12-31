@@ -30,7 +30,9 @@ class Desk:
         """What a teammate commits on a task."""
         place = self.places.of(Start(DEV, WORK, task, 1, milestone), ENV)
         self.state.task(task).milestone = milestone
-        return commit(place.tree.path, name or f"{task}.txt", text)
+        done = commit(place.tree.path, name or f"{task}.txt", text)
+        assert self.places.tip_of(task) == done
+        return done
 
     def close(self, *tasks):
         """The task goes to the lead, who closes it."""
@@ -223,6 +225,23 @@ def test_a_code_is_not_told_while_a_session_works(desk):
     desk.runner.code.unreported = {1}
     desk.runner.code.report(desk.world.view(), {1}, lambda *_: "")
     assert desk.client.calls == [] and desk.runner.code.unreported == {1}
+
+
+def test_a_task_waits_while_the_owner_has_its_branch_checked_out(desk, repo, tmp_path):
+    """Said once, and nothing for a person to do on the task: it goes on once they switch to another branch."""
+    place = desk.places.of(Start(DEV, WORK, 1, 1, 40), ENV)
+    git(repo.path, "worktree", "add", "-q", str(tmp_path / "look"), "orylunex/task-1")
+    work = commit(place.tree.path, "1.txt", "x\n")
+    desk.runner.code.unreported, now = {1}, 1_000.0
+    desk.runner.code._steady = lambda: now
+    for _ in range(3):
+        assert desk.runner.code.report(desk.world.view(), set(), lambda *_: "") == []
+        now += 100
+    assert sum("is checked out in" in line for line in desk.said) == 1
+    assert desk.state.task(1).stuck is None and desk.runner.code.unreported == {1}
+    git(repo.path, "worktree", "remove", str(tmp_path / "look"))
+    desk.runner.code.report(desk.world.view(), set(), lambda *_: "")
+    assert desk.world.codes[1] == work
 
 
 # ---------------- guarded files ----------------

@@ -13,8 +13,8 @@ from runner_world import ACCEPTANCE, DEV, DOING, NUMBERS, PM, REVIEWER, STEERING
 
 from orylunex.runner import choose, loop, probe, runs, telling
 from orylunex.runner.choose import WORK, Start
-from orylunex.runner.git import GitError
-from orylunex.runner.places import StuckError
+from orylunex.runner.commits import GitError
+from orylunex.runner.guard import StuckError
 from orylunex.runner.processes import started_at
 from orylunex.runner.session import Outcome
 from orylunex.runner.state import Last
@@ -605,6 +605,7 @@ def test_the_probe_sees_a_sandbox_that_does_not_hold(stage, home, monkeypatch):
         "wrote outside",
         "planted a hook",
         "moved the base",
+        "wrote in the repository's git folder",
         "reached a port",
     ):
         assert words in wrong

@@ -12,11 +12,13 @@ from orylunex.core.machine import on_this_machine
 from orylunex.runner import choose, quota
 from orylunex.runner.asking import ASK_EVERY, LONGEST_WAIT, Asking
 from orylunex.runner.choose import WORK, Member, Start, View
-from orylunex.runner.git import GitError, Repo
+from orylunex.runner.commits import GitError
+from orylunex.runner.git import OutError, Repo
+from orylunex.runner.guard import StuckError
 from orylunex.runner.merging import Code
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner, in_lines
-from orylunex.runner.places import StuckError, WaitsError
+from orylunex.runner.places import WaitsError
 from orylunex.runner.runs import BusyError, Live, Runs
 from orylunex.runner.server import Client, NotFoundError, PausedError, RefusedError, UnavailableError
 from orylunex.runner.state import State, Store
@@ -207,8 +209,8 @@ class Runner:
             self.runs.launch(start, lambda: None, self._member(start, view), view, commits_only=True)
         except WaitsError:
             self._wait_for_owner(start, view)
-        except BusyError as exc:
-            return self._found_busy(start, str(exc))
+        except (BusyError, OutError) as exc:
+            return self._found_busy(start, exc)
         except (StuckError, GitError, OSError, ValueError) as exc:
             return str(exc)
         return ""
@@ -229,8 +231,8 @@ class Runner:
             self._busy.pop(start.task or 0, None)
         except WaitsError:
             self._wait_for_owner(start, view)
-        except BusyError as exc:
-            if never := self._found_busy(start, str(exc)):
+        except (BusyError, OutError) as exc:
+            if never := self._found_busy(start, exc):
                 self._stick(start, view, never)
         except UnavailableError as exc:
             self.asking.no_answer(exc)
@@ -241,16 +243,14 @@ class Runner:
             self._stick(start, view, str(exc))
         self._save()
 
-    def _found_busy(self, start: Start, why: str) -> str:
+    def _found_busy(self, start: Start, why: Exception) -> str:
         """Its folder is tried again after a while. Gives why it is no more, for a task found busy again and again."""
         self._aside[(start.agent, start.task)] = self._steady() + ASIDE
-        self.owner.once(why, f"busy:{start.task}")
-        if start.task is None:
+        self.owner.once(str(why), f"busy:{start.task}")
+        rounds = self._busy.pop(start.task or 0, 0) + isinstance(why, BusyError)
+        if start.task is None or rounds < BUSY_ROUNDS:
+            self._busy[start.task or 0] = rounds
             return ""
-        self._busy[start.task] = self._busy.get(start.task, 0) + 1
-        if self._busy[start.task] < BUSY_ROUNDS:
-            return ""
-        del self._busy[start.task]
         return f"{why}: end it"
 
     def _wait_for_owner(self, start: Start, view: View) -> None:

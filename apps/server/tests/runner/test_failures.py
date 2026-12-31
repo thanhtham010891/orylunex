@@ -13,7 +13,7 @@ import pytest
 from runner_world import DEV, DOING, PM, REVIEWER, STEERING, TODO, commit, git
 
 from orylunex.runner import choose, cli, loop, owner, processes, runs, session
-from orylunex.runner import git as runner_git
+from orylunex.runner import commits as runner_git
 from orylunex.runner.git import Repo
 from orylunex.runner.orbitfile import Lead
 from orylunex.runner.processes import signal_group, started_at

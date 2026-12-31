@@ -7,7 +7,8 @@ import subprocess
 from pathlib import Path
 
 from orylunex.core.errors import InvalidError
-from orylunex.runner.git import GitError, Repo
+from orylunex.runner.commits import GitError
+from orylunex.runner.git import Repo
 from orylunex.runner.processes import whole_paths
 
 _FILTERS = r"^filter\..*\.(clean|smudge|process)$"

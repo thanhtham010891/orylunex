@@ -6,7 +6,6 @@ import os
 import re
 import signal
 import subprocess
-import sys
 import threading
 import time
 from collections.abc import Iterable, Iterator, Mapping
@@ -24,6 +23,7 @@ from orylunex.runner.orbitfile import PRIVATE, Team
 from orylunex.runner.processes import Processes, descendants, kill_left, signal_group, whole_paths
 from orylunex.runner.quota import read_event
 from orylunex.runner.steps import Steps
+from orylunex.runner.stores import CLOSED
 
 PASSED = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TERM")
 READ_GIT = ("status", "diff", "log", "show")
@@ -88,21 +88,7 @@ def program_folders(tree: Path, path: str) -> list[str]:
     return list(dict.fromkeys(str(p) for p in (*above, *listed) if p.is_relative_to(home) and p != home))
 
 
-def git_writes(repo: Repo, tree: Worktree, branch: str | None) -> list[str]:
-    """What a commit on `branch` writes in the repository's shared folder, and nothing more: no hook, no setting, no
-    other branch. Elsewhere than on macOS a file must exist to be opened, so there the folder of the branches is."""
-    if branch is None:
-        return []
-    refs, logs = repo.common / "refs/heads" / branch, repo.common / "logs/refs/heads" / branch
-    names = (
-        [refs, refs.with_name(refs.name + ".lock"), logs] if sys.platform == "darwin" else [refs.parent, logs.parent]
-    )
-    return [str(p) for p in (repo.common / "objects", tree.git_dir, *names)]
-
-
-def settings(
-    team: Team, repo: Repo, tree: Worktree, branch: str | None, kind: str, inbox: Path | None = None
-) -> dict[str, Any]:
+def settings(team: Team, repo: Repo, tree: Worktree, inbox: Path | None = None) -> dict[str, Any]:
     """The `--settings` of a run. Paths in permission rules start with `//` when they are absolute."""
     private = private_paths(team)
     denied = [rule for p in private for rule in (f"Read(/{p})", f"Read(/{p}/**)", f"Edit(/{p})", f"Edit(/{p}/**)")]
@@ -135,21 +121,8 @@ def settings(
                     *team.allow_read,
                 ],
                 "denyRead": private,
-                "allowWrite": git_writes(repo, tree, branch if kind == WORK else None),
-                "denyWrite": [
-                    str(tree.git_dir / "config.worktree"),
-                    *(
-                        str(repo.common / name)
-                        for name in (
-                            "hooks",
-                            "config",
-                            "HEAD",
-                            "index",
-                            "packed-refs",
-                            f"refs/heads/{team.base_branch}",
-                        )
-                    ),
-                ],
+                "allowWrite": [],  # its worktree is, with the store in it
+                "denyWrite": [str(repo.common), *(str(tree.git_dir / name) for name in CLOSED)],
             },
             "network": {
                 "allowedDomains": list(team.network),
