@@ -232,8 +232,11 @@ with a name such as `orylunex.schema-28.db`.
 ## Go back to an older version
 
 Sometimes you only have to install the older version again, and you lose nothing. This is the case when you go from
-0.2.3 to 0.2.2, 0.2.1 or 0.2.0. In other cases the newer version has changed how the database is built, and the older
-one refuses to open it. You then need the copy from before the upgrade.
+0.2.4 to 0.2.3, 0.2.2, 0.2.1 or 0.2.0. In other cases the newer version has changed how the database is built, and the
+older one refuses to open it. You then need the copy from before the upgrade.
+
+If you use `orylunex orbit` and go from 0.2.4 to an older version, let the team finish its tasks first. The
+[changelog](/changelog/) of 0.2.4 says what to do when you can't wait for that.
 
 1. If it runs in the background, run `orylunex service uninstall`. Don't skip this when you go back to 0.2.2 or older,
    because those versions can't stop the MCP server in the background. Stop everything else that uses Orylunex, the agents

@@ -3,7 +3,7 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
-## Unreleased
+## 0.2.4 (beta)
 
 A security update for those who run `orylunex orbit`: please upgrade. The form of the database is the one of 0.2.3.
 

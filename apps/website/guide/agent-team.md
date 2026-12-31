@@ -104,6 +104,10 @@ orylunex orbit
 The file holds the token of the PM, and `chmod 600` keeps other users of the machine from reading it. Leave this
 terminal open too while the team works.
 
+At the first start, orbit checks the git folder of your repository, which takes a while when the repository is large. If
+it finds something unusual, such as a link that another tool made, it shows you what it is. Type `yes` if you know it, and
+the team starts. You are asked only once.
+
 ## While it runs
 
 - Open **Waiting for you**. The first thing to come is the plan. To hear about the next ones while you do something
