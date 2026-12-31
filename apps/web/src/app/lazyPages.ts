@@ -53,7 +53,7 @@ export const EditSchedulePage = loadable(pages.scheduleForm, (m) => m.EditSchedu
 export const NewProjectPage = loadable(pages.projectForm, (m) => m.NewProjectPage);
 export const EditProjectPage = loadable(pages.projectForm, (m) => m.EditProjectPage);
 export const ProjectOverviewPage = loadable(pages.project, (m) => m.ProjectOverviewPage);
-export const OrbitConfigurationPage = loadable(pages.orbit, (m) => m.OrbitConfigurationPage);
+export const OrbitPage = loadable(pages.orbit, (m) => m.OrbitPage);
 /** Not a page but a tab of the task list, the first screen: loaded when it is opened. */
 export const TimelineView = loadable(pages.timeline, (m) => m.TimelineView);
 export const CalendarView = loadable(pages.calendar, (m) => m.CalendarView);
@@ -93,7 +93,7 @@ const BY_PATH: [string, Code<unknown>][] = [
   ["/schedules/:scheduleId", pages.schedule],
   ["/projects/new", pages.projectForm],
   ["/projects/:projectId/edit", pages.projectForm],
-  ["/projects/:projectId/orbit/configuration", pages.orbit],
+  ["/projects/:projectId/orbit", pages.orbit],
   ["/projects/:projectId", pages.project],
 ];
 

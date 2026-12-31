@@ -1,6 +1,7 @@
 import { useParams } from "react-router";
 import { useIsAdmin } from "../../features/account";
 import { TeamSection } from "../../features/agents";
+import { LeftBehind } from "../../features/orbit";
 import { ProjectActions, ProjectForm, useProject } from "../../features/projects";
 import { ProjectProposals } from "../../features/proposals";
 import { ColorDot } from "../../features/tasks";
@@ -47,7 +48,7 @@ export function EditProjectPage() {
         start={<StartOrbitButton project={id} />}
         proposals={<ProjectProposals project={id} of={data} />}
       />
-      <ProjectActions key={`actions-${id}`} project={data} canDelete={admin} />
+      <ProjectActions key={`actions-${id}`} project={data} canDelete={admin} leaves={<LeftBehind project={id} />} />
     </>
   );
 }

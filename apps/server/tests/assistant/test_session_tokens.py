@@ -146,6 +146,22 @@ def test_the_token_of_a_session_opens_no_route_of_the_runner(runner, do, method,
     assert runner.say(method, path, body, lead) == (403, {"error": "nothing to do"})
 
 
+def test_the_token_of_an_orbit_opens_the_routes_of_the_runner_and_no_tool(services, runner, do, work, team, given):
+    own = runner.mine
+    orbit = headers(do.agent.public_id, services.callers.begin_orbit(do.agent.id, work.id))
+    task = given("Build", team["ann"])
+    assert runner.say("GET", "/agent/ready?project=WK", given=orbit)[0] == 200
+    assert runner.call(orbit, "overview") == 403
+    status, opened = runner.open(team["ann"], task, given=orbit)
+    session = headers(opened["agent"], opened["token"])
+    assert status == 200 and runner.call(session, "get_task", id=task.id)[0] is False
+    assert runner.say("POST", f"/agent/sessions/{opened['session']}/renew", given=orbit)[0] == 200
+    services.callers.end_orbit(work.id)
+    assert runner.call(session, "get_task", id=task.id) == 401
+    assert runner.say("GET", "/agent/ready?project=WK", given=orbit) == REFUSED
+    assert runner.call(own, "overview")[0] is False  # the PM's own connection goes on
+
+
 def test_every_route_of_the_runner_is_in_the_test_above(runner):
     import inspect
 

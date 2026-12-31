@@ -25,7 +25,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from orylunex.actors.service import NotAllowedError
-from orylunex.assistant.agent_routes import UNAUTHORIZED, UNAVAILABLE, agent_routes
+from orylunex.assistant.agent_routes import NOTHING_TO_DO, UNAUTHORIZED, UNAVAILABLE, agent_routes
 from orylunex.assistant.errors import UpgradedError
 from orylunex.assistant.gateway import AgentGateway, AgentSession, Credentials
 from orylunex.assistant.presence import PresenceNotes
@@ -112,6 +112,9 @@ class Authenticate:
             refused = 429 if self.failures.over(address) else 401
             self.failures.failed(address)
             await JSONResponse(UNAUTHORIZED, status_code=refused)(scope, receive, send)
+            return
+        if session.of_an_orbit and scope["path"].rstrip("/") == "/mcp":
+            await JSONResponse(NOTHING_TO_DO, status_code=403)(scope, receive, send)
             return
         token = current_session.set(session)
         try:

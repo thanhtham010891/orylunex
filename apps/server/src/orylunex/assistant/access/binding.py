@@ -29,13 +29,15 @@ class Access:
         seen: SeenMarks | None = None,
         left: Callable[[int], int] | None = None,
         session: SessionToken | None = None,
+        orbit_id: int | None = None,
     ):
         """`left`: how many changes the agents of a project may still make today. `session`: the one all its calls are
-        of, when a runner opened it."""
+        of, when a runner opened it. `orbit_id`: the token of the orbit that calls."""
         self._f = features
         self.files = FileShelf(features)
         self._seen = seen
         self._left = left
+        self._orbit_id = orbit_id
         self._since = session.created_at if session is not None and session.kind == "work" else None
         self._scope: int | None = None
         self._bound: tuple[MemberView, MemberWrites, Resolved] | None = None
@@ -117,7 +119,7 @@ class Access:
     @property
     def records(self) -> RunnerRecords:
         """What a runner says of its work: for the internal tools that keep records."""
-        return RunnerRecords(self._f, self.view)
+        return RunnerRecords(self._f, self.view, self._orbit_id)
 
     @property
     def resolved(self) -> Resolved:

@@ -135,6 +135,8 @@ class Workspace:
                 f"the copy of the repository lacks work of the team: {', '.join(left)}",
                 "branches",
                 branches={name: lost[name] for name in left},
+                copy=str(self.copy.path),
+                **{"folder": said} if (said := self._decided.get("folder")) else {},  # else it is asked again
             )
         for branch in [b for b in lost if b in state.tips]:
             if there := repo.commit_of(branch):

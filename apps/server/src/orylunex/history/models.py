@@ -58,8 +58,18 @@ ORG_EVENT_TYPES = ("settings_changed",)
 #                         stored with "before", the text they replaced. It never comes with a ProjectEvent, which only
 #                         says whether it is kept: EventRepository.brief_before reads it, no tool of the agents does
 #   agents_paused / agents_resumed   {}
+#   orbit_started / orbit_force_stopped   {}
+#   orbit_stopped         {} by an admin; {"reason": a code} by itself
 #   orbit_configured      {}: who changed the configuration of its orbit, never what (an admin alone reads it)
-PROJECT_EVENT_TYPES = Literal["brief_changed", "agents_paused", "agents_resumed", "orbit_configured"]
+PROJECT_EVENT_TYPES = Literal[
+    "brief_changed",
+    "agents_paused",
+    "agents_resumed",
+    "orbit_configured",
+    "orbit_started",
+    "orbit_stopped",
+    "orbit_force_stopped",
+]
 
 # The old descriptions kept for each project, the newest ones, however old they are.
 KEPT_BRIEFS = 50

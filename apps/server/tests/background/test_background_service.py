@@ -268,7 +268,7 @@ def test_the_plist_says_the_service_again(fake, tmp_path):
         "StandardOutPath": log,
         "StandardErrorPath": log,
     }
-    assert launchd.EXIT_WITHIN > serving.STOP_WITHIN
+    assert WEB.stops_within > serving.STOP_WITHIN
     assert manager.file.stat().st_mode & 0o777 == 0o644
 
 
@@ -460,7 +460,7 @@ def test_status_tells_a_failure_from_a_stop(fake, capsys):
 
 def test_a_process_replaced_while_waiting_has_failed(fake, capsys, monkeypatch):
     """The system may start the next one between two looks."""
-    pids = iter([None, 7, 7, 8])
+    pids = iter([None, None, 7, 7, 8])
     monkeypatch.setattr(launchd.Launchd, "pid", lambda self: next(pids))
     monkeypatch.setattr(systemd.Systemd, "pid", lambda self: next(pids))
     monkeypatch.setattr(service_parts, "answers", lambda part, file: False)

@@ -62,4 +62,6 @@ export type ProjectEvent = Omit<Schemas["ProjectEventOut"], "type" | "changes"> 
   (
     | { type: "brief_changed"; changes: { description: { from: number; to: number }; agreed_by?: { name: string } } }
     | { type: "agents_paused" | "agents_resumed" | "orbit_configured"; changes: Record<string, never> }
+    | { type: "orbit_started" | "orbit_force_stopped"; changes: Record<string, never> }
+    | { type: "orbit_stopped"; changes: { reason?: string } }
   );

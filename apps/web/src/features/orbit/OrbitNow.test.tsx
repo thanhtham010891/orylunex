@@ -1,0 +1,239 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { keys } from "../../shared/api/keys";
+import { nowMs } from "../../shared/lib/orgDate";
+import { fakeApi, renderApp } from "../../shared/test/render";
+import { useOrbit } from "./api";
+import { OrbitNow } from "./OrbitNow";
+import { makeOrbit } from "./testing";
+import type { Orbit } from "./types";
+import { quoted } from "./words";
+
+const PATH = "/api/projects/1/orbit";
+const WORKING = [
+  { agent: "lead-1", task: null },
+  { agent: "dev-1", task: 12 },
+];
+
+function Shown({ admin }: { admin: boolean }) {
+  const { data } = useOrbit(1, { watched: false });
+  return data ? <OrbitNow project={1} orbit={data} admin={admin} /> : null;
+}
+
+/** Shows an orbit; each command is answered with the state `after` gives. */
+function show(
+  over: Partial<Orbit>,
+  { admin = true, after }: { admin?: boolean; after?: (path: string) => unknown } = {},
+) {
+  const answer = ({ path }: { path: string }) => after?.(path) ?? makeOrbit(over);
+  const calls = fakeApi({
+    [`GET ${PATH}`]: () => makeOrbit(over),
+    ...Object.fromEntries(
+      ["start", "restart", "stop", "force-stop", "fetch"].map((name) => [`POST ${PATH}/${name}`, answer]),
+    ),
+    "GET /api/mentions": () => [{ id: 12, title: "Pay by card", status: "doing", in_trash: false }],
+  });
+  renderApp(<Shown admin={admin} />, { data: [[keys.orbit(1), makeOrbit(over)]] });
+  return () => calls.filter((c) => c.method === "POST").map((c) => [c.path.slice(PATH.length + 1), c.body]);
+}
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const buttons = () => screen.queryAllByRole("button").map((b) => b.textContent);
+const inSeconds = (n: number) => Math.floor(nowMs() / 1000) + n;
+
+describe("what orbit does now", () => {
+  it.each<[string, Partial<Orbit>, string[]]>([
+    ["Off", {}, ["Start"]],
+    ["Not set up", { missing: "pm" }, ["Start"]],
+    ["Starting", { doing: "starting", step: "login" }, ["Cancel"]],
+    ["Running", { doing: "running", sessions: WORKING }, ["Stop", "Force stop…"]],
+    ["Waiting", { doing: "waiting", waits: "Claude does not answer" }, ["Stop", "Force stop…"]],
+    ["Starts again by itself", { doing: "restarting", waits: "server" }, ["Stop"]],
+    ["Stopping", { doing: "stopping", until: inSeconds(20), sessions: WORKING }, ["Force stop"]],
+    ["Force stopping", { doing: "forcing" }, ["Force stop"]],
+    ["Stopped", { reason: "login" }, ["Start"]],
+  ])("%s: its buttons are an admin's, and nobody else has one", (title, over, expected) => {
+    show(over);
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(buttons().filter((b) => b !== "Cancel" || title === "Starting")).toEqual(expected);
+  });
+
+  it.each<Partial<Orbit>>([
+    {},
+    { doing: "running", sessions: WORKING, changed: true, unread: { since: 1, reason: "folder" } },
+    { doing: "stopping" },
+    { reason: "folder" },
+    { reason: "branches" },
+    { away: "away" },
+    { installed: false },
+  ])("shows a member no button and no command: %o", (over) => {
+    show(over, { admin: false });
+    expect(buttons().filter((b) => b)).toEqual([]);
+    expect(screen.queryByText(/orylunex service/)).toBeNull();
+  });
+
+  it("is started, and shows the state that was answered", async () => {
+    const sent = show({}, { after: () => makeOrbit({ doing: "starting", step: "begin", wanted: true }) });
+    press("Start");
+    expect(await screen.findByText("Starting")).toBeTruthy();
+    expect(sent()).toEqual([["start", {}]]);
+  });
+
+  it("takes no second click of a double click for the button that came in its place", async () => {
+    const sent = show({}, { after: () => makeOrbit({ doing: "starting", wanted: true }) });
+    press("Start");
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(sent().map(([name]) => name)).toEqual(["start"]);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cancel" }).getAttribute("aria-disabled")).toBe("false"),
+    );
+    press("Cancel");
+    await waitFor(() => expect(sent().map(([name]) => name)).toEqual(["start", "stop"]));
+  });
+
+  it("does not ask again by itself about an orbit that ended while it was asked", async () => {
+    const running = makeOrbit({ doing: "running", sessions: WORKING });
+    fakeApi({});
+    const { client } = renderApp(<Shown admin />, { data: [[keys.orbit(1), running]] });
+    const now = (orbit: Orbit) => act(() => void client.setQueryData(keys.orbit(1), orbit));
+    press("Force stop…");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    now(makeOrbit());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    now(running);
+    expect(await screen.findByText("Running")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says nothing of a window of Claude that is over", () => {
+    const usage = { five_hour: { used: 100, until: inSeconds(-5) }, seven_day: { used: 30, until: inSeconds(99) } };
+    show({ doing: "waiting", usage });
+    expect(screen.getByText("Claude used: week 30%")).toBeTruthy();
+  });
+
+  it.each([
+    [503, "orbit_away", "The orbit service does not answer."],
+    [422, "orbit_configuration", "The saved configuration of orbit is not right."],
+  ])("says what is wrong with a start: %i %s", async (status, code, said) => {
+    show({}, { after: () => ({ status, body: { detail: "x", code } }) });
+    press("Start");
+    expect((await screen.findByRole("alert")).textContent).toContain(said);
+  });
+
+  it("cannot be started before it is set up, and leads to what is missing", () => {
+    show({ missing: "configuration" });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(true);
+    expect(screen.getByRole("link", { name: "Configuration" })).toBeTruthy();
+  });
+
+  it("says who works on what, and how much of Claude is used", async () => {
+    show({ doing: "running", sessions: WORKING, usage: { five_hour: { used: 41.6, until: null } } });
+    const working = within(screen.getByRole("list", { name: "Working now" }));
+    expect(await working.findByText("Pay by card")).toBeTruthy();
+    expect(working.getByText("Leads the team")).toBeTruthy();
+    expect(screen.getByText("Claude used: 5 hours 42%")).toBeTruthy();
+  });
+
+  it("asks before it stops by force, and does nothing when that is refused", async () => {
+    const sent = show({ doing: "stopping", until: inSeconds(20), sessions: WORKING });
+    expect(screen.getByText(/2 sessions still commit their work: \d+ seconds left/)).toBeTruthy();
+    press("Force stop");
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/2 Claude Code sessions at work are ended at once/)).toBeTruthy();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(sent()).toEqual([]);
+    press("Force stop");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Force stop" }));
+    await waitFor(() => expect(sent()).toEqual([["force-stop", undefined]]));
+  });
+
+  it.each([true, false])("tells everybody why it stopped, and an admin what to do (%s)", (admin) => {
+    const about = { why: "the folder of the repository is not there: /work/shop" };
+    show({ reason: "copy", about: admin ? about : {} }, { admin });
+    expect(screen.getByText("The repository cannot be read")).toBeTruthy();
+    expect(screen.queryByText(/\/work\/shop/) !== null).toBe(admin);
+    expect(screen.queryByText(/then start again/) !== null).toBe(admin);
+  });
+
+  it("knows no reason it was not told of, and still says something", () => {
+    show({ reason: "something new" });
+    expect(screen.getByText("Orbit ended by itself several times")).toBeTruthy();
+  });
+
+  it("asks whether another folder is the same repository", async () => {
+    const sent = show({ reason: "folder", about: { was: "/old/shop", now: "/new/shop" } });
+    expect(screen.getByText("/old/shop")).toBeTruthy();
+    press("Another one, begin anew");
+    await waitFor(() => expect(sent()).toEqual([["start", { folder: "new" }]]));
+  });
+
+  it("goes on without branches, with their commits and what was decided before", async () => {
+    const branches = { "orylunex/task-12": "abc" };
+    const sent = show({ reason: "branches", about: { branches, copy: "/my copy", folder: "same" } });
+    expect(screen.getByText(/git push '\/my copy' HEAD$/)).toBeTruthy();
+    press("Go on without them");
+    await waitFor(() => expect(sent()).toEqual([["start", { without: branches, folder: "same" }]]));
+  });
+
+  const CODE = {
+    branch: "main",
+    commit: "1234567890abcdef",
+    at: 1_800_000_000,
+    copy_path: "/home/me/.orylunex-workspaces/3/repository",
+    milestones: [
+      {
+        task: 12,
+        branch: "orylunex/m-12",
+        commit: "a".repeat(40),
+        base: "b".repeat(40),
+        ci: [".github/workflows/ci.yml"],
+      },
+    ],
+  };
+
+  it("gives an admin the commands for a finished milestone, by its commit", async () => {
+    show({ code: CODE });
+    expect(await screen.findByText("Pay by card")).toBeTruthy();
+    const commands = `git fetch ${CODE.copy_path} +refs/heads/orylunex/m-12:refs/remotes/orbit/m-12`;
+    expect(screen.getByText((text) => text.startsWith(commands))).toBeTruthy();
+    expect(screen.getByText("git switch main && git merge aaaaaaaaaaaa")).toBeTruthy();
+    expect(screen.getByText(/ci\.yml/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Fetch now" })).toBeNull(); // nothing runs that could
+  });
+
+  it("names a member the milestone, and sends them to an admin for its code", () => {
+    show({ code: { ...CODE, copy_path: "" } }, { admin: false });
+    expect(screen.getByText("Ask an admin for its code.")).toBeTruthy();
+    expect(screen.queryByText(/git /)).toBeNull();
+  });
+
+  it("restarts for a changed configuration, and looks again at a repository it could not read", async () => {
+    const unread = { since: 1_800_000_000, why: "/work/shop is gone", reason: "folder" };
+    const sent = show({ doing: "running", changed: true, unread, code: CODE });
+    expect(screen.getByText(/\/work\/shop is gone/)).toBeTruthy();
+    press("Restart");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Fetch now" }).disabled).toBe(false),
+    );
+    press("Fetch now");
+    await waitFor(() => expect(sent().map(([name]) => name)).toEqual(["restart", "fetch"]));
+  });
+
+  it("shows nothing old when the service does not answer", () => {
+    show({ away: "away", wanted: true, reason: "login" });
+    expect(screen.getByText("The orbit service does not answer")).toBeTruthy();
+    expect(screen.getByText("orylunex service status")).toBeTruthy();
+    expect(screen.queryByText("Stopped")).toBeNull();
+  });
+
+  it("says why a command was refused", async () => {
+    show({}, { after: () => ({ status: 409, body: { detail: "x", code: "orbit_not_ready", missing: "pm" } }) });
+    press("Start");
+    expect((await screen.findByRole("alert")).textContent).toContain("The project has no PM agent.");
+  });
+});
+
+it("quotes a path for a terminal", () => {
+  expect(quoted("/work/shop")).toBe("/work/shop");
+  expect(quoted("/it's here")).toBe("'/it'\\''s here'");
+});

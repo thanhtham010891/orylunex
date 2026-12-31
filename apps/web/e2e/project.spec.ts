@@ -79,8 +79,8 @@ test("an admin writes the configuration of orbit, is led to what is wrong, and a
   const project = (await (await request.post("/api/projects", { data: { name: `Orbit ${Date.now()}` } })).json()) as {
     id: number;
   };
-  await page.goto(`/projects/${project.id}/orbit/configuration`);
-  const text = page.getByRole("textbox", { name: "Configuration" });
+  await page.goto(`/projects/${project.id}/orbit#configuration`);
+  const text = page.getByRole("textbox", { name: "orbit.toml" });
   await text.fill('repository = "https://me:hunter2@host/shop.git"\nbase_branch = "main"\nchek = "npm test"\n');
   await page.getByRole("button", { name: "Save" }).click();
   const wrong = page.getByRole("alert").filter({ hasText: "Not saved" });

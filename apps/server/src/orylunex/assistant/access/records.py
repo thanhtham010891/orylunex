@@ -23,9 +23,10 @@ Reopened, it goes on there."""
 
 
 class RunnerRecords:
-    def __init__(self, features: Features, view: MemberView):
+    def __init__(self, features: Features, view: MemberView, orbit_id: int | None = None):
         self._f = features
         self._view = view
+        self._orbit_id = orbit_id
 
     @property
     def _me(self) -> int:
@@ -49,7 +50,7 @@ class RunnerRecords:
             if task.type == TaskType.MILESTONE:  # what it says was agreed with a person
                 raise not_found("Task", task_id)
             self._f.work.opened(task_id)
-        session, token = self._f.callers.open(self._me, actor_id, project_id, kind, task_id)
+        session, token = self._f.callers.open(self._me, actor_id, project_id, kind, task_id, self._orbit_id)
         text = text_of(agent.name, code, task_id)
         return {"session": session, "agent": agent.public_id, "token": token, "seconds": SECONDS, "text": text}
 

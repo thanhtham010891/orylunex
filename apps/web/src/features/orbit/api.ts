@@ -1,7 +1,37 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, json, send } from "../../shared/api/http";
 import { keys, useInvalidateAll } from "../../shared/api/keys";
-import type { Note, OrbitConfiguration } from "./types";
+import type { Decided, Note, Orbit, OrbitCommand, OrbitConfiguration } from "./types";
+
+/** How often an open page asks what orbit does. */
+const STATE_EVERY_MS = 2_000;
+
+/** What orbit does now. `watched`: asked again and again, by the page that shows it. */
+export const useOrbit = (project: number, { watched }: { watched: boolean }) =>
+  useQuery({
+    queryKey: keys.orbit(project),
+    queryFn: ({ signal }) => json<Orbit>(`/api/projects/${project}/orbit`, { signal }),
+    refetchInterval: watched && STATE_EVERY_MS,
+  });
+
+/** Tells orbit something; the answer is its state after that. */
+export function useOrbitCommand(project: number) {
+  const client = useQueryClient();
+  const key = keys.orbit(project);
+  return useMutation({
+    mutationFn: ({ name, decided }: { name: OrbitCommand; decided?: Decided }) =>
+      json<Orbit>(
+        `/api/projects/${project}/orbit/${name}`,
+        send("POST", name === "start" ? (decided ?? {}) : undefined),
+      ),
+    onSuccess: async (orbit) => {
+      await client.cancelQueries({ queryKey: key }); // asked before the command: it would show the state before it
+      client.setQueryData(key, orbit);
+    },
+    onError: () => client.invalidateQueries({ queryKey: key }),
+    onSettled: () => void client.invalidateQueries({ queryKey: keys.projectHistory(project) }),
+  });
+}
 
 const path = (project: number) => `/api/projects/${project}/orbit/configuration`;
 const of = (project: number, answer: Promise<Omit<OrbitConfiguration, "id">>): Promise<OrbitConfiguration> =>

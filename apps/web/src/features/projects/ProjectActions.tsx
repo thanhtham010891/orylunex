@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { formatDateTime } from "../../shared/lib/format";
 import { Icon } from "../../shared/ui/Icon";
 import { useActionToast } from "../../shared/ui/Toast";
@@ -9,8 +9,16 @@ import type { Project } from "./types";
 const ROW = "flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-6";
 
 /** What a project's settings do at once, with nothing to save: pausing its agents, and deleting it.
- * `canDelete`: whether to offer the delete. */
-export function ProjectActions({ project, canDelete }: { project: Project; canDelete: boolean }) {
+ * `canDelete`: whether to offer the delete. `leaves`: what a delete leaves behind, said before it. */
+export function ProjectActions({
+  project,
+  canDelete,
+  leaves,
+}: {
+  project: Project;
+  canDelete: boolean;
+  leaves?: ReactNode;
+}) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const setPaused = useSetAgentsPaused();
   const { run } = useActionToast();
@@ -62,7 +70,9 @@ export function ProjectActions({ project, canDelete }: { project: Project; canDe
           </section>
         )}
       </div>
-      <DeleteProjectDialog project={project} open={confirmDelete} onClose={() => setConfirmDelete(false)} />
+      <DeleteProjectDialog project={project} open={confirmDelete} onClose={() => setConfirmDelete(false)}>
+        {confirmDelete && leaves}
+      </DeleteProjectDialog>
     </>
   );
 }

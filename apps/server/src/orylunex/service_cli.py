@@ -5,19 +5,31 @@ import argparse
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import closing, suppress
 from pathlib import Path
 
-from orylunex import config, config_file
+from orylunex import config_file
 from orylunex.accounts.repository import AccountRepository
 from orylunex.accounts.service import AccountService
 from orylunex.actors.repository import ActorRepository
-from orylunex.background.system import MCP, RETRY_SECONDS, WEB, Manager, NotOursError, ServiceError, Unit, environment
+from orylunex.background.system import (
+    MCP,
+    ORBIT,
+    WEB,
+    Manager,
+    ServiceError,
+    Unit,
+    environment,
+)
 from orylunex.config_cli import choose_database
 from orylunex.core.db import Database, DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.files import why_no_database
 from orylunex.core.text import in_columns
+from orylunex.service_orbit import add as add_orbit
+from orylunex.service_orbit import answers as orbit_answers
+from orylunex.service_orbit import check_socket, say_stop, turn_off
+from orylunex.service_orbit import start as start_orbit
 from orylunex.service_parts import (
     NAMES,
     UNSEEN,
@@ -35,13 +47,10 @@ from orylunex.service_parts import (
     system_manager,
     whole,
 )
+from orylunex.service_status import Installed, add_mcp, check_named, how_to_add_mcp, installed, is_there, runs, status
 
-NONE = "there is no service. To make one: orylunex service install"
 MCP_FAILED = 3
 """The exit code when the web app runs and only the MCP server does not. `orylunex upgrade` reads it."""
-
-Installed = list[tuple[Manager, Unit]]
-"""The parts there are, the web app first."""
 
 
 def add_service_command(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
@@ -64,6 +73,7 @@ def add_service_command(sub: "argparse._SubParsersAction[argparse.ArgumentParser
         help="Run the MCP server in the background too, which AI agents and orylunex orbit use. One that is there"
         " already is kept, also without this option",
     )
+    install.add_argument("--orbit", action="store_true", help=argparse.SUPPRESS)  # told once the web app has its page
     add(
         "status",
         "What runs, where, and on which database (exit code 1: something installed does not run or answer)",
@@ -78,10 +88,10 @@ def add_service_command(sub: "argparse._SubParsersAction[argparse.ArgumentParser
 
 def run_service_command(args: argparse.Namespace) -> int:
     try:
-        web, mcp = system_manager(WEB), system_manager(MCP)
-        web.check()
-        mcp.check()
-        return COMMANDS[args.service_command](args, web, mcp)
+        web, mcp, orbit = system_manager(WEB), system_manager(MCP), system_manager(ORBIT)
+        for manager in (web, mcp, orbit):
+            manager.check()
+        return COMMANDS[args.service_command](args, web, mcp, orbit)
     except ServiceError as exc:
         say_error(exc)
         return 1
@@ -94,7 +104,17 @@ def say_error(exc: ServiceError) -> None:
     print(f"Error: {exc}", file=sys.stderr)
 
 
-def install(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
+def install(args: argparse.Namespace, web: Manager, mcp: Manager, orbit: Manager) -> int:
+    if args.orbit:
+        args.mcp = True  # its teams ask the MCP server for their work
+        check_socket()
+    has_orbit = is_there(orbit, other=args.orbit)
+    code = install_two(args, web, mcp, [orbit] if has_orbit else [])
+    return (add_orbit(orbit, whole(args.db)) or code) if has_orbit or args.orbit else code
+
+
+def install_two(args: argparse.Namespace, web: Manager, mcp: Manager, also: list[Manager]) -> int:
+    """`also`: what stops with them, and starts again after them."""
     choose_database(args)
     db = whole(args.db)
     refused = why_no_database(db)
@@ -129,13 +149,14 @@ def install(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
             mcp.write(agents.unit)
     except ServiceError as exc:
         raise ServiceError(f"{exc}. What runs goes on" if runs(web) or runs(mcp) else str(exc)) from None
-    stop_to_start([web, mcp] if has_mcp else [web])
+    stop_to_start([web, *([mcp] if has_mcp else []), *also])
     failed = None
     try:
         answers = started(app, "Orylunex runs in the background")
     except (ServiceError, KeyboardInterrupt) as exc:
         if has_mcp:
             start_later(agents)
+        start_quietly(also)
         if adds and isinstance(exc, ServiceError):
             raise ServiceError(f"{exc}\n\nThe MCP server was not added. Once Orylunex runs: {add_mcp(db)}") from None
         raise
@@ -170,7 +191,16 @@ def has_admin(db: Path) -> bool:
         return False
 
 
-def start(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
+def start(args: argparse.Namespace, web: Manager, mcp: Manager, orbit: Manager) -> int:
+    code = start_two(args, web, mcp)
+    unit = orbit.installed() if is_there(orbit) else None
+    if unit is None or (orbit.pid() is not None and not orbit_answers(unit.db)):
+        return code
+    failed = start_orbit(orbit, unit.db)  # also without the MCP server: it waits for that
+    return code or failed
+
+
+def start_two(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
     services = read(installed(args, web, mcp))
     idle = [service for service in services if service.manager.pid() is None]
     if idle and idle[0].part == WEB:
@@ -194,87 +224,34 @@ def start(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
     return code
 
 
-def restart(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
-    services = read(installed(args, web, mcp))  # a mistake in the file is said here, and what runs goes on
+def restart(args: argparse.Namespace, web: Manager, mcp: Manager, orbit: Manager) -> int:
+    services = read(installed(args, web, mcp, orbit))  # a mistake in the file is said here, and what runs goes on
     if len(services) > 1:
         check_apart(services[0].file)
     stop_to_start([service.manager for service in services])
-    return bring_up(services, "restarted")
+    teams = [service for service in services if service.part == ORBIT]
+    try:
+        code = bring_up(services, "restarted")
+    except (ServiceError, KeyboardInterrupt):
+        start_quietly([service.manager for service in teams])
+        raise
+    return max([code, *(start_orbit(service.manager, service.unit.db) for service in teams)])
 
 
-def stop(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
-    units = dict(installed(args, web, mcp))
-    there = [manager for manager in (web, mcp) if is_there(manager)]
+def stop(args: argparse.Namespace, web: Manager, mcp: Manager, orbit: Manager) -> int:
+    units = dict(installed(args, web, mcp, orbit))
+    there = [manager for manager in (web, mcp, orbit) if is_there(manager)]
     stop_all(there)
     print("Orylunex is stopped. To start it: orylunex service start")
     if len(units) < len(there):
-        option = " --mcp" if mcp in there else ""
+        option = " --orbit" if orbit in there else " --mcp" if mcp in there else ""
         db = next(iter(units.values())).db
         print(f"The file of a part is gone. To have it again: orylunex{named(db)} service install{option}")
     return 0
 
 
-def status(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
-    found = installed(args, web, mcp)
-    units = dict(found)
-    first = found[0][1].db
-    parts, notes, good = [], [], web in units
-    names = {web: "Web app", mcp: "MCP server"}
-    for manager, name in names.items():
-        unit = units.get(manager)
-        state, note = state_of(manager, unit) if unit else absent(manager, first)
-        parts.append((name, state, "" if unit is None else where(manager, unit)))
-        notes += [note] * bool(note)
-        good = good and (unit is None or (state.startswith("running") and not note))
-        if unit is not None and unit.db != first:
-            notes.append(f"The MCP server is on another database, {unit.db}. To give it this one: {add_mcp(first)}")
-    files = [("File" if i == 0 else "", str(manager.file)) for i, manager in enumerate(units)]
-    print(f"{in_columns(parts)}\n\n{in_columns([('Database', str(first)), *files])}\n")
-    begins = {manager: manager.starting() for manager in units}
-    if len(set(begins.values())) > 1:
-        begins = {manager: f"{names[manager]}: {said}" for manager, said in begins.items()}
-    print("\n".join(dict.fromkeys([*notes, *begins.values()])))
-    return 0 if good else 1
-
-
-def where(manager: Manager, unit: Unit) -> str:
-    try:
-        return address(manager.part, config_file.read(unit.db))
-    except config.SettingError as exc:
-        return f"unknown: {exc}"
-
-
-def state_of(manager: Manager, unit: Unit) -> tuple[str, str]:
-    """A word or two for the table, and what there is to say of it below."""
-    pid = manager.pid()
-    if pid is not None:
-        with suppress(config.SettingError):  # said where its address is
-            if note := no_answer(manager.part, config_file.read(unit.db)):
-                return f"running, process {pid}, no answer", f"{note}."
-        return f"running, process {pid}", ""
-    if manager.retrying():
-        again = f"the system tries again every {RETRY_SECONDS} seconds. orylunex service logs says why"
-        return "failed", f"{NAMES[manager.part]} failed: {again}"
-    return "stopped", "To start what is stopped: orylunex service start"
-
-
-def absent(manager: Manager, db: Path) -> tuple[str, str]:
-    """The same for a part that is not installed."""
-    try:
-        if is_there(manager, other=True):
-            return "running, file is gone", f"To give it its file again: orylunex{named(db)} service install"
-    except NotOursError as exc:
-        return "not installed", f"{exc}."
-    if manager.part == WEB:
-        return "not installed", f"To have the web app in the background: orylunex{named(db)} service install"
-    with suppress(config.SettingError):
-        if is_mcp_server(config_file.read(db)):
-            return "in a terminal", f"To have the MCP server in the background, stop it there, then: {add_mcp(db)}"
-    return "not installed", how_to_add_mcp(db)
-
-
-def logs(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
-    managers = [manager for manager, _ in installed(args, web, mcp)]
+def logs(args: argparse.Namespace, web: Manager, mcp: Manager, orbit: Manager) -> int:
+    managers = [manager for manager, _ in installed(args, web, mcp, orbit)]
     command = managers[0].logs_command([manager.part for manager in managers], follow=args.follow)
     try:
         return subprocess.run(command, check=False, env=environment()).returncode
@@ -284,11 +261,11 @@ def logs(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
         raise ServiceError(f"the log cannot be shown: {exc.strerror}") from None
 
 
-def uninstall(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
+def uninstall(args: argparse.Namespace, web: Manager, mcp: Manager, orbit: Manager) -> int:
     """Everything there is, also one whose file is gone and that goes on. One that stays does not keep the other."""
     there: list[tuple[Manager, Unit | None]] = []
     stays = []
-    for manager in (mcp, web):
+    for manager in (orbit, mcp, web):
         try:
             unit = manager.installed()
             if unit is not None or runs(manager):
@@ -301,14 +278,18 @@ def uninstall(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
     removed = []
     for manager, _ in there:
         try:
+            if manager is orbit:
+                say_stop(orbit)
             manager.remove()
             removed.append(NAMES[manager.part])
         except ServiceError as exc:
             stays.append(f"{NAMES[manager.part]} is still in the background: {exc}")
     if removed:
         data = f"The data stays: {dbs[0]}" if dbs else "The data stays"
-        names = " and ".join(reversed(removed)).replace("and The", "and the")
-        print(f"Removed from the background: {names}. {data}", flush=True)
+        names = ", ".join(reversed(removed)).replace(", The", ", the")
+        print(f"Removed from the background: {' and '.join(names.rsplit(', ', 1))}. {data}", flush=True)
+    if NAMES[ORBIT] in removed and dbs:
+        turn_off(dbs[0])
     if stays:
         raise ServiceError("\n".join(stays))
     if not removed:
@@ -316,7 +297,7 @@ def uninstall(args: argparse.Namespace, web: Manager, mcp: Manager) -> int:
     return 0
 
 
-COMMANDS: dict[str, Callable[[argparse.Namespace, Manager, Manager], int]] = {
+COMMANDS: dict[str, Callable[[argparse.Namespace, Manager, Manager, Manager], int]] = {
     "install": install,
     "start": start,
     "restart": restart,
@@ -327,54 +308,18 @@ COMMANDS: dict[str, Callable[[argparse.Namespace, Manager, Manager], int]] = {
 }
 
 
-def installed(args: argparse.Namespace, web: Manager, mcp: Manager) -> Installed:
-    """What there is. Its database is the one it was made for, whatever ORYLUNEX_DB says now. Somebody else's file in
-    the place of the MCP server is no reason to leave the web app: `status` and `install --mcp` say it."""
-    found = []
-    for manager in (web, mcp):
-        try:
-            unit = manager.installed()
-        except NotOursError:
-            if manager is web:
-                raise
-            continue
-        if unit is not None:
-            found.append((manager, unit))
-    if not found:
-        raise ServiceError(NONE)
-    check_named(args, found[0][1].db)
-    return found
-
-
-def check_named(args: argparse.Namespace, db: Path) -> None:
-    if args.db is not None and whole(args.db) != db:
-        raise ServiceError(f"the service runs {db}, not {whole(args.db)}")
-
-
 def read(found: Installed) -> list[Service]:
     return [Service(manager, unit, config_file.read(unit.db)) for manager, unit in found]
 
 
-def is_there(manager: Manager, *, other: bool = False) -> bool:
-    """Whether this part is in the system, also one whose file is gone and that goes on. Somebody else's file is no
-    part; `other`: it is raised."""
-    try:
-        return manager.installed() is not None or runs(manager)
-    except NotOursError:
-        if other:
-            raise
-        return False
-
-
-def runs(manager: Manager) -> bool:
-    return manager.pid() is not None or manager.retrying()
-
-
 def stop_all(managers: list[Manager]) -> None:
-    """The MCP server first, which uses what the web app has. Each is tried, then it raises what was refused."""
+    """The last first: orbit uses the MCP server, which uses what the web app has. Each is tried, then it raises what
+    was refused."""
     refused = []
     for manager in reversed(managers):
         try:
+            if manager.part == ORBIT:
+                say_stop(manager)
             manager.stop()
         except ServiceError as exc:
             refused.append(str(exc))
@@ -449,14 +394,13 @@ def start_later(agents: Service) -> bool:
     return True
 
 
+def start_quietly(managers: Sequence[Manager]) -> None:
+    """Beside something that failed, which is what is said."""
+    for manager in managers:
+        with suppress(ServiceError):
+            manager.start()
+
+
 def mcp_failed(exc: ServiceError) -> int:
     say_error(exc)
     return MCP_FAILED
-
-
-def how_to_add_mcp(db: Path) -> str:
-    return f"The MCP server for AI agents can run in the background too, instead of in a terminal: {add_mcp(db)}"
-
-
-def add_mcp(db: Path) -> str:
-    return f"orylunex{named(db)} service install --mcp"

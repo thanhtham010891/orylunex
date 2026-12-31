@@ -4,7 +4,7 @@ the group alone does not name them all."""
 import os
 import signal
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from types import MappingProxyType
@@ -42,6 +42,18 @@ def whole_paths(path: str) -> str:
 def started_at(pid: int) -> str:
     """When a process began, as `ps` says it: with its id, it names one process. Empty when it is gone."""
     return "".join(_ps("-o", "lstart=", "-p", str(pid))).strip()
+
+
+def states(pids: Iterable[int]) -> dict[int, str]:
+    """What `ps` calls the state of each that is there: `T` stopped, `Z` ended while nobody asked how, or another."""
+    found: dict[int, str] = {}
+    if not (asked := ",".join(map(str, pids))):
+        return found
+    for line in _ps("-o", "pid=,stat=", "-p", asked):
+        pid, _, state = line.strip().partition(" ")
+        if pid.isdecimal():
+            found[int(pid)] = state.strip()[:1]
+    return found
 
 
 def this_one() -> str:

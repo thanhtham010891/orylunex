@@ -455,6 +455,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/orbit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** State */
+    get: operations["state_api_projects__project_id__orbit_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/orbit-file": {
     parameters: {
       query?: never;
@@ -492,6 +509,106 @@ export interface paths {
      */
     put: operations["configure_api_projects__project_id__orbit_configuration_put"];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/orbit/fetch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Fetch
+     * @description Looks for new commits of the base branch now.
+     */
+    post: operations["fetch_api_projects__project_id__orbit_fetch_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/orbit/force-stop": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Force Stop
+     * @description Ends everything it started, at once.
+     */
+    post: operations["force_stop_api_projects__project_id__orbit_force_stop_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/orbit/restart": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Restart
+     * @description Stop, and start with the configuration as it is now. Nothing stops when a start would be refused.
+     */
+    post: operations["restart_api_projects__project_id__orbit_restart_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/orbit/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start
+     * @description 409 `orbit_not_ready` with what is `missing`. One that is on already stays as it is.
+     */
+    post: operations["start_api_projects__project_id__orbit_start_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/orbit/stop": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Stop
+     * @description The sessions have 30 seconds to commit. Also while it starts, or waits to start again.
+     */
+    post: operations["stop_api_projects__project_id__orbit_stop_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2002,6 +2119,23 @@ export interface components {
       /** Title */
       title: string;
     };
+    /**
+     * CodeOut
+     * @description The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy of the
+     *     repository is, and the milestones that are only there; others get their tasks alone.
+     */
+    CodeOut: {
+      /** At */
+      at: number;
+      /** Branch */
+      branch: string;
+      /** Commit */
+      commit: string;
+      /** Copy Path */
+      copy_path: string;
+      /** Milestones */
+      milestones: components["schemas"]["MilestoneOut"][];
+    };
     /** CommentCreate */
     CommentCreate: {
       /**
@@ -2374,6 +2508,23 @@ export interface components {
       mentions: components["schemas"]["MentionedTaskOut"][];
     };
     /**
+     * MilestoneOut
+     * @description A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of
+     *     a CI that it changes, which run once it is pushed.
+     */
+    MilestoneOut: {
+      /** Base */
+      base: string;
+      /** Branch */
+      branch: string;
+      /** Ci */
+      ci: string[];
+      /** Commit */
+      commit: string;
+      /** Task */
+      task: number;
+    };
+    /**
      * NewLinkOut
      * @description `url_path`: the link without this server's address, its secret after `#`: given this once.
      */
@@ -2438,6 +2589,66 @@ export interface components {
        * @default
        */
       setup: string;
+    };
+    /**
+     * OrbitOut
+     * @description `installed`: this machine may run orbits; else nothing here can be started. `away`: why its program does not
+     *     answer, and then nothing is known of the orbit. `missing`: what a start needs first, `configuration` or `pm`.
+     *     `changed`: the configuration is another one than what runs was started with. `reason`: the code of why it stopped by
+     *     itself, and `about` what an admin has to know of that.
+     */
+    OrbitOut: {
+      /** About */
+      about: {
+        [key: string]: unknown;
+      };
+      /** At */
+      at: string | null;
+      /**
+       * Away
+       * @enum {string}
+       */
+      away: "" | "away" | "version" | "database";
+      by: components["schemas"]["EditorOut"] | null;
+      /** Changed */
+      changed: boolean;
+      code: components["schemas"]["CodeOut"] | null;
+      /**
+       * Doing
+       * @enum {string}
+       */
+      doing: "off" | "starting" | "running" | "waiting" | "restarting" | "stopping" | "forcing";
+      /** Installed */
+      installed: boolean;
+      /**
+       * Missing
+       * @enum {string}
+       */
+      missing: "" | "configuration" | "pm";
+      /** Paused */
+      paused: boolean;
+      /** Reason */
+      reason: string;
+      /** Sessions */
+      sessions: components["schemas"]["WorkingOut"][];
+      /** Silent */
+      silent: boolean;
+      /** Step */
+      step: string;
+      /** Unread */
+      unread: {
+        [key: string]: unknown;
+      };
+      /** Until */
+      until: number | null;
+      /** Usage */
+      usage: {
+        [key: string]: components["schemas"]["UsageOut"];
+      };
+      /** Waits */
+      waits: string;
+      /** Wanted */
+      wanted: boolean;
     };
     /**
      * OrgSettingsOut
@@ -2675,7 +2886,14 @@ export interface components {
        * Type
        * @enum {string}
        */
-      type: "brief_changed" | "agents_paused" | "agents_resumed" | "orbit_configured";
+      type:
+        | "brief_changed"
+        | "agents_paused"
+        | "agents_resumed"
+        | "orbit_configured"
+        | "orbit_started"
+        | "orbit_stopped"
+        | "orbit_force_stopped";
       /** Via */
       via: ("assistant" | "scheduler") | null;
     };
@@ -3302,6 +3520,19 @@ export interface components {
       person: components["schemas"]["PersonOut"];
     };
     /**
+     * StartIn
+     * @description What an admin decided about the reason of the last stop. `folder`: the repository that is named now is the `same`
+     *     one, moved, or a `new` one. `without`: branches that are gone, as the reason named them, with their commits.
+     */
+    StartIn: {
+      /** Folder */
+      folder?: ("same" | "new") | null;
+      /** Without */
+      without?: {
+        [key: string]: string;
+      } | null;
+    };
+    /**
      * State
      * @enum {string}
      */
@@ -3876,6 +4107,16 @@ export interface components {
       title: string;
       type: components["schemas"]["TaskType"];
     };
+    /**
+     * UsageOut
+     * @description Of a window of the Claude account: percent used, and until when, in seconds since 1970.
+     */
+    UsageOut: {
+      /** Until */
+      until: number | null;
+      /** Used */
+      used: number | null;
+    };
     /** ValidationError */
     ValidationError: {
       /** Context */
@@ -3898,6 +4139,16 @@ export interface components {
       project: number | null;
       /** Waiting */
       waiting: number;
+    };
+    /**
+     * WorkingOut
+     * @description Somebody at work now. `task` is None for the PM.
+     */
+    WorkingOut: {
+      /** Agent */
+      agent: string;
+      /** Task */
+      task: number | null;
     };
   };
   responses: never;
@@ -4738,6 +4989,37 @@ export interface operations {
       };
     };
   };
+  state_api_projects__project_id__orbit_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrbitOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   orbit_file_api_projects__project_id__orbit_file_post: {
     parameters: {
       query?: never;
@@ -4826,6 +5108,165 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ConfigurationOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  fetch_api_projects__project_id__orbit_fetch_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrbitOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  force_stop_api_projects__project_id__orbit_force_stop_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrbitOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restart_api_projects__project_id__orbit_restart_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrbitOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_api_projects__project_id__orbit_start_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrbitOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  stop_api_projects__project_id__orbit_stop_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrbitOut"];
         };
       };
       /** @description Validation Error */

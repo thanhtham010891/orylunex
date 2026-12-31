@@ -131,6 +131,8 @@ class AgentSession:
         self.membership = membership
         self.of_a_runner = caller.session is not None
         """Its token is one session's, which a runner opened: good for the tools, not for the runner's own routes."""
+        self.of_an_orbit = caller.orbit is not None
+        """Its token is that of a project's orbit: good for the runner's routes, not for the tools."""
         # The one task this session works on, as its token says.
         self.scope = caller.session.task_id if caller.session is not None else None
         self.tool_called = False  # set by the MCP server, whatever the tool answers: presence notes it after (http.py)
@@ -178,6 +180,8 @@ class AgentSession:
         return self._answer(name, arguments, internal=True).text
 
     def _answer(self, name: str, arguments: dict[str, Any], *, internal: bool) -> Answer:
+        if self.of_an_orbit and not internal:
+            raise NotAllowedError("The token of an orbit opens no tool")
         try:
             return self._toolbox.call(name, arguments, scope=self.scope, internal=internal)
         except UpgradedError:
@@ -202,9 +206,9 @@ class AgentGateway:
         self.maximum = maximum
         self._features = features
         self._clock = clock
-        # Per token, an agent's own or a session's: the objects built for it, under the key they were built for, the
-        # last used at the end. Never shared: the end of one session must not cut another off.
-        self._built: OrderedDict[tuple[int, int | None], tuple[tuple[Any, ...], Toolbox]] = OrderedDict()
+        # Per token, an agent's own, a session's or an orbit's: the objects built for it, under the key they were
+        # built for, the last used at the end. Never shared: the end of one session must not cut another off.
+        self._built: OrderedDict[tuple[int, int | None, int | None], tuple[tuple[Any, ...], Toolbox]] = OrderedDict()
 
     def _callers(self, db: Database) -> CallerService:
         return CallerService(SessionTokenRepository(db), ActorService(ActorRepository(db)), self._clock)
@@ -232,14 +236,15 @@ class AgentGateway:
 
     def _toolbox(self, db: Database, caller: Caller, membership: Membership, credentials: Credentials) -> Toolbox:
         agent, session = caller.agent, caller.session.id if caller.session is not None else None
-        key, place = (*membership.key, id(db)), (agent.id, session)
+        orbit = caller.orbit.id if caller.orbit is not None else None
+        key, place = (*membership.key, id(db)), (agent.id, session, orbit)
         built = self._built.get(place)
         if built is not None and built[0] == key:
             self._built.move_to_end(place)
             return built[1]
         features = self._features(db, agent)
         ledger = ChangeLedger(db, self.maximum, features.settings.today, session)
-        access = Access(features, SeenMarks(db, features.clock), ledger.left, caller.session)
+        access = Access(features, SeenMarks(db, features.clock), ledger.left, caller.session, orbit)
 
         def membership_now() -> Membership:
             """Inside each call's transaction: the caller authenticated again (its session may have ended, or its

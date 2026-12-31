@@ -29,10 +29,17 @@ class Part:
     """Its files and its log are named after it."""
     title: str
     command: tuple[str, ...]
+    stops_within: int = 20
+    """Seconds the system gives it to end, before it kills it. The 5 of launchd are less than `serve` gives the requests
+    on their way."""
+    works: bool = False
+    """It runs the programs of other people's work: they are not slowed down as what is in the background is, the
+    system tells only the part itself to end, and one of them that takes all memory does not end the others."""
 
 
 WEB = Part("orylunex", "Orylunex", ("serve",))
 MCP = Part("orylunex-mcp", "Orylunex, the MCP server for AI agents", ("mcp", "--transport", "http"))
+ORBIT = Part("orylunex-orbit", "Orylunex, the teams of orbit", ("orbits",), stops_within=90, works=True)
 
 
 @dataclass(frozen=True)

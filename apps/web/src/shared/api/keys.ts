@@ -84,6 +84,8 @@ export const keys = {
   agentSettings: ["agents", "settings"] as const,
   /** A project's PM, the teammates it made and what an admin allows it, in the project's settings. */
   projectTeam: (project: number) => ["project-team", project] as const,
+  /** What a project's orbit does, asked again and again by its page. */
+  orbit: (project: number) => ["orbit", project] as const,
   /** The configuration of a project's orbit, for admins. */
   orbitConfiguration: (project: number) => ["orbit-configuration", project] as const,
   /** Every actor and its work, on the Activity page. */
@@ -130,6 +132,7 @@ const IN_BACKGROUND = new Set<string>([
   "presence",
   "agent-sessions",
   "session-steps",
+  "orbit",
   "activity",
 ]);
 

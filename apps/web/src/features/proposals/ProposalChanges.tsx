@@ -17,6 +17,7 @@ import {
   type TaskOfProposal,
   titlesOf,
 } from "./describe";
+import { MilestoneCode } from "../orbit";
 import type { Change, PlanOutcome, ProjectOfProposals, ProposalDetail } from "./types";
 
 type Titles = Map<string, string>;
@@ -44,7 +45,12 @@ export function ProposalChanges({ proposal, project }: { proposal: ProposalDetai
               {ofProject(group) ? (
                 <ProjectChanges group={group} />
               ) : (
-                <TaskChanges changes={group.changes} titles={titles} finished={finishes(group.changes, project)} />
+                <TaskChanges
+                  changes={group.changes}
+                  titles={titles}
+                  finished={finishes(group.changes, project)}
+                  project={proposal.project_id}
+                />
               )}
             </li>
           ))}
@@ -130,7 +136,17 @@ function PlanSummary({ plan, titles }: { plan: PlanOutcome; titles: Titles }) {
 }
 
 /** All that happens to one task: a new one with its fields in one line, or each field with the value before and after. */
-function TaskChanges({ changes, titles, finished }: { changes: Change[]; titles: Titles; finished: boolean }) {
+function TaskChanges({
+  changes,
+  titles,
+  finished,
+  project,
+}: {
+  changes: Change[];
+  titles: Titles;
+  finished: boolean;
+  project: number;
+}) {
   const [first] = changes;
   if (!first) return null;
   const made = changes.some((c) => c.act === "make");
@@ -167,11 +183,17 @@ function TaskChanges({ changes, titles, finished }: { changes: Change[]; titles:
           </p>
         ))}
       {finished && first.milestone && first.task && (
-        <p className="text-muted">
-          If orylunex orbit works on it, its code is on the branch{" "}
-          <code className="font-mono text-xs break-all">orylunex/m-{first.task}</code>: look at it, and merge it into
-          your base branch with a merge commit.
-        </p>
+        <MilestoneCode
+          project={project}
+          task={first.task}
+          otherwise={
+            <p className="text-muted">
+              If orylunex orbit works on it, its code is on the branch{" "}
+              <code className="font-mono text-xs break-all">orylunex/m-{first.task}</code>: look at it, and merge it
+              into your base branch with a merge commit.
+            </p>
+          }
+        />
       )}
       {has("trash") && <p className="text-danger">Moves to the trash</p>}
       {has("attach") && <p className="text-fg-2">Gets a file</p>}

@@ -3,8 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { makeSession } from "../../features/account/testing";
 import { makeProject } from "../../features/projects/testing";
 import { keys } from "../../shared/api/keys";
+import { makeOrbit } from "../../features/orbit/testing";
 import { fakeApi, renderApp } from "../../shared/test/render";
-import { OrbitConfigurationPage } from "./OrbitPage";
+import { OrbitPage } from "./OrbitPage";
 
 const PATH = "/api/projects/1/orbit/configuration";
 const TEXT = 'repository = "/work/shop"\nbase_branch = "main"\n';
@@ -30,6 +31,7 @@ function open(put: (body: { text: string; version: number }) => unknown, first: 
   let now = first;
   const calls = fakeApi({
     "GET /api/projects/1": () => makeProject(),
+    "GET /api/projects/1/orbit": () => makeOrbit(),
     [`GET ${PATH}`]: () => now,
     [`PUT ${PATH}`]: ({ body }) => {
       const reply = put(body as { text: string; version: number });
@@ -37,15 +39,15 @@ function open(put: (body: { text: string; version: number }) => unknown, first: 
       return reply;
     },
   });
-  renderApp(<OrbitConfigurationPage />, {
-    route: "/projects/1/orbit/configuration",
-    path: "/projects/:projectId/orbit/configuration",
+  renderApp(<OrbitPage />, {
+    route: "/projects/1/orbit#configuration",
+    path: "/projects/:projectId/orbit",
     data: access ? [[keys.session, makeSession({ access })]] : [],
   });
   return calls;
 }
 
-const field = () => screen.findByLabelText<HTMLTextAreaElement>("Configuration");
+const field = () => screen.findByLabelText<HTMLTextAreaElement>("orbit.toml");
 const write = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
@@ -192,9 +194,10 @@ describe("the configuration of orbit", () => {
     expect(within(await screen.findByRole("alert")).getByText("old")).toBeTruthy();
   });
 
-  it("is not a member's to see, and asks the server for nothing", () => {
+  it("is not a member's to see: they read the state, and the server is not asked for it", async () => {
     const calls = open(() => SAVED, SAVED, "member");
-    expect(screen.getByText("Only an admin can do this.")).toBeTruthy();
-    expect(calls).toEqual([]);
+    expect(await screen.findByText("Off")).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(calls.map((c) => c.path)).not.toContain(PATH);
   });
 });

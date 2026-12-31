@@ -87,6 +87,8 @@ class ActorService:
         self._project_exists = project_exists
         self.leave_hooks: list[Callable[[int, int], None]] = []
         """Told of each (project id, actor id) an admin ends, in its transaction (services.py)."""
+        self.pm_guards: list[Callable[[int], None]] = []
+        """Each refuses, in the transaction, that a project loses its PM (services.py)."""
 
     def list(self) -> list[Actor]:
         return self._actors.list()
@@ -189,6 +191,11 @@ class ActorService:
             raise changed_by_someone(actor.name, actor)
         return actor
 
+    def _check_leads(self, project_ids: Iterable[int]) -> None:
+        for project_id in project_ids:
+            for guard in self.pm_guards:
+                guard(project_id)
+
     @unit_of_work
     def set_access(
         self,
@@ -202,8 +209,9 @@ class ActorService:
         project_roles = self._clean_access(projects, actor)
         if project_roles == actor.projects:
             return actor
-        saved = self._saved(public_id, self._actors.set_access(actor.id, actor.version, project_roles))
         ended = [p for p, r in actor.projects.items() if r == Role.PM.value and project_roles.get(p) != Role.PM.value]
+        self._check_leads(ended)
+        saved = self._saved(public_id, self._actors.set_access(actor.id, actor.version, project_roles))
         if ended:  # its tenure as PM ended there: what waited for it waits for the people, for good
             self._actors.escalate_questions_to(actor.id, ended, self._clock())
         for project_id in sorted(actor.projects.keys() - project_roles.keys()):
@@ -238,6 +246,8 @@ class ActorService:
         actor = self._edited(public_id, expected_version)
         if (actor.disabled_at is not None) == disabled:
             return actor
+        if disabled:
+            self._check_leads(p for p, r in actor.projects.items() if r == Role.PM.value)
         at = self._clock() if disabled else None
         saved = self._saved(public_id, self._actors.set_disabled(actor.id, actor.version, at))
         if at is not None:  # a disabled PM is no PM: what waited for it waits for the people, for good
@@ -251,5 +261,6 @@ class ActorService:
         actor = self.agent(public_id)
         if self._actors.has_traces(actor.id):
             raise AgentHasWorkError(f"{actor.name} has done some work: disable it instead (orylunex actor disable)")
+        self._check_leads(p for p, r in actor.projects.items() if r == Role.PM.value)
         self._actors.remove(actor.id)
         return actor

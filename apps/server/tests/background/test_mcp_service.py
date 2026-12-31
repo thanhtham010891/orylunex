@@ -17,7 +17,7 @@ from orylunex.accounts.repository import AccountRepository
 from orylunex.accounts.service import AccountService
 from orylunex.actors.repository import ActorRepository
 from orylunex.background import launchd, systemd
-from orylunex.background.system import MCP, WEB, ServiceError, Unit
+from orylunex.background.system import MCP, ORBIT, WEB, ServiceError, Unit
 from orylunex.cli import main
 from orylunex.core.db import Database
 
@@ -357,7 +357,7 @@ def test_ports_are_apart_when_the_addresses_are(org):
 
 
 def test_every_part_has_a_name():
-    assert service_parts.NAMES.keys() == {WEB, MCP}
+    assert service_parts.NAMES.keys() == {WEB, MCP, ORBIT}
 
 
 def test_somebody_else_s_file_of_that_name_is_no_reason_to_leave_the_web_app(fake, tmp_path, capsys):

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from orylunex import config, config_file
 from orylunex.background.launchd import Launchd
-from orylunex.background.system import MCP, RETRY_SECONDS, WEB, Manager, Part, ServiceError, Unit
+from orylunex.background.system import MCP, ORBIT, RETRY_SECONDS, WEB, Manager, Part, ServiceError, Unit
 from orylunex.background.systemd import Systemd
 from orylunex.core.files import lock_of, take
 
@@ -28,7 +28,7 @@ STARTED_WITHIN = 3.0  # seconds to wait for a process at all
 # What a session may hold: the services read config.toml, and their --db.
 UNSEEN = ("ORYLUNEX_DB", "ORYLUNEX_TOKEN", *(setting.variable for setting in config_file.SETTINGS))
 
-NAMES = {WEB: "Orylunex", MCP: "The MCP server"}
+NAMES = {WEB: "Orylunex", MCP: "The MCP server", ORBIT: "Orbit"}
 
 
 def system_manager(part: Part = WEB) -> Manager:

@@ -99,10 +99,14 @@ describe("describeError", () => {
   });
 
   it("says why signing in, or what only an admin may do, was refused", () => {
-    const said = (status: number, code: string) => describeError(api(status, { detail: "x", code }));
+    const said = (status: number, code: string, more = {}) =>
+      describeError(api(status, { detail: "x", code, ...more }));
     expect(said(403, "admin_only")).toBe("Only an admin can do this.");
     expect(said(401, "signed_out")).toBe("Your session has ended. Sign in, then try again.");
     expect(said(409, "actor_name_taken")).toBe("This name is taken. Choose another one.");
+    expect(said(409, "orbit_not_ready", { missing: "pm" })).toBe("The project has no PM agent.");
+    expect(said(409, "orbit_not_ready")).toBe("Write the configuration of orbit first.");
+    expect(said(409, "orbit_on")).toBe("Orbit is on: stop it first.");
     expect(said(409, "last_admin")).toBe("This person is the last active admin: make another person admin first.");
   });
 });

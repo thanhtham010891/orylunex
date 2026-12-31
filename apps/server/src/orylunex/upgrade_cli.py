@@ -21,7 +21,7 @@ from types import FrameType
 
 from orylunex import config, config_file
 from orylunex.attachments.storage import FileStore
-from orylunex.background.system import MCP, WEB, Manager, NotOursError, Part, ServiceError, Unit
+from orylunex.background.system import MCP, ORBIT, WEB, Manager, NotOursError, Part, ServiceError, Unit
 from orylunex.backups.before_upgrade import CopyBeforeUpgrade
 from orylunex.backups.folder import BackupFolder
 from orylunex.backups.models import BackupError
@@ -30,9 +30,10 @@ from orylunex.core.clock import utcnow
 from orylunex.core.db import DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.files import lock_of, mcp_lock_of, opened_elsewhere, take
 from orylunex.core.text import in_columns
-from orylunex.runner.state import locks_folder
-from orylunex.service_cli import MCP_FAILED, runs
+from orylunex.service_cli import MCP_FAILED
+from orylunex.service_orbit import ORBIT_FAILED, is_held, teams_at_work
 from orylunex.service_parts import named, system_manager, whole
+from orylunex.service_status import runs
 from orylunex.upgrade import release as releases
 from orylunex.upgrade.installation import Installation, current, run_apart
 from orylunex.upgrade.models import ReleaseError, UpgradeError
@@ -51,7 +52,6 @@ USED = (
     "{db} is in use. Stop orylunex mcp in a terminal and close the AI agents that use it, and any other program that"
     " has the database open. Then run this again"
 )
-ORBIT = "orylunex orbit runs. Stop it with Ctrl-C, then run this again"
 SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
@@ -168,7 +168,10 @@ def look(args: argparse.Namespace) -> Place:
     if mcp is not None and of_mcp is None and runs(mcp):
         first = "install" if unit else "uninstall"  # writes it again, or ends it
         raise UpgradeError(f"the MCP server runs, and its file is gone. First run orylunex service {first}")
-    managers = [manager for manager, there in ((web, unit), (mcp, of_mcp)) if manager and there]
+    orbit, of_orbit = there_is(ORBIT)
+    if of_orbit is not None and not installation.is_run_by(of_orbit.program):
+        raise UpgradeError(f"orbit in the background is of another installation, {of_orbit.program}")
+    managers = [m for m, there in ((web, unit), (mcp, of_mcp), (orbit, of_orbit)) if m and there]
     running = tuple(manager for manager in managers if runs(manager))
     return Place(installation, db, environ, running, frozenset(manager.part for manager in managers))
 
@@ -201,30 +204,17 @@ def reachable_manager(part: Part) -> Manager | None:
 
 def check_unused(place: Place) -> None:
     """Raises when something that runs is in the way."""
-    for lock in locks_folder().glob("*.lock"):
-        if is_held(lock):
-            raise UpgradeError(ORBIT)
+    if teams := teams_at_work():
+        raise UpgradeError(teams)
     if not place.db.exists():
         return
     ours = {manager.part for manager in place.runs}
-    if MCP not in ours and is_held(mcp_lock_of(place.db)):  # beside ours, one is seen once ours has stopped
+    if not ours & {MCP, ORBIT} and is_held(mcp_lock_of(place.db)):  # beside ours, one is seen once ours has stopped
         raise UpgradeError(USED.format(db=place.db))
     if WEB not in ours and is_held(lock_of(place.db)):
         raise UpgradeError(SERVED)
     if not ours and opened_elsewhere(place.db):
         raise UpgradeError(USED.format(db=place.db))
-
-
-def is_held(lock: Path) -> bool:
-    if not lock.exists():
-        return False
-    try:
-        held = take(lock)
-    except BlockingIOError:
-        return True
-    if held is not None:
-        held.close()
-    return False
 
 
 @contextmanager
@@ -305,7 +295,7 @@ class Replacement:
             say(f"Orylunex {new} is installed.")
             code = self._start()
             say(self._last_words(code))
-        return 0 if code in (0, MCP_FAILED) else 1
+        return 0 if code in (0, MCP_FAILED, ORBIT_FAILED) else 1
 
     def _stop(self, locks: ExitStack) -> None:
         """And keeps everybody else from the database until the new version is there. The MCP server first: a forgotten
@@ -313,6 +303,12 @@ class Replacement:
         db = self._place.db
         if self._place.runs:
             print("Stopping Orylunex...", flush=True)
+        teams = [manager for manager in self._place.runs if manager.part == ORBIT]
+        if teams and (said := teams_at_work()):  # an admin may have pressed Start since
+            raise UpgradeError(said)
+        for manager in teams:
+            self._stopped.append(manager)
+            manager.stop()
         for part, lock_file in ((MCP, mcp_lock_of(db)), (WEB, lock_of(db))):
             for manager in self._place.runs:
                 if manager.part == part:
@@ -366,19 +362,18 @@ class Replacement:
                 say(str(exc))
                 ended = False
         code = self._start()
-        if code == 0 and ended:
-            return "It runs again."
-        if code == MCP_FAILED and ended:
-            return "It runs again, but the MCP server does not: orylunex service status"
-        return "It may not run: orylunex service status"
+        silent = {0: "", MCP_FAILED: "the MCP server", ORBIT_FAILED: "orbit"}.get(code)
+        if silent is None or not ended:
+            return "It may not run: orylunex service status"
+        return f"It runs again, but {silent} does not: orylunex service status" if silent else "It runs again."
 
     def _start(self) -> int:
         """Whatever does not run, with the command that is installed now. Its exit code; 0 also when nothing ran
         before."""
         if not self._place.runs:
             return 0
-        # It waits up to 30 seconds for each of the two, and up to 30 for the end of one.
-        done = run_apart([str(self._place.installation.program), "service", "start"], within=240)
+        # It waits up to 30 seconds for each of the three, and up to 30 for the end of one.
+        done = run_apart([str(self._place.installation.program), "service", "start"], within=270)
         say(done.stdout.strip())
         return done.returncode
 
@@ -387,6 +382,8 @@ class Replacement:
         if code == MCP_FAILED:
             web = "Orylunex runs, but the" if WEB in self._place.parts else "The"
             lines.append(f"\n{web} MCP server does not run. Why is above, and in: orylunex service logs")
+        elif code == ORBIT_FAILED:
+            lines.append("\nOrylunex runs, but orbit does not. Why is above, and in: orylunex service logs")
         elif code != 0:
             lines.append("\nIt did not start. Why is above, and in: orylunex service logs")
         named_db = named(self._place.db)

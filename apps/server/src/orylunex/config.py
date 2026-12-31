@@ -10,6 +10,7 @@ ORYLUNEX_BACKUPS_FOLDER      an existing folder the daily backups go to, such as
 ORYLUNEX_SCHEDULER_INTERVAL  seconds between two passes of the scheduler (default 60; 0: only at startup)
 ORYLUNEX_SLOW_REQUEST_MS     requests that take at least this long are logged (default 200; 0 logs every request)
 ORYLUNEX_READ_CONNECTIONS    read-only connections, so that reads run in parallel (default 2; 0: the writer's is used)
+ORYLUNEX_ORBIT_SESSIONS      sessions of Claude Code the orbits of all projects have at once (default 6; 0: none starts)
 ORYLUNEX_FULL_TRACEBACKS     1 to log errors with their messages, which can quote what people wrote: for development
                              (default: 0, the type and the place of an error only)
 ORYLUNEX_HOST                the address the server listens on (default 127.0.0.1; set by `orylunex serve --host`)
@@ -117,6 +118,15 @@ MAX_SCHEDULER_INTERVAL = 3600
 def scheduler_interval(environ: Mapping[str, str] = os.environ) -> int:
     """Seconds between two passes of the scheduler; 0 runs it only at startup."""
     return _integer(environ, "ORYLUNEX_SCHEDULER_INTERVAL", DEFAULT_SCHEDULER_INTERVAL, MAX_SCHEDULER_INTERVAL)
+
+
+DEFAULT_ORBIT_SESSIONS = 6
+MAX_ORBIT_SESSIONS = 50
+
+
+def orbit_sessions(environ: Mapping[str, str] = os.environ) -> int:
+    """How many sessions of Claude Code the orbits of all projects have at once; 0: none starts."""
+    return _integer(environ, "ORYLUNEX_ORBIT_SESSIONS", DEFAULT_ORBIT_SESSIONS, MAX_ORBIT_SESSIONS)
 
 
 DEFAULT_SLOW_REQUEST_MS = 200

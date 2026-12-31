@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from fake_system import FakeSystem
 
-from orylunex import service_cli, service_parts
+from orylunex import service_cli, service_orbit, service_parts, service_status
 from orylunex.background import launchd, systemd
 from orylunex.background.system import MCP
 from orylunex.config_file import SETTINGS
@@ -21,6 +21,9 @@ def fake(request, tmp_path, monkeypatch):
     )
     monkeypatch.setattr(service_parts, "is_mcp_server", lambda file: made.mcp.process is not None)
     monkeypatch.setattr(service_parts, "address_problem", lambda part, file: None)
+    for module, name in ((service_orbit, "answers"), (service_status, "orbit_answers"), (service_cli, "orbit_answers")):
+        monkeypatch.setattr(module, name, lambda db: "" if made.orbit.process else "Orbit does not answer")
+    monkeypatch.setattr(service_status, "is_mcp_server", lambda file: made.in_terminal)
     monkeypatch.setattr(service_cli, "is_mcp_server", lambda file: made.in_terminal)
     monkeypatch.setattr(service_parts, "STARTED_WITHIN", 0.0)
     monkeypatch.setattr(launchd, "STOP_WITHIN", 0.3)
