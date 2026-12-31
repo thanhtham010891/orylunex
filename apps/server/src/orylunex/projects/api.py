@@ -223,8 +223,8 @@ def router(projects: ProjectService, guarded: Guard, admin: Sequence[DependsPara
         limit: Annotated[int, Query(ge=1, le=MAX_HISTORY_PAGE)] = 50,
         offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
     ) -> list[dict[str, Any]]:
-        """Who changed the project's description, paused its agents or resumed them, and when, newest first. The
-        total is in `X-Total-Count`."""
+        """Who changed the project's description or the configuration of its orbit, paused its agents or resumed them,
+        and when, newest first. The total is in `X-Total-Count`."""
 
         def run() -> list[dict[str, Any]]:
             events, total = projects.history(project_id, limit, offset)

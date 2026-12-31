@@ -28,6 +28,8 @@ ADMIN_ONLY = {
     ("PATCH", "/api/people/{person_id}"),
     ("DELETE", "/api/projects/{project_id}"),
     ("POST", "/api/projects/{project_id}/orbit-file"),
+    ("GET", "/api/projects/{project_id}/orbit/configuration"),
+    ("PUT", "/api/projects/{project_id}/orbit/configuration"),
     ("PUT", "/api/projects/{project_id}/team/limits"),
     ("DELETE", "/api/projects/{project_id}/team/{actor_id}"),
     ("POST", "/api/schedules/timezone"),

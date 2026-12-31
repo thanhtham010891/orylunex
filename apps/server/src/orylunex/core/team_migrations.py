@@ -158,4 +158,49 @@ TEAM_MIGRATIONS: list[str] = [
     DELETE FROM agent_seen WHERE role = 'viewer';
     UPDATE agent_seen SET role = 'teammate' WHERE role IN ('developer', 'tester');
     """,
+    # 34: the configuration of a project's orbit, word for word as an admin wrote it, with a version. Who changes it,
+    # and who starts and stops orbit, are events of the project: `events` is rebuilt once for all of them, as in 26.
+    """
+    CREATE TABLE orbit_configurations (
+        project_id INTEGER PRIMARY KEY REFERENCES projects (id) ON DELETE CASCADE,
+        text       TEXT    NOT NULL,
+        version    INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT    NOT NULL,
+        updated_by INTEGER REFERENCES actors (id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE events_new (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id     INTEGER REFERENCES tasks (id) ON DELETE CASCADE,
+        schedule_id INTEGER REFERENCES schedules (id) ON DELETE CASCADE,
+        project_id  INTEGER REFERENCES projects (id) ON DELETE CASCADE,
+        type        TEXT    NOT NULL,
+        changes     TEXT    NOT NULL DEFAULT '{}',
+        via         TEXT,
+        created_at  TEXT    NOT NULL,
+        actor_id    INTEGER REFERENCES actors (id),
+        CHECK ((task_id IS NOT NULL) + (schedule_id IS NOT NULL) + (project_id IS NOT NULL) <= 1
+               AND (type IN ('brief_changed', 'agents_paused', 'agents_resumed', 'orbit_configured',
+                             'orbit_started', 'orbit_stopped', 'orbit_force_stopped')) = (project_id IS NOT NULL)
+               AND (COALESCE(task_id, schedule_id, project_id) IS NOT NULL OR type = 'settings_changed'))
+    );
+    INSERT INTO events_new (id, task_id, schedule_id, project_id, type, changes, via, created_at, actor_id)
+        SELECT id, task_id, schedule_id, project_id, type, changes, via, created_at, actor_id FROM events;
+    -- Ids are never reused: the new table goes on from the old one's last id, not from its newest row's.
+    DELETE FROM sqlite_sequence WHERE name = 'events_new';
+    INSERT INTO sqlite_sequence (name, seq) SELECT 'events_new', seq FROM sqlite_sequence WHERE name = 'events';
+    DROP TABLE events; ALTER TABLE events_new RENAME TO events;
+
+    CREATE INDEX idx_events_task     ON events (task_id, id)     WHERE task_id IS NOT NULL;
+    CREATE INDEX idx_events_schedule ON events (schedule_id, id) WHERE schedule_id IS NOT NULL;
+    CREATE INDEX idx_events_project  ON events (project_id, id)  WHERE project_id IS NOT NULL;
+    CREATE INDEX idx_events_created ON events (created_at);
+    CREATE INDEX idx_events_actor ON events (actor_id, id, task_id);
+    CREATE INDEX idx_events_talk ON events (id) WHERE task_id IS NOT NULL AND type IN ('commented','asked','answered');
+    CREATE INDEX idx_events_status ON events (id) WHERE task_id IS NOT NULL AND type = 'updated'
+        AND (json_type(changes, '$.status') IS NOT NULL OR (json_type(changes, '$.status_name') IS NOT NULL
+             AND json_type(changes, '$.project.from') IS NOT 'null'));
+    CREATE INDEX idx_events_assigned ON events (id)
+        WHERE task_id IS NOT NULL AND type = 'updated' AND json_type(changes, '$.assignee') IS NOT NULL;
+    """,
 ]

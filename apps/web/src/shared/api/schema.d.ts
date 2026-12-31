@@ -422,8 +422,8 @@ export interface paths {
     };
     /**
      * Project History
-     * @description Who changed the project's description, paused its agents or resumed them, and when, newest first. The
-     *     total is in `X-Total-Count`.
+     * @description Who changed the project's description or the configuration of its orbit, paused its agents or resumed them,
+     *     and when, newest first. The total is in `X-Total-Count`.
      */
     get: operations["project_history_api_projects__project_id__history_get"];
     put?: never;
@@ -470,6 +470,28 @@ export interface paths {
      *     `version_conflict` when the lead changed since, and no token is issued.
      */
     post: operations["orbit_file_api_projects__project_id__orbit_file_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/orbit/configuration": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Configuration */
+    get: operations["configuration_api_projects__project_id__orbit_configuration_get"];
+    /**
+     * Configure
+     * @description Store the text, once it is checked. 422 `orbit_configuration` with `problems` when something is wrong with
+     *     it: then nothing is stored.
+     */
+    put: operations["configure_api_projects__project_id__orbit_configuration_put"];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1989,6 +2011,37 @@ export interface components {
       body: string;
     };
     /**
+     * ConfigurationIn
+     * @description The whole text. `version` is the one that was edited, 0 when there was none: refused with 409 if another came
+     *     since.
+     */
+    ConfigurationIn: {
+      /** Text */
+      text: string;
+      /** Version */
+      version: number;
+    };
+    /**
+     * ConfigurationOut
+     * @description The text of `orbit.toml`, word for word; version 0 when there is none yet. `problems`: what this version of
+     *     Orylunex refuses in a text that an earlier one took. `suggestions` stop nothing.
+     */
+    ConfigurationOut: {
+      /** Example */
+      example: string;
+      /** Problems */
+      problems: components["schemas"]["NoteOut"][];
+      /** Suggestions */
+      suggestions: components["schemas"]["NoteOut"][];
+      /** Text */
+      text: string;
+      /** Updated At */
+      updated_at: string | null;
+      updated_by: components["schemas"]["EditorOut"] | null;
+      /** Version */
+      version: number;
+    };
+    /**
      * CronRuleOut
      * @description A rule of kind `cron` (fixed trigger only).
      */
@@ -2086,6 +2139,15 @@ export interface components {
     DependencyCreate: {
       /** Blocked By Id */
       blocked_by_id: number;
+    };
+    /** EditorOut */
+    EditorOut: {
+      /** Id */
+      id: number;
+      /** Kind */
+      kind: string;
+      /** Name */
+      name: string;
     };
     /**
      * EventActorOut
@@ -2326,6 +2388,18 @@ export interface components {
       person: components["schemas"]["LinkedPersonOut"] | null;
       /** Url Path */
       url_path: string;
+    };
+    /**
+     * NoteOut
+     * @description About a key of the configuration, or a line of it, where they are known.
+     */
+    NoteOut: {
+      /** Key */
+      key: string | null;
+      /** Line */
+      line: number | null;
+      /** Text */
+      text: string;
     };
     /**
      * OrbitFile
@@ -2601,7 +2675,7 @@ export interface components {
        * Type
        * @enum {string}
        */
-      type: "brief_changed" | "agents_paused" | "agents_resumed";
+      type: "brief_changed" | "agents_paused" | "agents_resumed" | "orbit_configured";
       /** Via */
       via: ("assistant" | "scheduler") | null;
     };
@@ -4686,6 +4760,72 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["OrbitFile"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  configuration_api_projects__project_id__orbit_configuration_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConfigurationOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  configure_api_projects__project_id__orbit_configuration_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfigurationIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConfigurationOut"];
         };
       };
       /** @description Validation Error */

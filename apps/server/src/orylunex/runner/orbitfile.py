@@ -4,7 +4,7 @@ lead; who else works, the lead decides in Orylunex."""
 
 import re
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -20,56 +20,15 @@ from orylunex.core.machine import (
     on_this_machine,
     one_command,
 )
+from orylunex.core.orbit import DOMAIN, NEVER_PASSED, TOKEN, VARIABLE
+from orylunex.core.orbit import MODELS as MODELS
+from orylunex.core.orbit import PRIVATE as PRIVATE
+from orylunex.core.orbit import Limits as Limits
+from orylunex.core.orbit import QuotaLimits as QuotaLimits
 
-MODELS = ("opus", "sonnet", "haiku", "fable")
 NOT_ON_THIS_MACHINE = "none"
-# What would make a session led astray reach the owner's accounts, beside the private paths of the orbit file.
-PRIVATE = (
-    "~/.orylunex",
-    "~/.ssh",
-    "~/.aws",
-    "~/.azure",
-    "~/.kube",
-    "~/.docker",
-    "~/.gnupg",
-    "~/.netrc",
-    "~/.gitconfig",
-    "~/.config/git",
-    "~/.git-credentials",
-    "~/.npmrc",
-    "~/.config/gcloud",
-    "~/.config/gh",
-    "~/.claude",
-    "~/.claude.json",
-    "~/Library/Keychains",
-)
-# A key, a token, a base address or another provider: with one, `claude -p` is billed apart from the subscription.
-_NEVER_PASSED = re.compile(r"(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH|AWS_BEARER|ORYLUNEX_).*")
-_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _AGENT_ID = re.compile(r"act_[0-9a-z]{8}")
-_TOKEN = re.compile(r"oryl_[A-Za-z0-9_-]+")
 _CODE = re.compile(r"[A-Z][A-Z0-9-]{1,9}")
-_DOMAIN = re.compile(r"(\*\.)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
-
-
-@dataclass(frozen=True)
-class Limits:
-    sessions: int = 3
-    unfinished_tasks: int = 5
-    minutes: int = 60
-    turns: int = 200
-    runs_per_task: int = 20
-    pm_every_minutes: int = 60
-
-
-@dataclass(frozen=True)
-class QuotaLimits:
-    """Shares in percent of the account's windows: the rest is the owner's own use."""
-
-    no_new_work_from: int = 60
-    stop_from: int = 80
-    week_stop_from: int = 85
-    week_ahead: int = 10
 
 
 @dataclass(frozen=True)
@@ -101,8 +60,8 @@ class Team:
     localhost: bool = False
     allow_read: tuple[str, ...] = ()
     env: tuple[str, ...] = ()
-    limits: Limits = Limits()
-    quota: QuotaLimits = QuotaLimits()
+    limits: Limits = field(default_factory=Limits)
+    quota: QuotaLimits = field(default_factory=QuotaLimits)
 
     @property
     def worktrees(self) -> Path:
@@ -148,7 +107,7 @@ def _lead(table: dict[str, Any]) -> Lead:
         raise InvalidError(f"lead: {lead.id} is not the id of an agent")
     if lead.model not in MODELS:
         raise InvalidError(f"lead: model is one of {', '.join(MODELS)}")
-    if not _TOKEN.fullmatch(lead.token):
+    if not TOKEN.fullmatch(lead.token):
         raise InvalidError("lead: its token is not an Orylunex token")
     return lead
 
@@ -206,9 +165,9 @@ def _check(team: Team, private: tuple[str, ...]) -> None:
         raise InvalidError("project is a project's code, in capitals")
     one_command(team.check, "check")
     for name in team.env:
-        if not _NAME.fullmatch(name) or _NEVER_PASSED.fullmatch(name):
+        if not VARIABLE.fullmatch(name) or NEVER_PASSED.fullmatch(name):
             raise InvalidError(f"env: {name} is never passed on to a session")
-    if any(not _DOMAIN.fullmatch(d) for d in team.network):
+    if any(not DOMAIN.fullmatch(d) for d in team.network):
         raise InvalidError("network is a list of domains")
     if any(g.startswith("/") or ".." in Path(g).parts for g in team.guarded):
         raise InvalidError("guarded is a list of files and folders inside the repository")

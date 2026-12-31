@@ -846,6 +846,92 @@
         "title": "CommentCreate",
         "type": "object"
       },
+      "ConfigurationIn": {
+        "additionalProperties": false,
+        "description": "The whole text. `version` is the one that was edited, 0 when there was none: refused with 409 if another came\nsince.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "version"
+        ],
+        "title": "ConfigurationIn",
+        "type": "object"
+      },
+      "ConfigurationOut": {
+        "additionalProperties": false,
+        "description": "The text of `orbit.toml`, word for word; version 0 when there is none yet. `problems`: what this version of\nOrylunex refuses in a text that an earlier one took. `suggestions` stop nothing.",
+        "properties": {
+          "example": {
+            "title": "Example",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/NoteOut"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/NoteOut"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "version",
+          "updated_at",
+          "updated_by",
+          "problems",
+          "suggestions",
+          "example"
+        ],
+        "title": "ConfigurationOut",
+        "type": "object"
+      },
       "CronRuleOut": {
         "additionalProperties": false,
         "description": "A rule of kind `cron` (fixed trigger only).",
@@ -1092,6 +1178,30 @@
           "blocked_by_id"
         ],
         "title": "DependencyCreate",
+        "type": "object"
+      },
+      "EditorOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "title": "EditorOut",
         "type": "object"
       },
       "EventActorOut": {
@@ -1717,6 +1827,45 @@
           "url_path"
         ],
         "title": "NewLinkOut",
+        "type": "object"
+      },
+      "NoteOut": {
+        "additionalProperties": false,
+        "description": "About a key of the configuration, or a line of it, where they are known.",
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "key",
+          "line"
+        ],
+        "title": "NoteOut",
         "type": "object"
       },
       "OrbitFile": {
@@ -2397,7 +2546,8 @@
             "enum": [
               "brief_changed",
               "agents_paused",
-              "agents_resumed"
+              "agents_resumed",
+              "orbit_configured"
             ],
             "title": "Type",
             "type": "string"
@@ -7296,7 +7446,7 @@
     },
     "/api/projects/{project_id}/history": {
       "get": {
-        "description": "Who changed the project's description, paused its agents or resumed them, and when, newest first. The\ntotal is in `X-Total-Count`.",
+        "description": "Who changed the project's description or the configuration of its orbit, paused its agents or resumed them,\nand when, newest first. The total is in `X-Total-Count`.",
         "operationId": "project_history_api_projects__project_id__history_get",
         "parameters": [
           {
@@ -7467,6 +7617,97 @@
           }
         },
         "summary": "Orbit File"
+      }
+    },
+    "/api/projects/{project_id}/orbit/configuration": {
+      "get": {
+        "operationId": "configuration_api_projects__project_id__orbit_configuration_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Configuration"
+      },
+      "put": {
+        "description": "Store the text, once it is checked. 422 `orbit_configuration` with `problems` when something is wrong with\nit: then nothing is stored.",
+        "operationId": "configure_api_projects__project_id__orbit_configuration_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Configure"
       }
     },
     "/api/projects/{project_id}/pause": {

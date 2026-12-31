@@ -28,6 +28,8 @@ from orylunex.history.repository import EventRepository
 from orylunex.launch.service import LaunchService
 from orylunex.mentions.repository import MentionRepository
 from orylunex.mentions.service import MentionService
+from orylunex.orbit.repository import OrbitRepository
+from orylunex.orbit.service import OrbitService
 from orylunex.ordering.repository import OrderRepository
 from orylunex.ordering.service import OrderService
 from orylunex.projects.repository import ProjectRepository
@@ -86,6 +88,7 @@ class Services:
     accounts: AccountService
     team: TeamQueries
     launch: LaunchService
+    orbit: OrbitService
     clock: Clock
 
 
@@ -237,6 +240,7 @@ def build_services(
             sessions=SessionRepository(db),
         ),
         launch=LaunchService(actors, projects, projects_repo.atomic, clock=clock),
+        orbit=OrbitService(OrbitRepository(db), projects, events, clock=clock),
         clock=clock,
     )
 

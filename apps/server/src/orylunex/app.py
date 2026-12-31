@@ -48,6 +48,8 @@ from orylunex.core.scheduler import Scheduler
 from orylunex.dependencies import api as dependencies_api
 from orylunex.launch import api as launch_api
 from orylunex.mentions import api as mentions_api
+from orylunex.orbit import api as orbit_api
+from orylunex.orbit.models import OrbitConfiguration
 from orylunex.ordering import api as ordering_api
 from orylunex.projects import api as projects_api
 from orylunex.projects.models import Project
@@ -95,6 +97,11 @@ def create_app(
         executor=proposal_executor(db, server.files_dir, clock or utcnow),
     )
     data_folders = [str(Path(server.db_path).resolve().parent), str(Path(server.files_dir).resolve())]
+
+    def private_folders() -> list[str]:
+        """Where this server keeps its data, read again each time: no session of an agent may read there."""
+        return [*data_folders, *folders_elsewhere(server.db_path)]
+
     backups = BackupService(
         BackupFolder(server.db_path, server.backups_folder, chosen=server.backups_elsewhere),
         FileStore(server.files_dir),
@@ -119,6 +126,7 @@ def create_app(
             Schedule: schedule_serializer.one,
             Project: lambda project: projects_api.serialize_one(services.projects, project),
             Team: roster_api.team_out,
+            OrbitConfiguration: lambda stored: orbit_api.configuration_out(stored, private_folders()),
             OrgSettings: lambda settings: settings_api.serialize_settings(settings, services.settings),
             Actor: lambda a: actors_api.agent_out(a) if a.kind == ActorKind.AGENT else accounts_api.person_out(a),
         }
@@ -230,7 +238,8 @@ def create_app(
         settings_api.router(services.settings, guarded, admin),
         backups_api.router(backups, admin),
         team_api.router(services.team, guarded, live, lambda request: still_signed_in(services.accounts, request)),
-        launch_api.router(services.launch, guarded, admin, lambda: [*data_folders, *folders_elsewhere(server.db_path)]),
+        launch_api.router(services.launch, guarded, admin, private_folders),
+        orbit_api.router(services.orbit, guarded, admin, private_folders),
     ):
         app.include_router(router)
 

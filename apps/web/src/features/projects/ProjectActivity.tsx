@@ -21,11 +21,13 @@ function describe(event: ProjectEvent, project: Project, restore: Restore): Desc
       return { icon: "pause", lines: ["Paused the agents"] };
     case "agents_resumed":
       return { icon: "play", lines: ["Let the agents work again"] };
+    case "orbit_configured":
+      return { icon: "settings", lines: ["Changed the configuration of orbit"] };
   }
 }
 
-/** Who changed the project's description, which its agents read as the people's word, and who paused them or let them
- * work again; newest first. Each change of the description opens the text it replaced, which `restore` puts back. */
+/** Who changed the project's description, which its agents read as the people's word, who paused them or let them
+ * work again, and who changed how orbit runs them; newest first. Each change of the description opens the text it replaced, which `restore` puts back. */
 export function ProjectActivity({ project, restore }: { project: Project; restore: Restore }) {
   const history = useProjectHistory(project.id);
   return (

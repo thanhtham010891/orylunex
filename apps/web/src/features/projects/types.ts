@@ -61,5 +61,5 @@ export type OldDescription = Schemas["BriefTextsOut"];
 export type ProjectEvent = Omit<Schemas["ProjectEventOut"], "type" | "changes"> &
   (
     | { type: "brief_changed"; changes: { description: { from: number; to: number }; agreed_by?: { name: string } } }
-    | { type: "agents_paused" | "agents_resumed"; changes: Record<string, never> }
+    | { type: "agents_paused" | "agents_resumed" | "orbit_configured"; changes: Record<string, never> }
   );

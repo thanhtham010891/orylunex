@@ -1347,3 +1347,49 @@ def test_migration_33_makes_teammates_and_ends_the_viewers(tmp_path):
         assert db.query("SELECT COUNT(*) FROM session_tokens")[0][0] == 0
     finally:
         db.close()
+
+
+def test_migration_34_keeps_every_event_and_takes_those_of_orbit(tmp_path, monkeypatch):
+    """The form of 0.2.3 and 0.2.4: `events` is rebuilt again, and only that table and the new one differ after it."""
+    monkeypatch.setattr("orylunex.core.db.MIGRATIONS", MIGRATIONS[:34])
+    monkeypatch.setattr("orylunex.core.db.SCHEMA_VERSION", 34)
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    add_functions(conn)
+    for script in MIGRATIONS[:33]:
+        conn.executescript(script)
+    conn.executescript(
+        "INSERT INTO projects (name, code, created_at, updated_at) VALUES ('P', 'PP', '', '');"
+        "INSERT INTO contents (id, kind, title, created_at) VALUES ('c', 'task', 'T', '');"
+        "INSERT INTO tasks (type, content_id, created_at, updated_at) VALUES ('normal', 'c', '', '');"
+        "INSERT INTO actors (id, name, kind, created_at) VALUES (7, 'bot', 'agent', '');"
+        "INSERT INTO events (task_id, project_id, type, changes, created_at, actor_id) VALUES"
+        " (1, NULL, 'commented', '{\"body\": \"@7 look\"}', 'a', 1), (NULL, 1, 'agents_paused', '{}', 'b', 1),"
+        " (NULL, NULL, 'settings_changed', '{}', 'c', 1), (1, NULL, 'commented', '{}', 'd', 1);"
+        "INSERT INTO actor_mentions (event_id, actor_id) VALUES (1, 7);"
+        "DELETE FROM events WHERE id = 4;"  # its id is never given again
+        " PRAGMA user_version = 33;"
+    )
+    reads = ("SELECT * FROM events ORDER BY id", "SELECT * FROM actor_mentions")
+    before = [conn.execute(sql).fetchall() for sql in reads]
+    rest = (
+        "SELECT type, name, tbl_name, sql FROM sqlite_master"
+        " WHERE name NOT IN ('events', 'orbit_configurations') ORDER BY type, name"
+    )
+    schema = conn.execute(rest).fetchall()
+    conn.close()
+    db = Database(path)
+    try:
+        db.migrate()
+        assert [[tuple(r) for r in db.query(sql)] for sql in reads] == before
+        assert db.query("PRAGMA foreign_key_check") == []
+        assert [tuple(r) for r in db.query(rest)] == schema
+        add = "INSERT INTO events (project_id, type, created_at) VALUES (?, ?, '')"
+        with db.transaction() as tx:
+            assert tx.execute(add, (1, "orbit_configured")).lastrowid == 5
+            for name in ("orbit_started", "orbit_stopped", "orbit_force_stopped"):
+                tx.execute(add, (1, name))
+        with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+            tx.execute(add, (None, "orbit_started"))
+    finally:
+        db.close()

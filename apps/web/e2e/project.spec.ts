@@ -71,3 +71,30 @@ test("an old description is read in the history and put back", async ({ page, re
   await page.getByRole("tab", { name: /^History/ }).click();
   await expect(page.getByText("Changed the description")).toHaveCount(2);
 });
+
+test("an admin writes the configuration of orbit, is led to what is wrong, and a phone fits it", async ({
+  page,
+  request,
+}) => {
+  const project = (await (await request.post("/api/projects", { data: { name: `Orbit ${Date.now()}` } })).json()) as {
+    id: number;
+  };
+  await page.goto(`/projects/${project.id}/orbit/configuration`);
+  const text = page.getByRole("textbox", { name: "Configuration" });
+  await text.fill('repository = "https://me:hunter2@host/shop.git"\nbase_branch = "main"\nchek = "npm test"\n');
+  await page.getByRole("button", { name: "Save" }).click();
+  const wrong = page.getByRole("alert").filter({ hasText: "Not saved" });
+  await expect(wrong).toContainText("did you mean check?");
+  await expect(wrong).not.toContainText("hunter2");
+  await wrong.getByRole("button", { name: "Line 3" }).click();
+  await page.keyboard.type('check = "npm test"');
+  await wrong.getByRole("button", { name: "Line 1" }).click();
+  await page.keyboard.type('repository = "/work/shop"');
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Configuration saved")).toBeVisible();
+  expect((await page.reload())?.status()).toBe(200);
+  await expect(text).toHaveValue('repository = "/work/shop"\nbase_branch = "main"\ncheck = "npm test"\n');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
