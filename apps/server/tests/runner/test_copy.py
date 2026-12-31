@@ -7,15 +7,15 @@ import time
 from pathlib import Path
 
 import pytest
+from runner_stage import Heard
 from runner_world import commit, git
 
 from orylunex.runner.commits import task_branch
 from orylunex.runner.copy import Copy, CopyError, Follower
 from orylunex.runner.ending import TeamEndsError
 from orylunex.runner.git import Repo, identity
-from orylunex.runner.orbitfile import Author
-from orylunex.runner.owner import Owner
 from orylunex.runner.state import State
+from orylunex.runner.team import Author
 
 
 def wait(fetch):
@@ -88,7 +88,6 @@ def test_nothing_of_the_user_s_git_is_used(copy, shop, tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
     copy.make(wait)
     repo = Repo(copy.path, is_copy=True)
-    assert repo.setting("user.name") == ""
     who = identity(repo, Author())
     assert {who["GIT_AUTHOR_NAME"], who["GIT_COMMITTER_EMAIL"]} == {"Orylunex", "orbit@orylunex.invalid"}
     assert who["GIT_CONFIG_GLOBAL"] == "/dev/null"
@@ -203,7 +202,7 @@ def test_a_shallow_repository_and_one_with_a_rewritten_branch(shop, tmp_path):
 def followed(copy):
     copy.make(wait)
     said, now = [], [1000.0]
-    follower = Follower(copy, Owner(State(), said.append), lambda: now[0])
+    follower = Follower(copy, Heard(State(), said), lambda: now[0])
 
     def rounds(seconds=0):
         now[0] += seconds

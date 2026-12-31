@@ -3,18 +3,17 @@ stays as it is, with the orbit file in it; only its state is marked, so that no 
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import replace
 
 from orylunex.core.files import private_folder
 from orylunex.runner.ending import TeamEndsError
-from orylunex.runner.orbitfile import Team
-from orylunex.runner.state import LOCK, OldStateError, State, Store, decode, folder_of, held
+from orylunex.runner.state import LOCK, OldStateError, State, Store, decode, folder_before, held
+from orylunex.runner.team import Team
 
 
 class Carried:
     def __init__(self, team: Team, store: Store):
         self._team, self._store = team, store
-        self._folder = folder_of(replace(team, workspace=None))
+        self._folder = folder_before(team)
         self._file = self._folder / "state.json"
 
     @contextmanager
@@ -58,8 +57,8 @@ class Carried:
         return None if state.copy else state
 
     def mark(self, copy_id: str, say: Callable[[str], None]) -> None:
-        """The team works in its copy from now on: `orylunex orbit` reads this, and says so. Also where no team worked
-        yet: one would begin beside this one."""
+        """The team works in its copy from now on: an Orylunex up to 0.2.4 reads this, and starts no team in a terminal.
+        Also where no team worked yet: one would begin beside this one."""
         try:
             state = self._old()
             if state is None and self._file.exists():

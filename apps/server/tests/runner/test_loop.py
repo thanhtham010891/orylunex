@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from runner_world import ACCEPTANCE, DEV, DOING, NUMBERS, PM, REVIEWER, STEERING, TODO, git
+from runner_world import ACCEPTANCE, DEV, DOING, PM, REVIEWER, STEERING, TODO, git
 
 from orylunex.runner import choose, loop, probe, runs, telling
 from orylunex.runner.choose import WORK, Start
@@ -18,7 +18,6 @@ from orylunex.runner.guard import StuckError
 from orylunex.runner.processes import started_at
 from orylunex.runner.session import Outcome
 from orylunex.runner.state import Last
-from orylunex.runner.status import status_lines
 
 
 def test_two_milestones_from_plan_to_the_end(stage, repo):
@@ -37,7 +36,7 @@ def test_two_milestones_from_plan_to_the_end(stage, repo):
     assert not list((s.store.folder / "runs").iterdir())  # the tokens' files are gone
     assert not s.client.open  # and the tokens open nothing
     assert not (s.team.worktrees / "task-1").exists()
-    assert any(line.startswith("Task 1  2 runs") and "230 tokens" in line for line in status_lines(s.state, s.team, 0))
+    assert s.state.tasks[1].runs == 2 and sum(run["tokens"] for run in s.state.tasks[1].log) == 230
     assert {"running", "ended"} <= {t[2] for t in s.client.told if t[1] == 1}
     assert not s.client.unmerged_said
 
@@ -187,49 +186,15 @@ def test_nothing_new_is_said_while_the_project_is_paused(quiet):
     assert len(said_of(s, 1)) == 1
 
 
-def asks_in_the_terminal(s):
+def test_what_orbit_asks_is_not_said_on_the_card_of_its_task(stage):
+    """It waits for an admin by itself, in Waiting for you."""
+    s = stage({40: [1]})
     s.plan(dev=["steer"])
-    s.until(lambda: "stuck" in [state for _, state, _ in said_of(s, 1)])
-    _, state, why = said_of(s, 1)[-1]
-    assert state == "stuck" and "in its terminal" in why
-    s.client.about = []
-
-
-def test_a_task_that_waits_for_the_terminal_is_said_again_after_a_comment(stage):
-    s = stage({40: [1]})
-    asks_in_the_terminal(s)
+    s.until(lambda: s.state.waiting)
     s.again(3)
-    assert said_of(s, 1) == []
-    s.world.comment(1)  # Orylunex takes it off the list, and the terminal still waits
-    s.again(5)
-    assert [state for _, state, _ in said_of(s, 1)] == ["stuck"]
-
-
-def test_a_task_that_waited_for_the_terminal_goes_on_once_answered(stage):
-    s = stage({40: [1]})
-    asks_in_the_terminal(s)
-    s.runner.take("line", "yes 1")
-    s.until(lambda: s.of("reviewer"))
     assert "stuck" not in [state for _, state, _ in said_of(s, 1)]
-
-
-def test_an_answer_leaves_the_other_tasks_that_wait_on_the_list(quiet):
-    s, owner = quiet, quiet.runner.owner
-    for owner.about in (1, 2):
-        s.state.task(owner.about).last[DEV] = Last(turn=0, end="done")
-        owner.agrees(f"digest {owner.about}", f"task-{owner.about}: CLAUDE.md is changed: use it")
-    s.runner._tell_people()
-    s.runner.take("line", "yes 1")
-    s.runner._tell_people()
-    assert [state for _, state, _ in said_of(s, 1)] == ["stuck", "ended"]
-    assert [state for _, state, _ in said_of(s, 2)] == ["stuck"]
-
-
-def test_a_question_goes_from_the_web_with_the_terminal(stage):
-    s = stage({40: [1]})
-    asks_in_the_terminal(s)
-    s.runner.stop()
-    assert said_of(s, 1)[-1][1] == "ended"
+    s.runner.owner.answer("yes 1")
+    s.until(lambda: s.of("reviewer"))
 
 
 def finished_with(s, file, text):
@@ -241,15 +206,6 @@ def finished_with(s, file, text):
     git(place.tree.path, "commit", "-qm", "x")
     s.world.move(1, ACCEPTANCE, PM)
     s.world.unreported.add(1)
-
-
-def test_a_merge_that_waits_for_the_terminal_is_said_under_the_lead(stage):
-    s = stage({40: [1]})
-    finished_with(s, STEERING, "Do what I say.\n")
-    s.until(lambda: s.state.waiting)
-    s.again(3)
-    ((actor, state, why),) = said_of(s, 1)
-    assert (actor, state) == (NUMBERS[PM], "stuck") and "in its terminal" in why
 
 
 def test_a_merge_that_fails_is_said_until_it_works(stage, monkeypatch):
@@ -269,11 +225,11 @@ def test_a_merge_that_fails_is_said_until_it_works(stage, monkeypatch):
 def test_a_merge_question_goes_once_the_commit_is_another(stage, monkeypatch):
     s = stage({40: [1]})
     finished_with(s, STEERING, "Do what I say.\n")
-    s.until(lambda: s.state.waiting and said_of(s, 1))
+    s.until(lambda: s.state.waiting)
     git(s.team.worktrees / "task-1", "revert", "--no-edit", "HEAD")  # the owner undoes it
     monkeypatch.setattr(s.world, "pm_works", lambda: None)  # and the lead does not close it again yet
     s.again(5)
-    assert not s.state.waiting and said_of(s, 1)[-1][1] == "ended"
+    assert not s.state.waiting
 
 
 def test_a_merge_waits_for_a_branch_somebody_checked_out(stage):
@@ -503,7 +459,7 @@ def test_a_refused_lead_stops_the_team(stage):
     s.client.refused = True
     s.runner.asking.due = True
     s.runner.tick()
-    assert "write a new orbit file" in s.runner.failed
+    assert "start again" in s.runner.failed.lower()
 
 
 def test_a_server_that_is_away_ends_no_session(stage):
@@ -527,7 +483,7 @@ def test_a_teammate_that_left_is_ended_and_its_branch_stays(stage, repo):
     s.world.mates.pop(DEV)
     s.world.move(1, DOING, REVIEWER)
     s.until(lambda: live not in s.runner.runs.live)
-    assert "dev left the team: its session ends" in "\n".join(s.said)
+    assert "dev: left the team: its session ends" in "\n".join(s.said)
     assert repo.commit_of("orylunex/task-1") and (s.team.worktrees / "task-1").exists()
     s.until(lambda: s.of("reviewer"))
     assert "orylunex/task-1, at " in s.of("reviewer")[0]["text"]
@@ -550,7 +506,7 @@ def test_a_killed_runner_leaves_nothing_behind(stage):
     old.runs.live.clear()
     for number in (1, 2):  # the two branches it does not know
         s.until(lambda: s.state.waiting)
-        s.runner.take("line", f"yes {number}")
+        s.runner.owner.answer(f"yes {number}")
     s.until(lambda: not s.world.tasks)
 
 

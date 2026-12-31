@@ -24,7 +24,7 @@ export interface Reply {
   event?: number;
 }
 
-/** A handler returns a Reply, or any other value as the JSON body. */
+/** A handler returns a Reply, or any other value as the JSON body, or a promise of one: an answer that takes time. */
 export type Routes = Record<string, (call: Call) => unknown>;
 
 /**
@@ -33,7 +33,7 @@ export type Routes = Record<string, (call: Call) => unknown>;
  */
 export function fakeApi(routes: Routes): Call[] {
   const calls: Call[] = [];
-  const answer = (input: string, init: RequestInit = {}): Response => {
+  const answer = (input: string, init: RequestInit = {}): Response | Promise<Response> => {
     const url = new URL(input, "http://test");
     const call: Call = {
       method: init.method ?? "GET",
@@ -46,6 +46,9 @@ export function fakeApi(routes: Routes): Call[] {
     const handler = routes[`${call.method} ${call.path}`];
     if (!handler) return new Response(JSON.stringify({ detail: "Not found" }), { status: 404 });
     const out = handler(call);
+    return out instanceof Promise ? out.then(replied) : replied(out);
+  };
+  const replied = (out: unknown): Response => {
     // A handler returns a Reply (body and/or status) or a bare body; the check tells them apart.
     const reply: Reply =
       out !== null && typeof out === "object" && ("body" in out || "status" in out) ? (out as Reply) : { body: out };

@@ -1,5 +1,5 @@
 """What names things on the owner's machine: its repository, a branch, a check command, the address of the agents'
-server. Checked the same way in the web UI's dialog and by the runner of a team."""
+server. Checked the same way wherever they are read."""
 
 import ipaddress
 import re

@@ -59,6 +59,11 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
                 {!stopped && orbit.by && `, by ${orbit.by.name}`}
               </p>
             )}
+            {stopped && admin && (
+              <Link className="text-[13px] font-medium text-primary hover:underline" to="#log">
+                See the log
+              </Link>
+            )}
           </div>
         </div>
         {admin && (

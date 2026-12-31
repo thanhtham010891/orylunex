@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { Link, Route, Routes } from "react-router";
+import { Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 import { makeSession } from "../../features/account/testing";
 import { makeProject } from "../../features/projects/testing";
@@ -172,43 +172,35 @@ describe("ProjectFormPage", () => {
     expect(await show("member")).toBe(false);
   });
 
-  describe("Start orbit", () => {
-    const open = (access: "admin" | "member") => {
-      const projects = [makeProject({ id: 3, name: "Website" }), makeProject({ id: 4, name: "Shop" })];
+  describe("the way to its orbit", () => {
+    const open = async (access: "admin" | "member") => {
       fakeApi({
-        "GET /api/projects": () => projects,
-        "GET /api/projects/3": () => projects[0],
-        "GET /api/projects/4": () => projects[1],
+        "GET /api/projects": () => [makeProject({ id: 3 })],
+        "GET /api/projects/3": () => makeProject({ id: 3 }),
         "GET /api/agents": () => [],
         "GET /api/projects/3/team": () => TEAM,
-        "GET /api/projects/4/team": () => TEAM,
         "GET /api/proposals": () => [],
-        "GET /api/agents/settings": () => ({ mcp_url: null }),
       });
       const page = (
-        <>
-          <Link to="/projects/4/edit">To Shop</Link>
-          <Routes>
-            <Route path="/projects/:projectId/edit" element={<EditProjectPage />} />
-          </Routes>
-        </>
+        <Routes>
+          <Route path="/projects/:projectId/edit" element={<EditProjectPage />} />
+        </Routes>
       );
-      renderApp(page, { route: "/projects/3/edit", path: "*", data: [[keys.session, makeSession({ access })]] });
-      return screen.findByText(/is the project manager/);
+      const shown = renderApp(page, {
+        route: "/projects/3/edit",
+        path: "*",
+        data: [[keys.session, makeSession({ access })]],
+      });
+      await screen.findByText(/is the project manager/);
+      return shown;
     };
 
-    it("writes the file of the project's agents, for an admin, and closes when another project is shown", async () => {
-      await open("admin");
-      fireEvent.click(screen.getByRole("button", { name: "Start orbit" }));
-      expect(await screen.findByRole("dialog", { name: "Start orbit for Website" })).toBeTruthy();
-      fireEvent.click(screen.getByRole("link", { name: "To Shop" }));
-      expect(await screen.findByDisplayValue("Shop")).toBeTruthy();
-      expect(screen.queryByRole("dialog")).toBeNull();
-    });
-
-    it("is not offered to a member", async () => {
+    it("is there for an admin, and not for a member", async () => {
+      const { unmount } = await open("admin");
+      expect(screen.getByRole("link", { name: "Orbit" }).getAttribute("href")).toBe("/projects/3/orbit");
+      unmount();
       await open("member");
-      expect(screen.queryByRole("button", { name: "Start orbit" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Orbit" })).toBeNull();
     });
   });
 });

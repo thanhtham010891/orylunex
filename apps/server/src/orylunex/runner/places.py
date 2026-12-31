@@ -17,9 +17,9 @@ from orylunex.runner.git import Repo, Worktree, identity
 from orylunex.runner.guard import StuckError
 from orylunex.runner.look import Look
 from orylunex.runner.material import Material, between
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner, SaidNoError
 from orylunex.runner.state import Lock, State, TaskState
+from orylunex.runner.team import Team
 
 
 class WaitsError(Exception):
@@ -149,7 +149,7 @@ class Places:
                 tip = self.merge_into(branch, tip, commit, f"Merge {name} into {branch}", forward=True)
             except ConflictError as exc:
                 apart[key] = {"milestone": milestone, "commit": commit, "of": name, "files": exc.files, "told": False}
-                self.owner.say(f"{branch} cannot take in {name} ({commit[:10]}), in conflict in {exc}")
+                self.owner.say(f"{branch} cannot take in {name} ({commit[:10]}), in conflict in {exc}", bad=True)
         return tip
 
     def is_out(self, branch: str) -> bool:
@@ -157,7 +157,7 @@ class Places:
         if not (where := self.repo.checked_out(branch)):
             self.owner.over(f"out:{branch}")
             return False
-        self.owner.once(f"{where}; its merges wait", f"out:{branch}")
+        self.owner.once(f"{where}; its merges wait", f"out:{branch}", bad=True)
         return True
 
     def merge_into(
@@ -416,7 +416,7 @@ class Places:
                 self.repo.remove(tree)
                 self.state.setups.pop(tree.path.name, None)
         except (GitError, OSError) as exc:
-            self.owner.say(f"task {task_id}: {exc}. Its folder stays")
+            self.owner.say(f"task {task_id}: {exc}. Its folder stays", task=task_id, bad=True)
         tip = self.repo.commit_of(task_branch(task_id))
         into = [self.state.base, *(self.repo.commit_of(milestone_branch(m)) for m in self.state.order)]
         return "" if not tip or any(c and self.repo.has(tip, c) for c in into) else tip

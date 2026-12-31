@@ -129,7 +129,7 @@ class Commits:
     """What its git gets beside the environment of the runner."""
 
     def _done(
-        self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = "", *, limited: bool = True
+        self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = ""
     ) -> "subprocess.CompletedProcess[str]":
         command = [self.program, *SAFE, *args]
         with whole():
@@ -144,7 +144,7 @@ class Commits:
             )
         with started as process:
             try:
-                read = process.communicate(given.encode(errors="surrogateescape"), LONGEST if limited else None)
+                read = process.communicate(given.encode(errors="surrogateescape"), LONGEST)
             except BaseException as exc:
                 signal_group(process.pid, signal.SIGTERM)  # it takes its locks away
                 with suppress(subprocess.TimeoutExpired):
@@ -177,13 +177,6 @@ class Commits:
     def exactly(self, *args: str, env: dict[str, str] | None = None) -> str:
         """The same with every character git wrote, those at the end too."""
         return self._run(args, self.common, {**(env or {}), "GIT_DIR": str(self.common)})
-
-    def setting(self, name: str) -> str:
-        """A setting of git as the owner has it, or nothing."""
-        try:
-            return self.git("config", "--get", name)
-        except GitError:
-            return ""
 
     # ---------------- commits and branches ----------------
 
@@ -290,18 +283,3 @@ class Commits:
         """Whether a commit in the history of `commit` had this content at `path`."""
         log = self.git("log", "--format=", "--raw", "--no-abbrev", "--no-renames", "-m", commit, "--", path)
         return any(blob in line.split()[2:4] for line in log.splitlines() if line.startswith(":"))
-
-    # ---------------- the whole store ----------------
-
-    def fsck(self) -> list[str]:
-        """What git says of the whole store: every object read, against its id."""
-        args = ("fsck", "--full", "--no-reflogs", "--no-dangling", "--no-progress")
-        done = self._done(args, self.common, {"GIT_DIR": str(self.common)}, limited=False)
-        return (done.stderr + done.stdout).splitlines()
-
-    def told(self, *args: str, believes: str = "") -> str | None:
-        """What a command says, None when it fails; when it `believes` an index of the store, as the owner's git does,
-        by the setting of that name."""
-        settings = ("-c", f"{believes}=true") if believes else ()
-        done = self._done((*settings, *args), self.common, {"GIT_DIR": str(self.common)}, limited=False)
-        return done.stdout if done.returncode == 0 else None

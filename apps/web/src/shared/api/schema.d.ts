@@ -88,26 +88,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/agents/settings": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Agent Settings
-     * @description The address agents reach the MCP server at, when the web server was given it; the dialog's default.
-     */
-    get: operations["agent_settings_api_agents_settings_get"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/agents/{agent_id}": {
     parameters: {
       query?: never;
@@ -530,27 +510,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/projects/{project_id}/orbit-file": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Orbit File
-     * @description Write the orbit file of a project, with a new token for its lead; Orylunex runs nothing. 409
-     *     `version_conflict` when the lead changed since, and no token is issued.
-     */
-    post: operations["orbit_file_api_projects__project_id__orbit_file_post"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/projects/{project_id}/orbit/configuration": {
     parameters: {
       query?: never;
@@ -607,6 +566,47 @@ export interface paths {
      * @description Ends everything it started, at once.
      */
     post: operations["force_stop_api_projects__project_id__orbit_force_stop_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/orbit/log": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Runs
+     * @description The runs that are kept, the newest first.
+     */
+    get: operations["runs_api_projects__project_id__orbit_log_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/orbit/log/{run}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Page
+     * @description The last lines; those `before` a place; or those that came `after` one. `task` and `errors` leave out the
+     *     others.
+     */
+    get: operations["page_api_projects__project_id__orbit_log__run__get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2017,14 +2017,6 @@ export interface components {
       task_id: number | null;
     };
     /**
-     * AgentSettings
-     * @description What the web server knows of the agents' MCP server: its address (ORYLUNEX_MCP_URL), else null.
-     */
-    AgentSettings: {
-      /** Mcp Url */
-      mcp_url: string | null;
-    };
-    /**
      * AgentWithToken
      * @description An agent with its new token, shown this once (only its digest is kept), and the settings of an MCP client
      *     that connects as it.
@@ -2430,21 +2422,6 @@ export interface components {
       id: number;
     };
     /**
-     * LeadChoice
-     * @description The project manager an orbit file is for, and its model; `version` is the one the dialog read.
-     */
-    LeadChoice: {
-      /** Id */
-      id: string;
-      /**
-       * Model
-       * @enum {string}
-       */
-      model: "opus" | "sonnet";
-      /** Version */
-      version: number;
-    };
-    /**
      * LeadOut
      * @description The project's PM.
      */
@@ -2495,6 +2472,70 @@ export interface components {
       id: number;
       /** Name */
       name: string;
+    };
+    /**
+     * LogLineOut
+     * @description `place`: where it is in the log of its run. `who`: a teammate or a person, empty for orbit itself. `bad`: an
+     *     error, and `then` what to do about it. `step`: what a session did, never what that printed.
+     */
+    LogLineOut: {
+      /** At */
+      at: number;
+      /**
+       * Bad
+       * @default false
+       */
+      bad: boolean;
+      /** Place */
+      place: number;
+      /**
+       * Step
+       * @default false
+       */
+      step: boolean;
+      /** Task */
+      task?: number | null;
+      /** Text */
+      text: string;
+      /**
+       * Then
+       * @default
+       */
+      then: string;
+      /**
+       * Who
+       * @default
+       */
+      who: string;
+    };
+    /**
+     * LogPageOut
+     * @description Lines in their order. `start`, `end`: the places to go on from, with `before` and `after`. `earlier`, `rest`:
+     *     whether there may be more.
+     */
+    LogPageOut: {
+      /** Earlier */
+      earlier: boolean;
+      /** End */
+      end: number;
+      /** Lines */
+      lines: components["schemas"]["LogLineOut"][];
+      /** Rest */
+      rest: boolean;
+      /** Start */
+      start: number;
+    };
+    /**
+     * LogRunOut
+     * @description From a Start to its end. `at`: seconds since 1970. `by`: who pressed; empty when the service began again.
+     */
+    LogRunOut: {
+      /** At */
+      at: number;
+      /** By */
+      by: string;
+      /** Id */
+      id: string;
     };
     /** ManagedPersonOut */
     ManagedPersonOut: {
@@ -2614,44 +2655,6 @@ export interface components {
       line: number | null;
       /** Text */
       text: string;
-    };
-    /**
-     * OrbitFile
-     * @description The orbit file `orylunex orbit` reads on the owner's machine. It holds the new token of the lead.
-     *     `other_projects`: the codes of the other projects the lead works in, whose files stop.
-     */
-    OrbitFile: {
-      /** Filename */
-      filename: string;
-      /** Other Projects */
-      other_projects: string[];
-      /** Text */
-      text: string;
-    };
-    /** OrbitFileRequest */
-    OrbitFileRequest: {
-      /** Base Branch */
-      base_branch: string;
-      /**
-       * Check Command
-       * @default
-       */
-      check_command: string;
-      /**
-       * Claude Config Dir
-       * @default
-       */
-      claude_config_dir: string;
-      lead: components["schemas"]["LeadChoice"];
-      /** Mcp Url */
-      mcp_url: string;
-      /** Repository */
-      repository: string;
-      /**
-       * Setup
-       * @default
-       */
-      setup: string;
     };
     /**
      * OrbitOut
@@ -4427,26 +4430,6 @@ export interface operations {
       };
     };
   };
-  agent_settings_api_agents_settings_get: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["AgentSettings"];
-        };
-      };
-    };
-  };
   remove_api_agents__agent_id__delete: {
     parameters: {
       query?: never;
@@ -5251,41 +5234,6 @@ export interface operations {
       };
     };
   };
-  orbit_file_api_projects__project_id__orbit_file_post: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        project_id: number;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["OrbitFileRequest"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["OrbitFile"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
   configuration_api_projects__project_id__orbit_configuration_get: {
     parameters: {
       query?: never;
@@ -5401,6 +5349,74 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["OrbitOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  runs_api_projects__project_id__orbit_log_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LogRunOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  page_api_projects__project_id__orbit_log__run__get: {
+    parameters: {
+      query?: {
+        before?: number | null;
+        after?: number | null;
+        task?: number | null;
+        errors?: boolean;
+      };
+      header?: never;
+      path: {
+        project_id: number;
+        run: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LogPageOut"];
         };
       };
       /** @description Validation Error */

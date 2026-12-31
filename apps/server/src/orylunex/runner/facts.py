@@ -6,9 +6,9 @@ from typing import Any
 from orylunex.runner.choose import open_tasks, stuck_tasks
 from orylunex.runner.commits import milestone_branch, task_branch
 from orylunex.runner.git import Repo
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.places import Place
 from orylunex.runner.state import State
+from orylunex.runner.team import Team
 
 MOST_FILES = 20
 MOST_OF_A_REASON = 300

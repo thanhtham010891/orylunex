@@ -2,18 +2,19 @@ import { useState } from "react";
 
 /** A Copy button for a dialog. It says beside itself whether it copied: a toast would be under the dialog, and what a
  * dialog shows once must not be taken for copied. `onRefused`: selects the text, to be copied by hand. In a row that
- * wraps, what it says has a line of its own on a small screen. */
+ * wraps, what it says has a line of its own on a small screen. `text` as a function: made only when it is copied, and
+ * what was said stands as long as it is the same function. */
 export function CopyButton({
   text,
   className = "btn btn-sm",
   onRefused,
 }: {
-  text: string;
+  text: string | (() => string);
   className?: string;
   onRefused?: () => void;
 }) {
   // What was said is about one text: another one was not copied yet.
-  const [said, setSaid] = useState({ text: "", copied: false });
+  const [said, setSaid] = useState<{ text: string | (() => string); copied: boolean }>({ text: "", copied: false });
   function copy() {
     const refused = () => {
       setSaid({ text, copied: false });
@@ -21,7 +22,10 @@ export function CopyButton({
     };
     // Browsers offer the clipboard on https and on this computer only, not over plain http on a network.
     if (!navigator.clipboard) refused();
-    else navigator.clipboard.writeText(text).then(() => setSaid({ text, copied: true }), refused);
+    else
+      navigator.clipboard
+        .writeText(typeof text === "string" ? text : text())
+        .then(() => setSaid({ text, copied: true }), refused);
   }
   const shown = said.text === text && text !== "";
   return (

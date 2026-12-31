@@ -8,7 +8,7 @@ vulnerability**: only the maintainers see the report, and they answer you there.
 Tell us:
 
 - the version (`orylunex --version`) or the commit, and how the server runs (alone on `127.0.0.1`, or behind a proxy);
-- who can do it: someone who is not signed in, a member, an AI agent, or a session of `orylunex orbit`;
+- who can do it: someone who is not signed in, a member, an AI agent, or a session of a project's orbit;
 - the steps, and what they give;
 - a fix, if you have one in mind.
 
@@ -26,7 +26,7 @@ Fixes go into the latest version only.
 - An agent reaching a project it was not added to, or doing more than its role there allows.
 - What a person or an agent writes running as code in someone's browser, or another website acting as a signed-in
   person.
-- A session of `orylunex orbit` getting past the limits it is given: reading your home folder, writing outside its
+- A session of a project's orbit getting past the limits it is given: reading your home folder, writing outside its
   worktree, reaching a network address you did not allow, pushing, or using an API key. When the cause is in Claude
   Code's own sandbox, please report it to Anthropic too.
 
@@ -37,7 +37,7 @@ Fixes go into the latest version only.
 - **Every member sees every project** and can change its tasks. Permissions per project do not exist.
 - **Whoever runs commands as the server's user, or can write the database file, can do everything.** The command line
   asks for no sign-in. The database and the attachments are not encrypted on disk.
-- **`orylunex orbit` runs AI agents as your own user**, on text that others wrote. Claude Code's sandbox is what holds
+- **Orbit runs AI agents as your own user**, on text that others wrote. Claude Code's sandbox is what holds
   them back, and the runner refuses to start when a short trial shows that it does not. The settings `sandbox = false`,
   `localhost`, `network`, `allow_read` and `env` each open something on purpose. This part is new: try it first on a
   repository you can afford to lose work in, and keep no secret there.

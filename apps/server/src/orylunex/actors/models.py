@@ -12,7 +12,7 @@ MAX_ABOUT_LENGTH = 500
 MAX_TEAMMATES = 20
 """The most teammates a project can be allowed at once."""
 MODELS = ("opus", "sonnet", "haiku", "fable")
-"""What a teammate may run on: the models the runner knows (runner/orbitfile.py)."""
+"""What a teammate may run on: the models the runner knows (core/orbit.py)."""
 # A name is one word, so that a search can name it as `@dev-bot` and nothing in it reads as markup; it starts with a
 # letter, so that it is never taken for an id. "none" means nobody in a search (`@none`).
 NAME_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,39}")

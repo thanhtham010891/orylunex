@@ -141,7 +141,7 @@ def test_an_orbit_in_a_terminal_is_not_ended(stage):
     terminal.start(number=stage.project.id, copy="another")
     lock = stage.folder / "orbit.lock"
     reached(lambda: lock.exists() and "managed" in lock.read_text())
-    lock.write_text(lock.read_text().split("\n")[0])  # as `orylunex orbit` writes it
+    lock.write_text(lock.read_text().split("\n")[0])  # as one of 0.2.4 in a terminal writes it
     stage.manage()
     stage.ask("start")
     stage.until("off")

@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from orylunex.runner.session import Run
+from orylunex.runner.session import Outcome, Run, read_line
 
 KEY = '{"type": "system", "subtype": "init", "session_id": "t", "apiKeySource": "ANTHROPIC_API_KEY"}'
 OK = '{"type": "result", "subtype": "success", "is_error": false, "result": "done", "usage": {"input_tokens": 7}}'
@@ -90,6 +90,15 @@ def test_the_data_of_an_image_is_left_out_of_the_log(start, tmp_path):
 def test_an_api_key_is_seen_without_a_log(start, tmp_path):
     outcome = wait_for_its_end(start(KEY, log=tmp_path / "no-such-folder" / "log", sleep=60))
     assert outcome.end == "key"
+
+
+def test_what_a_key_ended_stays_so_and_nothing_a_program_printed_is_told():
+    outcome = Outcome()
+    assert read_line(KEY, outcome) and read_line(OK, outcome)
+    assert (outcome.end, outcome.why) == ("key", "it uses an API key (ANTHROPIC_API_KEY)")
+    other = Outcome()
+    read_line(KEY.replace("ANTHROPIC_API_KEY", "sk-ant-0123"), other)
+    assert (other.end, other.why) == ("key", "it uses an API key")
 
 
 def test_a_session_that_can_no_longer_be_read_is_ended_as_an_error(start):

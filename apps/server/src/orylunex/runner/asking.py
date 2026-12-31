@@ -5,11 +5,11 @@ from collections.abc import Callable
 from queue import Queue
 
 from orylunex.runner.choose import View, members
-from orylunex.runner.orbitfile import MODELS, Team, not_named
 from orylunex.runner.owner import Owner
 from orylunex.runner.server import Client, NotFoundError, RefusedError, UnavailableError
 from orylunex.runner.state import State
 from orylunex.runner.streams import follow
+from orylunex.runner.team import MODELS, Team, not_named
 
 ASK_EVERY, ASK_EVERY_WITH_STREAM = 30, 300
 LONGEST_WAIT = 60
@@ -47,7 +47,7 @@ class Asking:
             return None
         except RefusedError:
             self.view = None
-            self.refused, self.code = "Orylunex refuses the token of the lead: write a new orbit file", "token"
+            self.refused, self.code = "Orylunex refuses the token of the lead: start again", "token"
             return None
         except NotFoundError:
             found = {}
@@ -55,13 +55,8 @@ class Asking:
         self._owner.over("server")
         if "pm" not in found or "team" not in found:
             self.view = None
-            words = f"the lead of the orbit file is not the PM of {self._team.project} any more: give it that role"
-            if self._team.workspace is not None:  # nobody looks at a terminal
-                self.refused, self.code = f"{self._team.project} has no PM any more, or another one", "pm"
-                return None
-            self._owner.once(words, "role")
+            self.refused, self.code = f"{self._team.project} has no PM any more, or another one", "pm"
             return None
-        self._owner.over("role")
         self.refused = not_named(self._team, found.get("private_folders"))
         if self.refused:
             self.view, self.code = None, "folders"
@@ -83,7 +78,7 @@ class Asking:
         self._wait = min(max(1, self._wait * 2), LONGEST_WAIT)
         self.silent = True
         self.not_before = self.steady() + (3600 if self.last else self._wait)
-        self._owner.once(f"{exc}: asked again until it does", "server")
+        self._owner.once(f"{exc}: asked again until it does", "server", bad=True)
 
     def listen(self, events: Queue[tuple[str, str]]) -> None:
         """A thread follows the stream, and rings the queue."""

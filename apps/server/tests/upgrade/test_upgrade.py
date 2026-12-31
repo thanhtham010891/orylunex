@@ -314,7 +314,7 @@ def test_the_mcp_server_of_the_system_is_stopped_first_and_is_not_in_the_way(wor
     assert main(["upgrade"]) == 0
     assert world.said == ["installs offline=", "stop mcp", "stop", OFFLINE, f"0.3.0: {STARTED}"]
     err = capfd.readouterr().err
-    assert "Then start orylunex orbit again" in err and "--transport http" not in err
+    assert "0.3.0 is installed" in err and "--transport http" not in err and "orylunex orbit" not in err
 
 
 def test_a_forgotten_mcp_of_an_agent_is_found_while_the_web_app_still_runs(world, capfd):

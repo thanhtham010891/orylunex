@@ -1,5 +1,5 @@
-"""What is around a runner that is started on the web: who lets its sessions start, the repository its copy follows, and
-who is told what it does. In a terminal there is none of it, and every hook does nothing."""
+"""What is around a runner: who lets its sessions start, the repository its copy follows, and who is told what it does
+(managed.py). Here every hook does nothing."""
 
 from typing import TYPE_CHECKING
 
@@ -18,7 +18,7 @@ class Outside:
     def after_a_round(self, runner: "Runner") -> None: ...
 
     def heard(self, runner: "Runner", kind: str, value: str) -> bool:
-        """Takes something from the queue of the runner that is not of the terminal."""
+        """Takes something from the queue of the runner that is not of Orylunex."""
         return False
 
     def milestone_finished(self) -> None: ...

@@ -3,15 +3,14 @@
 import time
 import uuid
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
 from orylunex.runner.choose import WORK, Start, View, open_tasks
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.runs import Live
 from orylunex.runner.server import Client, PausedError, RefusedError, UnavailableError
 from orylunex.runner.state import State, Talk, TaskState
+from orylunex.runner.team import Team
 
 LEAD_WITHIN = 300.0
 """How many seconds the lead has to begin after a person did something on a task whose merge fails."""
@@ -25,26 +24,18 @@ _WHY = (
     ("not committed", "An agent left changes that it did not commit."),
     (": end it", "Another program uses the folder of this task."),
 )
-"""What people read on the web, by what the reason holds. The reason itself is for the terminal: it may hold paths, and
-what a command printed."""
+"""What people read on the web, by what the reason holds. The reason itself is in the log of orbit, for
+admins: it may hold paths."""
 
-
-_ASKED = "Orbit asks you something in its terminal, on the computer where it runs."
 _UNMERGED = (
-    "Its finished code cannot be merged. The terminal of orbit says why. If that does not help, give the task to a"
+    "Its finished code cannot be merged. The log of orbit says why. If that does not help, give the task to a"
     " teammate, or call the PM in a comment."
 )
 
 
-def why_a_person(task: TaskState, *, asked: bool, unmerged: bool, on_the_web: bool = False) -> str:
-    """Why a task needs a person now, in fixed words; empty when it does not. `asked`: the terminal asks something it
-    waits for. `unmerged`: its merge failed, and is tried again in vain. `on_the_web`: there is no terminal, and what is
-    asked waits for an admin by itself, in Waiting for you."""
-    said = _why(task, asked=asked and not on_the_web, unmerged=unmerged)
-    return said.replace("The terminal of orbit says", "The log of orbit says") if on_the_web else said
-
-
-def _why(task: TaskState, *, asked: bool, unmerged: bool) -> str:
+def why_a_person(task: TaskState, *, unmerged: bool) -> str:
+    """Why a task needs a person now, in fixed words; empty when it does not. `unmerged`: its merge failed, and is tried
+    again in vain. What orbit asks waits for an admin by itself, in Waiting for you."""
     if task.closed or any(not last.end for last in task.last.values()):  # an agent works on it
         return ""
     if task.stuck is not None:
@@ -52,8 +43,8 @@ def _why(task: TaskState, *, asked: bool, unmerged: bool) -> str:
         words = next(
             (said for part, said in _WHY if part in reason), "Orbit cannot go on with it on the computer where it runs."
         )
-        return f"{words} The terminal of orbit says more. {TRY_AGAIN}" if task.stuck["shown"] else ""
-    return _ASKED if asked else _UNMERGED if unmerged else ""
+        return f"{words} The log of orbit says more. {TRY_AGAIN}" if task.stuck["shown"] else ""
+    return _UNMERGED if unmerged else ""
 
 
 @dataclass
@@ -119,20 +110,15 @@ class Telling:
         if not live.commits_only:
             self.send(live.start, live.talk, state, live.steps.last())
 
-    def people(self, view: View | None, asked: set[int], unmerged: set[int]) -> None:
+    def people(self, view: View | None, unmerged: set[int]) -> None:
         """Says each task that needs a person, with why, until Orylunex took it, and takes it back once the agents go
-        on. After a start of the runner each is said once more. `asked`, `unmerged`: as in `why_a_person`."""
+        on. After a start of the runner each is said once more. `unmerged`: as in `why_a_person`."""
         if view is None or self._closed():
             return
         needs = {}
-        for task_id in self._state.tasks.keys() | asked | unmerged:
+        for task_id in self._state.tasks.keys() | unmerged:
             task = self._state.task(task_id)
-            if why := why_a_person(
-                task,
-                asked=task_id in asked,
-                unmerged=task_id in unmerged,
-                on_the_web=self._team.workspace is not None,
-            ):
+            if why := why_a_person(task, unmerged=task_id in unmerged):
                 needs[task_id] = why
         for task_id in [i for i in self._needs if i not in needs]:
             told = self._needs[task_id]
@@ -154,15 +140,9 @@ class Telling:
                 return
             self._needs[task_id] = _Told(start, talk.id, why, person, self._state.lead.at)
 
-    def no_terminal(self, view: View | None, unmerged: set[int]) -> None:
-        """The runner stops: nobody can answer in its terminal any more. The sessions are ended by now, so nothing may
-        fail here."""
-        with suppress(Exception):
-            self.people(view, set(), unmerged)
-
     def _is_known(self, task_id: int, whose: str, why: str, person: int) -> bool:
         """Whether Orylunex lists the task as it is. It drops a task once a person did something on it: said again when
-        that did not help. No comment answers the terminal; after one on a failed merge the lead comes first, if it
+        that did not help. After a comment on a failed merge the lead comes first, if it
         begins soon: a comment that does not call it starts nobody."""
         told, lead = self._needs.get(task_id), self._state.lead
         if told is None or (told.start.agent, told.why) != (whose, why):

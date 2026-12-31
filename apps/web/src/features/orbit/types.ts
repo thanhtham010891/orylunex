@@ -20,5 +20,10 @@ export type OrbitQuestionDetail = Schemas["OrbitQuestionDetailOut"];
 
 export type OrbitCommand = "start" | "restart" | "stop" | "force-stop" | "fetch";
 
+/** A run in the log, from a Start to its end; and some of its lines. */
+export type LogRun = Schemas["LogRunOut"];
+export type LogPage = Schemas["LogPageOut"];
+export type LogLine = Schemas["LogLineOut"];
+
 /** What an admin decided about the reason of the last stop. */
 export type Decided = Partial<Schemas["StartIn"]>;

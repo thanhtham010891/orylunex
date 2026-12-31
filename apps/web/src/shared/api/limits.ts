@@ -35,12 +35,6 @@ export const LIMITS = {
   proposalAnswer: 2_000,
   /** The teammates a PM may have at once (actors/models.py). */
   teammates: 20,
-  /** Start orbit (launch/models.py): the machine's fields and how many agents. */
-  repository: 500,
-  baseBranch: 100,
-  checkCommand: 190,
-  mcpUrl: 300,
-  configDir: 500,
 } as const;
 
 /**

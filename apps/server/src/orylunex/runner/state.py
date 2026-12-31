@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from orylunex.core.errors import InvalidError
 from orylunex.core.files import private_folder, write_private
 from orylunex.core.machine import on_this_machine
-from orylunex.runner.orbitfile import Team
+from orylunex.runner.team import Team
 
 VERSION = 2
 LOCK = "orbit.lock"
@@ -135,9 +135,9 @@ def _task(data: dict[str, Any]) -> TaskState:
     return TaskState(**data)
 
 
-def decode(text: str, folder: Path | None = None, *, at_work: bool = False, keeps_no: bool = False) -> State:
-    """The state of a file. A session that ran when it was written was cut, as whoever wrote it is gone; unless it is
-    still `at_work`, and the state is only looked at. `keeps_no`: what the team goes on without is not asked again."""
+def decode(text: str, folder: Path | None = None, *, keeps_no: bool = False) -> State:
+    """The state of a file. A session that ran when it was written was cut, as whoever wrote it is gone.
+    `keeps_no`: what the team goes on without is not asked again."""
     data = json.loads(text)
     version = data.pop("version", None)
     if version == 1:
@@ -147,8 +147,6 @@ def decode(text: str, folder: Path | None = None, *, at_work: bool = False, keep
     data["tasks"] = {int(k): _task(v) for k, v in data["tasks"].items()}
     data["lead"] = LeadState(**data["lead"])
     state = State(**data)
-    if at_work:
-        return state
     for task in state.tasks.values():
         for last in task.last.values():
             if not last.end:  # it counts against nothing, as any run that is cut
@@ -173,11 +171,9 @@ def lock_of(team: Team) -> Path:
     return locks_folder() / name
 
 
-def folder_of(team: Team) -> Path:
-    """The runner's folder of a project: a second repository whose project has the same code has its own, and keeps it
-    also once the first one's is gone."""
-    if team.workspace is not None:
-        return team.path
+def folder_before(team: Team) -> Path:
+    """Where the state of a team is that was started in a terminal, up to 0.2.4: a second repository whose project has
+    the same code had its own, and kept it also once the first one's was gone."""
     usual = Path.home() / ".orylunex" / "orbit" / team.project
     real = team.repository.resolve()
     own = usual.with_name(f"{team.project}_{hashlib.sha256(str(real).encode()).hexdigest()[:8]}")

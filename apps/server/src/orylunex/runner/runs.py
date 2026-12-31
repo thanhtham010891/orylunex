@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable, Container
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,6 @@ from orylunex.runner.git import Repo
 from orylunex.runner.inbox import Inbox
 from orylunex.runner.interrupts import whole
 from orylunex.runner.leftover import end_leftovers, who_holds
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner
 from orylunex.runner.places import Place, Places, place_name
 from orylunex.runner.processes import (
@@ -33,6 +33,7 @@ from orylunex.runner.server import Client, NotFoundError, PausedError, RefusedEr
 from orylunex.runner.session import NO_MCP, Run, command, environment, extra_text, mcp, settings, write_files
 from orylunex.runner.state import Lock, State, Talk
 from orylunex.runner.steps import Steps
+from orylunex.runner.team import Team
 
 RESUMES = 3
 LOOK_EVERY = 1
@@ -162,7 +163,8 @@ class Runs:
             )
             self._drop_old_logs()
             log = self._logs / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}-{talk[:8]}.log"
-            steps = Steps(self.team, place.tree.path, token)
+            step = partial(self._did, who.name, start.task)
+            steps = Steps(self.team, place.tree.path, token, step)
             with whole():
                 run = Run(args, place.tree.path, env, log, lock.fd or 0, steps)
                 now = self._steady()
@@ -183,15 +185,18 @@ class Runs:
             raise
         finally:
             self.places.lock, self.owner.about = None, None
-        about = f"task {start.task}" if start.task is not None else self.team.project
-        self.owner.say(f"{who.name}: {'commits' if commits_only else 'starts'}, {about}")
+        self.owner.say("commits what is left" if commits_only else "starts", who=who.name, task=start.task)
         return live
+
+    def _did(self, who: str, task: int | None, text: str, failed: bool) -> None:
+        self.owner.step(text, who, task, bad=failed)
 
     def end_strangers(self, team: Container[str]) -> None:
         """The session of a teammate that was dismissed: every call it makes is refused. Its branch stays."""
         for live in self.live:
             if live.start.agent not in team and live.talk not in self.stopping:
-                self.owner.say(f"{self.state.name(live.start.agent)} left the team: its session ends")
+                name = self.state.name(live.start.agent)
+                self.owner.say("left the team: its session ends", who=name, task=live.start.task)
                 self.stop(live, "cut")
 
     def close(self, session: int | None) -> bool:
@@ -271,7 +276,8 @@ class Runs:
             self.client.renew(session)
         except NotFoundError:
             if not live.run.over:
-                self.owner.say(f"{self.state.name(live.start.agent)}: Orylunex ended its session")
+                name = self.state.name(live.start.agent)
+                self.owner.say("Orylunex ended its session", who=name, task=live.start.task)
                 live.lost = True
                 self.stop(live, "cut")
         except (UnavailableError, PausedError, RefusedError):
@@ -311,9 +317,12 @@ class Runs:
             self.gate.give_back()
         self.stopping.pop(live.talk, None)
         start, state = live.start, self.state
+        say = partial(self.owner.say, who=state.name(start.agent), task=start.task)
+        for text in live.steps.cut_off():
+            self.owner.step(f"{text} (cut off)", state.name(start.agent), start.task, bad=False)
         quota.note(state.quota, outcome.windows)
         if live.run.log_lost:
-            self.owner.say(f"{self.state.name(start.agent)}: the log of this run is not whole: {live.run.log_lost}")
+            say(f"the log of this run is not whole: {live.run.log_lost}", bad=True)
         end = outcome.end
         if end == "limit":
             quota.limited(state.quota, outcome.limit, now)
@@ -324,11 +333,13 @@ class Runs:
                 tries = int(state.service.get("tries", 0))
                 wait = SERVICE_WAITS[min(tries, len(SERVICE_WAITS) - 1)]
                 state.service = {"tries": tries + 1, "after": now + wait, "at": now}
-            self.owner.say("Claude does not answer: the team waits, and tries again")
+            self.owner.say("Claude does not answer: the team waits, and tries again", bad=True)
         elif end == "ok":
             state.service = {}
-        elif end == "error" and outcome.said:
-            self.owner.say(f"{self.state.name(start.agent)}: its session failed. What it said is in {live.run.log}")
+        elif end == "error":
+            steps = f"A click on #{start.task} shows its steps before that. " * (start.task is not None)
+            where = f"{steps}All it did is in {live.run.log}"
+            say(f"its session failed: {outcome.why}", bad=True, then=where)
         entry = {"agent": start.agent, "talk": live.talk, "tokens": outcome.tokens, "end": end}
         entry |= {"minutes": round((self._steady() - live.began) / 60, 1), "at": int(now)}
         if start.task is None:
@@ -339,7 +350,7 @@ class Runs:
                 if end == "ok" and not live.commits_only and self._wants_packages(live):
                     end = "install"
             except (GitError, OSError) as exc:  # met again, and told, when something next starts there
-                self.owner.say(f"task {start.task}: {exc}")
+                self.owner.say(f"task {start.task}: {exc}", task=start.task, bad=True)
         if outcome.unknown_talk or end in ("limit", "service"):
             end = "cut"
         shutil.rmtree(live.files, ignore_errors=True)

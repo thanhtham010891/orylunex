@@ -83,12 +83,12 @@ export const keys = {
   actors: ["actors"] as const,
   /** The agents with their ids and roles, in Settings → Agents. */
   agents: ["agents"] as const,
-  /** What the server knows of the agents' MCP server (its address), for Start orbit. */
-  agentSettings: ["agents", "settings"] as const,
   /** A project's PM, the teammates it made and what an admin allows it, in the project's settings. */
   projectTeam: (project: number) => ["project-team", project] as const,
   /** What a project's orbit does, asked again and again by its page. */
   orbit: (project: number) => ["orbit", project] as const,
+  /** The runs whose log is kept; and the lines of one, all or some of them. */
+  orbitLog: (project: number, ...lines: (string | number | boolean)[]) => ["orbit-log", project, ...lines] as const,
   /** The configuration of a project's orbit, for admins. */
   orbitConfiguration: (project: number) => ["orbit-configuration", project] as const,
   /** Every actor and its work, on the Activity page. */

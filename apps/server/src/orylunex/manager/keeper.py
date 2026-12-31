@@ -15,6 +15,7 @@ from typing import Any
 
 from orylunex.core.orbit_config import Configuration, check
 from orylunex.manager.child import Child
+from orylunex.manager.diary import Diary
 from orylunex.manager.sharing import Sharing
 from orylunex.manager.watch import Left, Watch, end_all
 from orylunex.runner.processes import descendants, started_at
@@ -57,11 +58,12 @@ class Books:
     """What a keeper writes down, of its project."""
 
     begin: Callable[[], Begin | str]  # with a new token; "": it is wanted off; else why it cannot be, a code
+    copy: Callable[[], str]  # the id of its copy of the repository, which its log is marked with
     ended: Callable[[], None]  # its token is good for nothing any more
     stopped_by_itself: Callable[[str, dict[str, Any]], None]
     environment: Callable[[Configuration], dict[str, str]]
     asks: Callable[[dict[str, Any]], bool | None]  # gives the answer it has already
-    closed: Callable[[str, str], None]  # a question, and how
+    closed: Callable[[str, str], str]  # a question, and how; gives the name of who answered
 
 
 @dataclass
@@ -84,6 +86,7 @@ class Keeper:
         """`folder`: that of the project, where the runner keeps its state and its locks."""
         self.project, self._folder, self._books = project, folder, books
         self._watch, self._sharing, self._changed, self._times = watch, sharing, changed, times
+        self._diary = Diary(folder)
         self._told: SimpleQueue[Callable[[], None]] = SimpleQueue()
         self._now = _Now()
         self._child: Child | None = None
@@ -95,7 +98,7 @@ class Keeper:
         self._pressed = self._ran = False
         self._trying_since = 0.0
         self._decided: Mapping[str, Any] = {}
-        self._asked: tuple[Mapping[str, Any], bool] | None = None  # the last start: its decisions, whether pressed
+        self._asked: tuple[Mapping[str, Any], str] | None = None  # the last start: its decisions, and who pressed
         self._token_is_out = False
         self._unwritten: deque[dict[str, Any]] = deque()  # what it asks, until the database has it
         self.commands = threading.Lock()  # held by who writes down what is wanted, and tells it here
@@ -110,16 +113,17 @@ class Keeper:
         now = self._now
         return {"doing": now.doing, **now.fields}
 
-    def start(self, decided: Mapping[str, Any]) -> None:
-        self._ask_for(decided, pressed=True)
+    def start(self, decided: Mapping[str, Any], by: str) -> None:
+        """`by`: the name of who pressed."""
+        self._ask_for(decided, by)
 
     def go_on(self) -> None:
         """After a restart of the manager: nobody pressed."""
-        self._ask_for({}, pressed=False)
+        self._ask_for({}, "")
 
-    def _ask_for(self, decided: Mapping[str, Any], *, pressed: bool) -> None:
+    def _ask_for(self, decided: Mapping[str, Any], by: str) -> None:
         """Kept beside what is told: one that is ending begins again by itself, and must know this then."""
-        self._asked = decided, pressed
+        self._asked = decided, by
         if self._now.doing == "off":  # whoever pressed must not read that once more
             self._show("starting", step="begin")
         self._told.put(self._start)
@@ -128,13 +132,16 @@ class Keeper:
         """It is off; an orbit that a killed manager left may still be ending."""
         self._told.put(lambda: self._after_old(self._off))
 
-    def stop(self) -> None:
+    def stop(self, by: str) -> None:
         self._asked = None
-        self._told.put(self._stop)
+        self._told.put(lambda: self._stop(by))
 
-    def force(self) -> None:
+    def force(self, by: str) -> None:
         self._asked = None
-        self._told.put(self._force)
+        self._told.put(lambda: self._force(by))
+
+    def fetch(self, by: str) -> None:
+        self._told.put(lambda: self._fetch(by))
 
     def tell(self, kind: str, **fields: Any) -> None:
         self._told.put(lambda: self._child.tell(kind, **fields) if self._child is not None else None)
@@ -189,6 +196,7 @@ class Keeper:
                 log.exception("project %s", self.project)
                 self._in(5, self._off)
                 return
+        self._diary.off()
         self._show("off")
         if self._closing:
             self.closed.set()
@@ -226,17 +234,20 @@ class Keeper:
     def _begin(self) -> None:
         self._deadline = None
         begin = self._books.begin()
-        if isinstance(begin, str):
-            if begin:
-                self._stop_for(begin, {})
-            else:
-                self._off()
+        if begin == "":
+            self._off()
             return
-        self._token_is_out = True
+        copy = self._books.copy()
         asked, self._asked = self._asked, None
         if asked is not None:
-            (self._decided, self._pressed), self._ends = asked, []
-            self._trying_since = time.monotonic()
+            (self._decided, by), self._ends = asked, []
+            self._pressed, self._trying_since = bool(by), time.monotonic()
+            self._diary.begins(by, copy)
+        self._diary.tries(copy, () if isinstance(begin, str) else begin.fields["asked"])
+        if isinstance(begin, str):
+            self._stop_for(begin, {})
+            return
+        self._token_is_out = True
         self._show("starting", step="begin")
         found = check(begin.text, begin.fields["folders"])
         if found.configuration is None:
@@ -272,7 +283,11 @@ class Keeper:
             self._gone()
         elif said.get("kind") == "ended":
             self._ended = said
+        elif said.get("kind") == "said":
+            self._diary.said(said)
         elif said.get("kind") in ("asks", "closed"):
+            if said["kind"] == "asks":
+                self._diary.asks(said)
             self._unwritten.append(said)
             if len(self._unwritten) == 1:  # else it waits its turn
                 self._write_down(child)
@@ -281,7 +296,9 @@ class Keeper:
             if isinstance(said.get("account"), dict):
                 self._sharing.note(self.project, self._account, said["account"])
             doing = str(said.get("doing"))
-            if doing != "starting":
+            if doing == "starting":
+                self._diary.starting(fields)
+            else:
                 self._ran, self._decided = True, {}
             if self._stopping:
                 self._show(self._now.doing, **self._now.fields | {"sessions": fields.get("sessions", [])})
@@ -294,7 +311,7 @@ class Keeper:
             said = self._unwritten[0]
             try:
                 if said["kind"] == "closed":
-                    self._books.closed(str(said["key"]), str(said["how"]))
+                    self._diary.closed(said, self._books.closed(str(said["key"]), str(said["how"])))
                 elif (yes := self._books.asks(said)) is not None:
                     child.tell("answer", key=said["key"], yes=yes)
             except sqlite3.OperationalError:
@@ -309,7 +326,14 @@ class Keeper:
 
     # ---------------- the end ----------------
 
-    def _stop(self) -> None:
+    def _fetch(self, by: str) -> None:
+        if self._child is not None:
+            self._diary.pressed("asks for new commits of the base branch now", by)
+            self._child.tell("fetch")
+
+    def _stop(self, by: str = "") -> None:
+        if by and self._now.doing != "off":
+            self._diary.pressed("stops it", by)
         if self._child is None:
             if self._look_for_old is None:  # nothing runs: a start that waits is over
                 self._off()
@@ -321,7 +345,11 @@ class Keeper:
             self._child.tell("stop")
             self._in(self._times.stop, self._force)
 
-    def _force(self) -> None:
+    def _force(self, by: str = "") -> None:
+        if by and self._now.doing != "off":
+            self._diary.pressed("stops it by force", by)
+        elif self._child is not None:
+            self._diary.left("it does not end by itself: ended by force")
         if self._child is None:
             if self._look_for_old is None:
                 self._off()
@@ -356,8 +384,10 @@ class Keeper:
 
     def _clean(self, left: Left) -> None:
         if not left.sure:
+            self._diary.left("nobody can tell whether all it started ended: ps does not answer")
             log.warning("project %s: ps does not answer: nobody can tell whether all of its orbit ended", self.project)
         elif left.pids:
+            self._diary.left(f"could not be ended: process {', '.join(map(str, left.pids))}")
             log.warning("project %s: could not be ended: process %s", self.project, ", ".join(map(str, left.pids)))
 
     def _gone(self) -> None:
@@ -378,7 +408,7 @@ class Keeper:
             self._off()
         elif code in WAITED_FOR and not self._pressed and not self._ran:
             if now - self._trying_since < self._times.missing_for:
-                self._try_again(self._times.missing, code)
+                self._try_again(self._times.missing, code, about)
             else:
                 self._stop_for(code, about)
         elif code in UNKNOWN:
@@ -387,16 +417,18 @@ class Keeper:
                 self._stop_for("unknown" if code == "stopped" else code, about)
             else:
                 self._pressed, self._trying_since = False, now
-                self._try_again(self._times.again[len(self._ends) - 1], code)
+                self._try_again(self._times.again[len(self._ends) - 1], code, about)
         else:
             self._stop_for(code, about)
 
-    def _try_again(self, seconds: float, why: str) -> None:
+    def _try_again(self, seconds: float, why: str, about: dict[str, Any]) -> None:
+        self._diary.again(why, about, seconds)
         self._show("restarting", until=int(time.time() + seconds), why=why)
         self._in(seconds, lambda: self._after_old(self._begin))
 
     def _stop_for(self, code: str, about: dict[str, Any]) -> None:
-        self._books.stopped_by_itself(code, about)
+        self._books.stopped_by_itself(code, about)  # first: when that fails, the run goes on, and its log too
+        self._diary.stopped(code, about)
         self._off()
 
 

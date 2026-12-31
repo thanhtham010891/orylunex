@@ -110,12 +110,6 @@ class McpSettings(ResponseModel):
     http: McpHttp | None
 
 
-class AgentSettings(ResponseModel):
-    """What the web server knows of the agents' MCP server: its address (ORYLUNEX_MCP_URL), else null."""
-
-    mcp_url: str | None
-
-
 class AgentWithToken(ResponseModel):
     """An agent with its new token, shown this once (only its digest is kept), and the settings of an MCP client
     that connects as it."""
@@ -179,11 +173,6 @@ def router(
     def list_agents() -> list[dict[str, Any]]:
         """The agents, by name."""
         return guarded(lambda: [agent_out(a) for a in actors.list() if a.kind == ActorKind.AGENT])
-
-    @agents.get("/settings", response_model=AgentSettings, dependencies=allow_query())
-    def agent_settings() -> dict[str, Any]:
-        """The address agents reach the MCP server at, when the web server was given it; the dialog's default."""
-        return {"mcp_url": mcp_url}
 
     @agents.post("", status_code=201, response_model=AgentWithToken, dependencies=allow_query())
     def add_agent(body: AgentCreate) -> dict[str, Any]:

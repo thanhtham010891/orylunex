@@ -254,10 +254,7 @@ def agreed(place: Place, now: str, new: str, steps: list[str], backups: Path | N
         if place.runs
         else "\nOrylunex does not run now. It is not started afterwards."
     )
-    print(
-        "Stop these first, if you use them, as they are not seen from here: orylunex orbit on other machines, and"
-        " Orylunex on another database."
-    )
+    print("Stop Orylunex on another database first, if you have one, as it is not seen from here.")
     if steps:
         print(
             f"\nBEFORE this upgrade, you have to do something yourself. Read it in the changes, at {', '.join(steps)}."
@@ -394,10 +391,8 @@ class Replacement:
             lines.append(f"Start it when you want: orylunex{named_db} serve{or_service}")
             if MCP in self._place.parts and not self._place.runs:
                 lines.append("Then the MCP server: orylunex service start")
-        if MCP in self._place.parts:
-            lines.append("Then start orylunex orbit again, if you use it.")
-        else:
-            lines.append("Then start orylunex mcp --transport http and orylunex orbit again, if you use them.")
+        if MCP not in self._place.parts:
+            lines.append("Then start orylunex mcp --transport http again, if you use it.")
         lines.append(f"\nTo go back to {self._now}:\n")
         lines.append(self._between_stop_and_start(self._place.installation.by_hand(self._now)))
         if self._copy is not None:

@@ -30,7 +30,7 @@ function open(team: () => Team, { admin = true, routes = {} }: { admin?: boolean
     <TeamSection
       project={{ id: 1, name: "Website", code: "WEB" }}
       admin={admin}
-      start={<button type="button">Start orbit</button>}
+      start={<button type="button">Orbit</button>}
       proposals={<p>What waits</p>}
     />,
   );
@@ -50,7 +50,7 @@ describe("TeamSection", () => {
       },
     });
     expect(await screen.findByText(/No agent leads this project yet/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Start orbit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Orbit" })).toBeNull();
     expect(screen.queryByText("Teammates")).toBeNull();
     click("Add PM");
     const name = screen.getByLabelText<HTMLInputElement>(/^Name/);
@@ -59,7 +59,7 @@ describe("TeamSection", () => {
     expect(screen.getByText(/^One word of letters/)).toBeTruthy();
     fireEvent.change(name, { target: { value: "lead-bot" } });
     click("Add PM");
-    expect(await screen.findByRole("button", { name: "Start orbit" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Orbit" })).toBeTruthy();
     expect(screen.getByText("lead-bot leads Website")).toBeTruthy();
     expect(screen.queryByText("oryl_secret")).toBeNull();
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({

@@ -199,8 +199,8 @@ class AgentGateway:
         private_folders: Callable[[], Sequence[str]] = tuple,
     ):
         """`maximum`: the changes the agents of a project may make per org day (assistant/ledger.py).
-        `private_folders`: the folders of its backups, read each time: an orbit file may not name them yet, so a
-        runner is told."""
+        `private_folders`: the folders of its backups, read each time: a configuration of an orbit may not
+        name them yet, so a runner is told."""
         self.private_folders = private_folders
         self._policy = policy
         self.maximum = maximum

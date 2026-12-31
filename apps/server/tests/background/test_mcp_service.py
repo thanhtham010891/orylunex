@@ -190,7 +190,8 @@ def test_start_says_how_to_add_it(fake, capsys):
     assert service("stop") == 0
     capsys.readouterr()
     assert service("start") == 0
-    assert f"instead of in a terminal: {ADD}" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert f"instead of in a terminal: {ADD}" in said and "on its page Orbit: orylunex service install --orbit" in said
 
 
 def test_a_port_that_is_taken_keeps_only_the_mcp_server_waiting(fake, capsys, monkeypatch):

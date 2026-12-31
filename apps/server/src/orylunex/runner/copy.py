@@ -297,11 +297,11 @@ class Follower:
             self.cannot(exc)
         except (GitError, OSError) as exc:
             self._fetch = None
-            self._owner.once(f"the copy of the repository: {exc}", "repository")
+            self._owner.once(f"the copy of the repository: {exc}", "repository", bad=True)
 
     def cannot(self, exc: CopyError) -> None:
         self.unread = {"since": self.unread.get("since", int(time.time())), "why": str(exc), "reason": exc.reason}
-        self._owner.once(f"{exc}. The team goes on with what it has of it", "repository")
+        self._owner.once(f"{exc}. The team goes on with what it has of it", "repository", bad=True)
 
     def ask_to_end(self) -> None:
         if self._fetch is not None:

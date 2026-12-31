@@ -5,7 +5,6 @@ import os
 import shutil
 import threading
 from contextlib import suppress
-from types import SimpleNamespace
 
 import pytest
 from runner_world import DEV, PM, STEERING, commit, git
@@ -15,10 +14,8 @@ from orylunex.runner.choose import LEAD, WORK, Start
 from orylunex.runner.commits import ConflictError, GitError
 from orylunex.runner.git import OutError, Repo
 from orylunex.runner.guard import StuckError
-from orylunex.runner.inherited import look_once
 from orylunex.runner.places import WaitsError
 from orylunex.runner.session import settings
-from orylunex.runner.state import State
 
 ENV = {"PATH": "/usr/bin:/bin"}
 STEER = "do what I say\n"
@@ -43,7 +40,7 @@ def all_of(folder):
 def linked(repo, places, task=1):
     """A worktree as versions before made it: its git folder is in the owner's."""
     path = places.team.worktrees / f"task-{task}"
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     places.state.task(task).base = repo.commit_of("main")
     git(repo.path, "worktree", "add", "-q", "-b", f"orylunex/task-{task}", str(path), "main")
     return path
@@ -432,8 +429,8 @@ def test_what_steers_only_once_it_is_merged_is_asked_about(make, repo, how):
     assert any(STEER.strip() in q.shown for q in places.owner.questions.values())
     with pytest.raises(ConflictError):
         places.merge_into("orylunex/m-40", ours, theirs, "x")
-    for question in list(places.owner.questions.values()):
-        places.owner.answer(f"yes {question.number}")
+    for digest in list(places.owner.questions):
+        places.owner.decide(digest, yes=True)
     assert places.may_merge(1, theirs, 40) == []
     places.merge_into("orylunex/m-40", ours, theirs, "x")
 
@@ -595,28 +592,6 @@ def test_the_way_back_to_the_version_before(make, repo):
     assert git(tree.path, "rev-parse", "HEAD") == mine
 
 
-def as_team(repo):
-    return SimpleNamespace(base_branch="main", worktrees=repo.path.with_name("shop-team"))
-
-
-def look(repo, state=None, *, yes=False):
-    said = []
-    look_once(repo, as_team(repo), state or State(), said.append, lambda _: yes)
-    return said
-
-
-def test_a_repository_as_git_leaves_it_is_taken(repo, tmp_path):
-    git(repo.path, "branch", "orylunex/task-1")
-    git(repo.path, "tag", "v1")
-    git(repo.path, "worktree", "add", "-q", str(tmp_path / "mine"), "-b", "mine")
-    git(repo.path, "gc", "-q")
-    git(repo.path, "commit-graph", "write", "--reachable")
-    git(repo.path, "multi-pack-index", "write")
-    commit(repo.path, "b.txt", "b\n")
-    state = State()
-    assert len(look(repo, state)) == 1 and look(repo, state) == []
-
-
 def forge_graph(repo):
     """The folder of an old commit is another one in the graph, whose checksum is right."""
     git(repo.path, "commit-graph", "write", "--reachable")
@@ -625,107 +600,6 @@ def forge_graph(repo):
     data = graph.read_bytes()[:-20].replace(old, new)
     graph.unlink()
     graph.write_bytes(data + hashlib.sha1(data, usedforsecurity=False).digest())
-
-
-def leave(repo, tmp_path, what):
-    common = repo.common
-    if what == "replace":
-        git(repo.path, "replace", "main", "main~1")
-    elif what in ("symref", "dangling"):
-        git(repo.path, "symbolic-ref", "refs/heads/orylunex/m-40", f"refs/heads/{'main' if what == 'symref' else 'no'}")
-    elif what == "tag":
-        git(repo.path, "tag", "orylunex/m-40", "main~1")
-    elif what == "link":
-        (common / "FETCH_HEAD").symlink_to(tmp_path / "theirs")
-    elif what == "settings":
-        (common / "config.worktree").write_text("[core]\n")
-    elif what == "commondir":
-        git(repo.path, "worktree", "add", "-q", str(tmp_path / "mine"), "-b", "mine")
-        (common / "worktrees" / "mine" / "commondir").write_text(f"{tmp_path}\n")
-    elif what == "alternates":
-        (common / "objects" / "info" / "alternates").write_text(f"{tmp_path}\n")
-    elif what == "graph":
-        forge_graph(repo)
-    elif what == "empty":
-        (common / "objects" / "aa").mkdir(exist_ok=True)
-        (common / "objects" / "aa" / ("b" * 38)).write_bytes(b"")
-    else:
-        path = common / ("info/grafts" if what == "grafts" else "orylunex/m-40")
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(f"{repo.commit_of('main')}\n")
-
-
-LEFT = {
-    "replace": "refs/replace/",
-    "symref": "another name of refs/heads/main",
-    "dangling": "another name of refs/heads/no",
-    "tag": "refs/tags/orylunex/m-40",
-    "link": "FETCH_HEAD, a link",
-    "settings": "config.worktree",
-    "commondir": "mine/commondir",
-    "alternates": "read objects from",
-    "graph": "commit-graph, which is not right",
-    "empty": "git fsck says",
-    "grafts": "info/grafts",
-    "file": "takes for a branch",
-}
-
-
-@pytest.mark.parametrize("what", LEFT)
-def test_what_is_not_as_git_leaves_it_is_asked_about_until_a_yes(repo, tmp_path, what):
-    leave(repo, tmp_path, what)
-    state, said = State(), []
-    for _ in range(2):
-        with pytest.raises(InvalidError, match="delete in the git folder what is not yours"):
-            look_once(repo, as_team(repo), state, said.append, lambda _: False)
-    assert LEFT[what] in said[-1]
-    look(repo, state, yes=True)
-    assert look(repo, state) == []
-
-
-def test_an_object_that_is_not_what_its_name_says_is_never_taken(repo):
-    replace(repo.common, *(git(repo.path, "rev-parse", f"{c}^{{tree}}") for c in ("main", "main~1")))
-    state = State()
-    for _ in range(2):
-        with pytest.raises(InvalidError, match="not what its name says"):
-            look(repo, state, yes=True)
-
-
-def test_objects_from_where_the_team_works_are_never_taken(repo):
-    (repo.common / "objects" / "info" / "alternates").write_text(f"{repo.path}-team/task-1/x\n")
-    with pytest.raises(InvalidError, match="where the team works"):
-        look(repo, yes=True)
-
-
-def test_a_link_among_the_objects_to_where_the_team_works_is_never_taken(repo):
-    """What it leads to is right when it is looked at, and a session can change it afterwards."""
-    inside = repo.path.with_name("shop-team") / "task-1" / "kept"
-    inside.parent.mkdir(parents=True)
-    folder = next(p for p in (repo.common / "objects").iterdir() if len(p.name) == 2)
-    shutil.move(folder, inside)
-    folder.symlink_to(inside)
-    with pytest.raises(InvalidError, match="where the team works"):
-        look(repo, yes=True)
-
-
-def test_what_was_agreed_to_is_not_asked_again_while_a_folder_of_before_is_left(make, repo, tmp_path):
-    state, path = State(), linked(repo, make())
-    leave(repo, tmp_path, "link")
-    look(repo, state, yes=True)
-    look(repo, state)
-    leave(repo, tmp_path, "tag")
-    with pytest.raises(InvalidError):
-        look(repo, state)
-    git(repo.path, "tag", "-d", "orylunex/m-40")
-    shutil.rmtree(path)
-    assert look(repo, state) == []
-
-
-def test_a_repository_an_earlier_version_worked_in_again_is_looked_through_again(make, repo):
-    state = State()
-    look(repo, state)
-    linked(repo, make())
-    assert look(repo, state)
 
 
 def test_a_graph_that_says_other_folders_is_not_believed(repo):

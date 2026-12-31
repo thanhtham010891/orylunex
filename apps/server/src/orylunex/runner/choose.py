@@ -6,9 +6,9 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
-from orylunex.runner.orbitfile import MODELS, Team
 from orylunex.runner.quota import Allowance
 from orylunex.runner.state import Last, LeadState, State
+from orylunex.runner.team import MODELS, Team
 
 View = dict[str, Any]
 """The last answer of `/agent/ready`, for the whole team."""
@@ -326,7 +326,7 @@ def settle(state: State, team: Team, start: Start, end: str, view: View | None, 
     """After a run ended: `end` is "ok" (by itself, or at its limit of time or turns), "cut" (from outside: counts
     against nothing), "asked" (it was told to stop, and did: the same), "install" (to install a package) or "error".
     `view`: the answer of Orylunex since, None if it gave none; `tip`: that of the task's branch. Says what comes next,
-    for the terminal."""
+    for the log."""
     if start.task is None:
         return _settle_lead(state, end, view, now)
     task = state.task(start.task)

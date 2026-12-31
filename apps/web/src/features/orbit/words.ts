@@ -50,7 +50,7 @@ const REASONS: Record<string, Reason> = {
   },
   locked: {
     title: "Another orbit works for this project",
-    todo: `Perhaps in a terminal: stop it there with Ctrl-C, ${START_AGAIN}`,
+    todo: `Perhaps one of an older Orylunex, in a terminal: stop it there with Ctrl-C, ${START_AGAIN}`,
   },
   copy: {
     title: "The repository cannot be read",

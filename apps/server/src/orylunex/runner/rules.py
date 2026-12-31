@@ -6,8 +6,8 @@ from collections.abc import Iterable
 from itertools import pairwise
 from pathlib import Path
 
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.packages import LOCKS, MANIFESTS
+from orylunex.runner.team import Team
 
 STEERING = {"claude.md", "claude.local.md", "agents.md", ".mcp.json"}
 INSTALLING = {".npmrc", ".yarnrc", ".pnpmfile.cjs", ".pnpmfile.mjs", "pnpm-workspace.yaml", ".yarnrc.yml"}

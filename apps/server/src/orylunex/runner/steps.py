@@ -8,10 +8,11 @@ import re
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from orylunex.runner.orbitfile import Team
+from orylunex.runner.team import Team
 
 KEPT = 30
 MAX_TEXT = 200
@@ -36,8 +37,10 @@ _OURS = "mcp__orylunex__"
 class Steps:
     """The last steps of one session, which works with `token`. Its reader's thread writes them, the loop reads them."""
 
-    def __init__(self, team: Team, tree: Path, token: str = ""):
+    def __init__(self, team: Team, tree: Path, token: str = "", ended: Callable[[str, bool], None] | None = None):
+        """`ended`: told of each step once it ended, and whether it failed; from the thread of the reader."""
         self.changes = 0
+        self._ended = ended or (lambda text, failed: None)
         self._found: deque[dict[str, Any]] = deque(maxlen=KEPT)
         self._lock = threading.Lock()
         folders = [(f"{tree}/", ""), (str(tree), "."), (f"{team.repository}/", ""), (f"{Path.home()}/", "~/")]
@@ -72,10 +75,12 @@ class Steps:
 
     def _end(self, use: str, *, failed: bool) -> None:
         with self._lock:
-            for step in self._found:
-                if step["use"] == use:
-                    step["state"] = "failed" if failed else "done"
-                    self.changes += 1
+            found = [step for step in self._found if step["use"] == use and step["state"] == "running"]
+            for step in found:
+                step["state"] = "failed" if failed else "done"
+                self.changes += 1
+        for step in found:
+            self._ended(step["text"], failed)
 
     def shown_text(self, tool: str, given: dict[str, Any]) -> str:
         """`$ npm test`, `Edit app/db.py`, `Orylunex get_task 12`; empty for what says nothing to a person."""
@@ -103,6 +108,11 @@ class Steps:
         text = "".join(c if c.isprintable() else " " for c in text)
         text = " ".join(text.split())
         return text if len(text) <= MAX_TEXT else f"{text[: MAX_TEXT - 1]}…"
+
+    def cut_off(self) -> list[str]:
+        """What was under way when the session ended."""
+        with self._lock:
+            return [step["text"] for step in self._found if step["state"] == "running"]
 
     def last(self) -> list[dict[str, Any]]:
         """The newest last."""

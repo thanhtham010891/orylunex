@@ -115,6 +115,11 @@ export default tseslint.config(
     rules: { "react-hooks/rules-of-hooks": "error", "react-hooks/exhaustive-deps": "error" },
   },
   { files: ["src/**/*.tsx"], ...jsxA11y.flatConfigs.recommended },
+  // A log scrolls in a box of its own, so the keyboard has to reach it.
+  {
+    files: ["src/**/*.tsx"],
+    rules: { "jsx-a11y/no-noninteractive-tabindex": ["error", { roles: ["tabpanel", "log"], tags: [] }] },
+  },
   // Off for the whole UI: a dialog or a form that was asked for puts the cursor in its first field.
   { files: ["src/**/*.tsx"], rules: { "jsx-a11y/no-autofocus": "off" } },
 

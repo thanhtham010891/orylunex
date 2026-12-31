@@ -47,7 +47,17 @@ from orylunex.service_parts import (
     system_manager,
     whole,
 )
-from orylunex.service_status import Installed, add_mcp, check_named, how_to_add_mcp, installed, is_there, runs, status
+from orylunex.service_status import (
+    Installed,
+    add_mcp,
+    check_named,
+    how_to_add_mcp,
+    how_to_add_orbit,
+    installed,
+    is_there,
+    runs,
+    status,
+)
 
 MCP_FAILED = 3
 """The exit code when the web app runs and only the MCP server does not. `orylunex upgrade` reads it."""
@@ -56,8 +66,8 @@ MCP_FAILED = 3
 def add_service_command(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     service = sub.add_parser(
         "service",
-        help="Run the web app in the background, and the MCP server for AI agents if you want, with launchd on macOS"
-        " and systemd on Linux: they start them by themselves, and again after a crash",
+        help="Run the web app in the background, and the MCP server and the teams of AI agents if you want, with"
+        " launchd on macOS and systemd on Linux: they start them by themselves, and again after a crash",
     )
     commands = service.add_subparsers(dest="service_command", metavar="COMMAND", required=True)
 
@@ -70,10 +80,15 @@ def add_service_command(sub: "argparse._SubParsersAction[argparse.ArgumentParser
     install.add_argument(
         "--mcp",
         action="store_true",
-        help="Run the MCP server in the background too, which AI agents and orylunex orbit use. One that is there"
-        " already is kept, also without this option",
+        help="Run the MCP server in the background too, which AI agents use. One that is there already is kept, also"
+        " without this option",
     )
-    install.add_argument("--orbit", action="store_true", help=argparse.SUPPRESS)  # told once the web app has its page
+    install.add_argument(
+        "--orbit",
+        action="store_true",
+        help="Run what a team of AI agents needs in the background too, with the MCP server: an admin starts and stops"
+        " the team of a project on its page Orbit. One that is there already is kept, also without this option",
+    )
     add(
         "status",
         "What runs, where, and on which database (exit code 1: something installed does not run or answer)",
@@ -110,7 +125,9 @@ def install(args: argparse.Namespace, web: Manager, mcp: Manager, orbit: Manager
         check_socket()
     has_orbit = is_there(orbit, other=args.orbit)
     code = install_two(args, web, mcp, [orbit] if has_orbit else [])
-    return (add_orbit(orbit, whole(args.db)) or code) if has_orbit or args.orbit else code
+    if has_orbit or args.orbit:
+        return add_orbit(orbit, whole(args.db)) or code
+    return code
 
 
 def install_two(args: argparse.Namespace, web: Manager, mcp: Manager, also: list[Manager]) -> int:
@@ -175,6 +192,8 @@ def install_two(args: argparse.Namespace, web: Manager, mcp: Manager, also: list
         print(f"stop that one in its terminal, then type again:  {add_mcp(db)}")
     if not (args.mcp or has_mcp):
         print(how_to_add_mcp(db))
+    if not (args.orbit or also):
+        print(how_to_add_orbit(db))
     if present is None and not has_admin(db):
         print(f"\nThe first time, choose the admin's name and password:  orylunex{named(db)} account setup")
     if failed is not None:
@@ -194,6 +213,8 @@ def has_admin(db: Path) -> bool:
 def start(args: argparse.Namespace, web: Manager, mcp: Manager, orbit: Manager) -> int:
     code = start_two(args, web, mcp)
     unit = orbit.installed() if is_there(orbit) else None
+    if unit is None and code == 0 and (app := web.installed()) is not None:
+        print(how_to_add_orbit(app.db))
     if unit is None or (orbit.pid() is not None and not orbit_answers(unit.db)):
         return code
     failed = start_orbit(orbit, unit.db)  # also without the MCP server: it waits for that

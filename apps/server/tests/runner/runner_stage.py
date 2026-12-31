@@ -14,6 +14,28 @@ from orylunex.runner.server import NotFoundError, Opened, PausedError, RefusedEr
 from orylunex.runner.state import Store
 
 
+class Heard(Owner):
+    """What the runner says, as a list of lines, and what it asks: answered by the number of the question."""
+
+    def __init__(self, state, said):
+        super().__init__(state)
+        self.lines, self.asked = said, []
+
+    def say(self, text, *, who="", task=None, bad=False, then=""):
+        self.lines.append(": ".join(filter(None, (who, text))) + f". {then}" * bool(then))
+
+    def trace(self, text):
+        self.lines.append(text)
+
+    def _ask(self, digest, question, more):
+        self.asked.append(digest)
+
+    def answer(self, words):
+        """`yes 1`, or `no 1`."""
+        word, number = words.split()
+        self.decide(self.asked[int(number) - 1], yes=word == "yes")
+
+
 class FakeClient:
     """Orylunex as the runner of the lead sees it; a session of the fake `claude` hands over by leaving a file."""
 
@@ -110,7 +132,7 @@ class Stage:
         state, _ = self.store.load()
         state.base = state.base or self.repo.commit_of("main")
         self.client = FakeClient(self.world, self.folder / "handed")
-        owner = Owner(state, self.said.append)
+        owner = Heard(state, self.said)
         self.runner = Runner(
             self.repo, self.team, self.store, state, owner, claude=str(self.claude), client=self.client
         )

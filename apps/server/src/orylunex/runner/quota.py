@@ -4,7 +4,7 @@ own: the brakes leave the rest to them. Pure."""
 from dataclasses import dataclass
 from typing import Any
 
-from orylunex.runner.orbitfile import QuotaLimits
+from orylunex.runner.team import QuotaLimits
 
 FIVE_HOURS, WEEK = 5 * 3600, 7 * 24 * 3600
 UNKNOWN_WAIT = 30 * 60

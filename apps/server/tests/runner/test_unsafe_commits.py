@@ -96,7 +96,7 @@ def test_settings_of_the_project_that_no_sandbox_holds_are_asked_about_once(make
             places.of(work(), ENV)
         (question,) = places.owner.questions.values()
         assert "outside the sandbox" in question.title
-        assert places.owner.answer("yes 1")
+        places.owner.answer("yes 1")
     places.of(work(), ENV)
     assert not places.owner.questions
     done = commit(places.team.worktrees / "task-1", "d.txt", "x\n")

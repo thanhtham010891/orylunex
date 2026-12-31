@@ -19,11 +19,11 @@ from orylunex.core.files import write_private
 from orylunex.runner.git import PRIVATE_DIR, Repo, Worktree
 from orylunex.runner.interrupts import whole
 from orylunex.runner.material import Material, readable
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.packages import LOCKS, MANIFESTS, NOT_READ, SKIPPED, listed, lock_changes, manifest_changes
 from orylunex.runner.processes import descendants, kill_left, signal_group, started_at
 from orylunex.runner.rules import CLAUDE_SETTINGS, STEERING, UNHELD, is_ci, is_guarded, one_case, with_folders
 from orylunex.runner.state import Lock
+from orylunex.runner.team import Team
 
 FROM_ELSEWHERE = "installs from elsewhere"
 RUNS_OUTSIDE = "obeyed outside the sandbox, with all your rights, also when a teammate changed what its commands run"

@@ -104,8 +104,8 @@ An AI program such as Claude Code or Claude Desktop can read the tasks, add and 
 sees the projects you choose, and has to ask you before it changes a milestone or the description of a project.
 [Connect an agent](https://thanhtham010891.github.io/orylunex/docs/latest/ai-agents/) shows how.
 
-There is also `orylunex orbit`, a team of agents that writes the code of a project. **It is an experiment.** It runs for
-hours without anyone watching, as your own user. Read [Agent team](https://thanhtham010891.github.io/orylunex/docs/latest/agent-team/) before you try it.
+A project can also have an orbit, a team of agents that writes its code. You start and stop it on the page Orbit of the
+project. **It is an experiment.** It runs for hours without anyone watching, as your own user. Read [Agent team](https://thanhtham010891.github.io/orylunex/docs/latest/agent-team/) before you try it.
 
 ## Documentation
 

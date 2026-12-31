@@ -8,7 +8,8 @@ Comes in, first: `begin` with `project`, `number`, `server`, `lead` (`id`, `toke
 `waits`) and `socket`. Later: `stop`, `fetch`, `answer` (`key`, `yes`)
 and `may-start` (`id`, `yes`, `why`). The end of the input is a `stop`.
 
-Goes out: `state`, `said`, `asks`, `closed`, `may-start` (`id`), `gives-back`, and `ended` last, with a fixed `code`."""
+Goes out: `state`, `said` (`text`, `who`, `task`, `bad`, `then`, `step`: a line of the log), `asks`, `closed`,
+`may-start` (`id`), `gives-back`, and `ended` last, with a fixed `code`."""
 
 import json
 import os
@@ -34,7 +35,6 @@ from orylunex.runner.ending import TeamEndsError
 from orylunex.runner.gate import Gate
 from orylunex.runner.leftover import end_leftovers
 from orylunex.runner.loop import Runner
-from orylunex.runner.orbitfile import Lead, Team, managed
 from orylunex.runner.outside import Outside
 from orylunex.runner.owner import plain
 from orylunex.runner.pipe import LONGEST, Out, Reports, Stopper, listen
@@ -44,6 +44,7 @@ from orylunex.runner.server import Client
 from orylunex.runner.session import environment
 from orylunex.runner.shown import Shown
 from orylunex.runner.state import LOCK, OldStateError, Store, held, lock_of
+from orylunex.runner.team import Lead, Team, managed
 from orylunex.runner.workspace import Workspace
 
 AGAIN_AFTER = (60, 300, 900, 1800)
@@ -161,7 +162,8 @@ class _Managed:
         given = {str(k): v is True for k, v in self._begin.get("answers", {}).items()}
         owner = Reports(state, self._out, given, lambda: store.save(state))
         if unreadable:
-            owner.say(f"the state could not be read: it is kept as {store.folder}/state.unreadable.json")
+            words = f"the state could not be read: it is kept as {store.folder}/state.unreadable.json"
+            owner.say(words, bad=True)
         end_leftovers(store.folder / "locks", owner.say)  # first: they work unwatched
         self._step("project")
         client = Client(team.server, team.lead, is_here=on_this_machine(team.server))
@@ -187,7 +189,7 @@ class _Managed:
         runner.events = self._events
         runner.runs.recover()
         repo.ignore_private_folder()
-        start.introduce(team, view, repo, owner)
+        start.introduce(team, view, owner)
         self._step("sandbox")
         self._hold_sandbox(runner, version, claude)
         store.save(state)
@@ -269,7 +271,7 @@ class _OnTheWeb(Outside):
         try:
             runner.runs.places.base.follow()
         except (GitError, OSError) as exc:
-            runner.owner.once(f"the new commits of the base branch: {exc}", "base")
+            runner.owner.once(f"the new commits of the base branch: {exc}", "base", bad=True)
         else:
             runner.owner.over("base")
 

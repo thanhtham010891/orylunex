@@ -1,4 +1,4 @@
-"""What a team needs before it works, the same in a terminal (cli.py) and when it is started on the web (managed.py)."""
+"""What a team needs before it works (managed.py)."""
 
 import os
 import re
@@ -13,13 +13,12 @@ from orylunex.runner import commits
 from orylunex.runner.choose import View, members
 from orylunex.runner.commits import can_merge
 from orylunex.runner.ending import TeamEndsError
-from orylunex.runner.git import Repo
 from orylunex.runner.loop import Runner
-from orylunex.runner.orbitfile import Team, not_named
 from orylunex.runner.owner import Owner
 from orylunex.runner.probe import ClaudeAwayError, opened_by, tried_with, try_sandbox, version_of
 from orylunex.runner.server import Client, NoAnswerError, NotFoundError, RefusedError, UnavailableError
 from orylunex.runner.state import State
+from orylunex.runner.team import Team, not_named
 
 OLDEST = (2, 1, 314)
 """The first Claude Code with every setting a session is held by."""
@@ -52,11 +51,11 @@ def claude_of(team: Team) -> str:
 
 
 def check_project(client: Client, team: Team) -> View:
-    """The project is there, and the lead of the file is its PM."""
+    """The project is there, and the lead is its PM."""
     try:
         answer = client.ready(team.project)
     except RefusedError:
-        raise TeamEndsError("Orylunex refuses the token of the lead: write a new orbit file", "token") from None
+        raise TeamEndsError("Orylunex refuses the token of the lead: start again", "token") from None
     except NotFoundError:
         raise TeamEndsError(f"The lead has no project {team.project}: is it still its PM?", "pm") from None
     except NoAnswerError:
@@ -65,7 +64,7 @@ def check_project(client: Client, team: Team) -> View:
         raise TeamEndsError(f"{team.server}: {exc}. The log of the MCP server there may say why", "server") from None
     if "pm" not in answer or "team" not in answer:
         raise TeamEndsError(
-            f"The lead of {team.written_in} is not the PM of {team.project} any more: give it that role there", "pm"
+            f"{team.project} has no PM any more, or another one: look in the settings of the project", "pm"
         )
     if wrong := not_named(team, answer.get("private_folders")):
         raise TeamEndsError(wrong, "folders")
@@ -82,19 +81,11 @@ def _no_answer(server: str) -> str:
     )
 
 
-def introduce(team: Team, view: View, repo: Repo, owner: Owner) -> None:
+def introduce(team: Team, view: View, owner: Owner) -> None:
     there = members(view, team).values()
     owner.say(f"the team of {team.project}: {', '.join(f'{m.name} ({m.model})' for m in there)}")
     if len(there) == 1:
         owner.say("nobody is in it yet: the lead forms it")
-    old = [
-        b for b, tip in repo.branches("agent/*").items() if not repo.has(tip, repo.commit_of(team.base_branch) or "")
-    ]
-    if old:
-        owner.say(
-            f"branches of the former start script are not in {team.base_branch}, and the team does not use them:"
-            f" {', '.join(old)}"
-        )
     _name_closed_tools(team, owner)
 
 
@@ -110,7 +101,7 @@ def _name_closed_tools(team: Team, owner: Owner) -> None:
             continue
         real = Path(found).resolve()
         if real.is_relative_to(home) and not any(real.is_relative_to(p) for p in opened):
-            owner.say(f"{name} is in {real.parent}, closed to the sessions: add its folder to allow_read")
+            owner.say(f"{name} is in {real.parent}, closed to the sessions: add its folder to allow_read", bad=True)
 
 
 def has_to_try(team: Team, state: State, version: str) -> bool:
@@ -155,7 +146,7 @@ class Watch:
                 hold_sandbox(self._team, self._runner, self._claude, version)
             self._held = True
         except (ClaudeAwayError, OSError) as exc:  # such as while it is being replaced
-            self._runner.owner.once(f"the sandbox has to be tried again: {exc}", "sandbox")
+            self._runner.owner.once(f"the sandbox has to be tried again: {exc}", "sandbox", bad=True)
         else:
             self._runner.owner.over("sandbox")
         finally:

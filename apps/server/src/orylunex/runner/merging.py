@@ -70,7 +70,7 @@ class Code:
                     stuck.append(task_id)
             except OutError as exc:  # until the owner switches to another branch
                 self._out[task_id] = self._steady() + ASIDE
-                self._owner.once(f"task {task_id}: {exc}", f"out-task:{task_id}")
+                self._owner.once(f"task {task_id}: {exc}", f"out-task:{task_id}", task=task_id, bad=True)
                 continue
             except (StuckError, GitError, OSError, ValueError) as exc:  # until its code is known, nobody can close it
                 if task.stuck is None:
@@ -107,9 +107,9 @@ class Code:
 
     # ---------------- the merges that were agreed ----------------
 
-    def for_people(self) -> tuple[set[int], set[int]]:
-        """The tasks whose start or merge waits for an answer in the terminal, and those whose merge fails."""
-        return set(self._asked.values()) | self._owner.holds_back(), set(self._stopped.values())
+    def for_people(self) -> set[int]:
+        """The tasks whose merge fails."""
+        return set(self._stopped.values())
 
     def merge(self, view: View, at_work: set[int]) -> bool:
         """Merges what was agreed, one task after the other in that order; one the owner is asked about holds back no
@@ -148,7 +148,8 @@ class Code:
                     self._stopped[proposal] = merge["task"]
                 if merge["task"] not in self._owner.holds_back():
                     self._asked.pop(proposal, None)
-                self._owner.once(f"task {merge['task']} cannot be merged now: {exc}", f"merge:{proposal}")
+                words = f"task {merge['task']} cannot be merged now: {exc}"
+                self._owner.once(words, f"merge:{proposal}", task=merge["task"], bad=True)
         return changed
 
     def _answered(self, proposal: int) -> None:
@@ -186,7 +187,7 @@ class Code:
             return False
         until = time.time() + MERGE_WITHIN
         if not self._client.begin_merge(proposal).get("begun"):
-            self._owner.say(f"task {task} is not merged: its closing was dropped or changed meanwhile")
+            self._owner.say(f"task {task} is not merged: its closing was dropped or changed meanwhile", task=task)
             return True
         kept = self._state.task(task)
         try:
@@ -199,10 +200,10 @@ class Code:
         return self._end(proposal, task, f"is merged into {branch}", commit=commit)
 
     def _end(self, proposal: int, task: int, words: str, **how: Any) -> bool:
-        self._owner.say(f"task {task} {words}")
+        self._owner.say(f"task {task} {words}", task=task, bad="commit" not in how)
         found = self._client.end_merge(proposal, **{k: v if k == "commit" else _names(v) for k, v in how.items()})
         if "commit" in how and found.get("state") != "applied":
-            self._owner.say(f"task {task} stays open: {found.get('reason') or 'its closing was dropped'}")
+            self._owner.say(f"task {task} stays open: {found.get('reason') or 'its closing was dropped'}", task=task)
         return True
 
 

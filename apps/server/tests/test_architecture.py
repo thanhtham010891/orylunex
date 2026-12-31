@@ -43,10 +43,9 @@ ALLOWED = {
     "settings": {"core", "history", "schedules.rules"},
     # Reads only: what every actor works on and did, across the tasks, questions and history.
     "team": {"core", "actors", "history", "tasks"},
-    "launch": {"core", "actors", "projects"},
     # The configuration of a project's orbit. Reading its text is core.orbit_config: the runner reads it too.
     "orbit": {"core", "history", "projects"},
-    # `orylunex orbit` runs on the machine that holds the repository, without the database: it asks over HTTP.
+    # The runner of an orbit knows no database: it asks over HTTP.
     "runner": {"core"},
     # Runs one runner for each project, as the database says; manager_cli.py connects it to the settings.
     "manager": {"core", "actors", "projects", "orbit", "runner"},

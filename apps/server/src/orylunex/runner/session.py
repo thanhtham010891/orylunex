@@ -19,12 +19,12 @@ from orylunex.core.files import private_folder, write_private
 from orylunex.runner.choose import WORK
 from orylunex.runner.git import Repo, Worktree
 from orylunex.runner.guard import cache_variables
-from orylunex.runner.orbitfile import Team
 from orylunex.runner.private import private_paths
 from orylunex.runner.processes import Processes, descendants, kill_left, signal_group, whole_paths
 from orylunex.runner.quota import read_event
 from orylunex.runner.steps import Steps
 from orylunex.runner.stores import CLOSED
+from orylunex.runner.team import Team
 
 PASSED = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "TERM")
 READ_GIT = ("status", "diff", "log", "show")
@@ -33,6 +33,9 @@ READING = ("Read", "Glob", "Grep", "mcp__orylunex")
 NO_KEY = ("none", "oauth")
 """What Claude Code says of the source of its API key when it uses the subscription."""
 MAX_LOG = 10_000_000
+_KIND = re.compile(r"[a-z_]{1,40}")
+_SOURCE = re.compile(r"[A-Za-z_ /]{1,40}")
+"""The name of a source of API keys: a key itself has digits and dashes."""
 _LONG_DATA = re.compile(rb'(?<=")[A-Za-z0-9+/]{2000,}={0,2}(?=\\?")')
 """An image in the stream of a session: megabytes, which would end its log early."""
 GRACE = 10
@@ -51,7 +54,7 @@ _SERVICE = (
 
 
 def environment(team: Team, tree: Path, ours: Mapping[str, str]) -> dict[str, str]:
-    """A fixed list of the owner's variables, and those the orbit file names: a key in any other never arrives."""
+    """A fixed list of the owner's variables, and those the configuration names: a key in any other never arrives."""
     kept = {k: v for k, v in ours.items() if k in PASSED or k.startswith("LC_") or k in team.env}
     if team.claude_config_dir:
         kept["CLAUDE_CONFIG_DIR"] = str(Path(team.claude_config_dir).expanduser())
@@ -161,7 +164,8 @@ class Outcome:
     """What the stream said. `end`: ok, cut, limit, service, key or error."""
 
     end: str = "error"
-    said: str = ""
+    said: str = ""  # by Claude Code: kept out of what orbit says itself
+    why: str = ""  # of an error or a key, in words that are none of a program or an agent
     talk: str = ""
     tokens: int = 0
     windows: dict[str, Any] = field(default_factory=dict)
@@ -171,7 +175,9 @@ class Outcome:
 
 
 def read_line(line: str, outcome: Outcome) -> bool:
-    """Takes one line of the stream. True when the run must end at once: it uses an API key."""
+    """Takes one line of the stream. True when the run must end at once: it uses an API key, whatever it says later."""
+    if outcome.end == "key":
+        return True
     try:
         event = json.loads(line)
     except ValueError:
@@ -184,7 +190,8 @@ def read_line(line: str, outcome: Outcome) -> bool:
         outcome.talk = str(event.get("session_id", ""))
         source = event.get("apiKeySource")
         if source is not None and source not in NO_KEY:
-            outcome.end, outcome.said, outcome.finished = "key", f"it uses an API key ({source})", True
+            named = f" ({source})" if _SOURCE.fullmatch(str(source)) else ""
+            outcome.end, outcome.why, outcome.finished = "key", f"it uses an API key{named}", True
             return True
     elif kind == "rate_limit_event" and isinstance(event.get("rate_limit_info"), dict):
         info = event["rate_limit_info"]
@@ -207,6 +214,8 @@ def _read_result(event: dict[str, Any], outcome: Outcome) -> None:
     if event.get("subtype") == "error_max_turns" or not failed:
         outcome.end = "ok"
         return
+    kind = str(event.get("subtype"))
+    outcome.why = f"Claude Code ended with {kind if _KIND.fullmatch(kind) and kind != 'success' else 'an error'}"
     said = f"{outcome.said} {event.get('errors') or ''}".lower()
     outcome.unknown_talk = "no conversation found" in said
     if outcome.limit is not None or any(words in said for words in _LIMIT):
@@ -326,7 +335,9 @@ class Run:
         if found.end != "key" and self._stopped and not (found.finished and found.end == "ok"):
             found.end = self._stopped
         if found.end != "key" and self._unread:
-            found.end, found.said = "error", self._unread
+            found.end, found.said, found.why = "error", self._unread, self._unread
+        elif found.end == "error" and not found.why:
+            found.why = f"Claude Code ended with {self.process.returncode} before it gave a result"
         return found
 
 

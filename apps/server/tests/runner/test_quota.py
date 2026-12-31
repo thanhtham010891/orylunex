@@ -1,7 +1,7 @@
 import pytest
 
-from orylunex.runner.orbitfile import QuotaLimits
 from orylunex.runner.quota import WEEK, allowance, limited, note, read_event
+from orylunex.runner.team import QuotaLimits
 
 NOW = 1_800_000_000
 

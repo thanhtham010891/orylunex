@@ -147,6 +147,19 @@ def test_after_a_kill_it_goes_on(orbit):
     assert o.stop()["code"] == "stopped" and not left(o)
 
 
+def test_what_a_killed_one_left_is_ended_though_orylunex_does_not_answer(orbit):
+    o = orbit({40: [1]})
+    o.plan(dev=["hang"])
+    o.start()
+    o.until(lambda: any(c["step"] == "dev" for c in o.calls()))
+    o.process.kill()
+    o.process.wait()
+    assert left(o)
+    o.client.down = True
+    o.start()
+    assert o.ended()["code"] == "server" and not left(o)
+
+
 def text_of(o, how):
     return {
         "configuration": 'repository = "/x"\nrepo = "secret-value"\n',

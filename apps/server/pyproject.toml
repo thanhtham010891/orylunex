@@ -101,11 +101,11 @@ extend-exclude = ["src/orylunex/static"]
 "src/orylunex/team/sessions.py" = ["S608"]
 # Pieces of SQL the repositories share; what they are built from is typed as a list of literals.
 "src/orylunex/core/placing.py" = ["S608"]
-# `orylunex orbit` runs git, the setup command of the orbit file and Claude Code: each a list of words, never a shell.
+# The runner of an orbit runs git, the setup command of its configuration and Claude Code: each a list of words, never a shell.
 "src/orylunex/runner/*.py" = ["S603", "S607"]
 # It asks the login shell of the user for its environment, with fixed code.
 "src/orylunex/manager/shell.py" = ["S603"]
-# It opens the address of the orbit file, which `clean_mcp_url` holds to http and https.
+# It opens the address of the MCP server, which `clean_mcp_url` holds to http and https.
 "src/orylunex/runner/server.py" = ["S310"]
 # Request models are pydantic models: their mutable defaults are copied for each instance.
 "src/orylunex/*/api.py" = ["RUF012"]
@@ -127,9 +127,6 @@ extend-exclude = ["src/orylunex/static"]
 # `orylunex service` asks launchd and systemd: fixed commands and the paths of the service, never a shell.
 "src/orylunex/background/*.py" = ["S603", "S607"]
 "src/orylunex/*/cli.py" = ["T201"]
-# The test of Start orbit runs the script it writes, with bash and git, against fake programs in a scratch folder:
-# fixed commands, no input from outside the test.
-"tests/launch/test_start_script.py" = ["S603"]
 # It runs the process that reads PDF files, with this Python and fixed code.
 "tests/attachments/test_pdf.py" = ["S603"]
 # The tests of the runner use real git repositories in scratch folders.
