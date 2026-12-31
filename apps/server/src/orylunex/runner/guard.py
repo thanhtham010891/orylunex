@@ -2,30 +2,32 @@
 packages that do not come from the registry. And `setup`, the one command of the repository the runner itself runs."""
 
 import hashlib
+import json
 import os
 import re
 import signal
 import subprocess
 import tempfile
 import time
-import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from difflib import unified_diff
-from itertools import pairwise
 from pathlib import Path, PurePosixPath
+from typing import IO
 
+from orylunex.core.files import write_private
 from orylunex.runner.git import PRIVATE_DIR, Repo, Worktree
+from orylunex.runner.interrupts import whole
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.packages import LOCKS, MANIFESTS, NOT_READ, SKIPPED, listed, lock_changes, manifest_changes
 from orylunex.runner.processes import descendants, kill_left, signal_group, started_at
+from orylunex.runner.rules import CLAUDE_SETTINGS, STEERING, UNHELD, is_ci, is_guarded, one_case, with_folders
 from orylunex.runner.state import Lock
 
-STEERING = {"claude.md", "claude.local.md", "agents.md", ".mcp.json"}
-INSTALLING = {".npmrc", ".yarnrc", ".pnpmfile.cjs", ".pnpmfile.mjs", "pnpm-workspace.yaml", ".yarnrc.yml"}
-WITH_SCRIPTS = {"setup.py", "makefile"}
 FROM_ELSEWHERE = "installs from elsewhere"
+RUNS_OUTSIDE = "obeyed outside the sandbox, with all your rights, also when a teammate changed what its commands run"
 SETUP_MINUTES = 20
+SAID = 2_000
 MOST_LINKED = 200_000
 """Files looked at behind links to folders, before the links count as made to never end."""
 
@@ -33,7 +35,15 @@ _IMPORT = re.compile(r"(?:^|\s)@([\w./~-]+)")
 
 
 class StuckError(Exception):
-    """It cannot go on; why, in words."""
+    """It cannot go on; why, in words. `said`: the end of what a command printed, for the lead alone."""
+
+    said = ""
+
+
+class SetupError(StuckError):
+    def __init__(self, why: str, said: str = ""):
+        super().__init__(f"setup failed: {why}")
+        self.said = said[-SAID:]
 
 
 class UnsafeError(StuckError):
@@ -146,14 +156,19 @@ def refuse_links_outside(top: Path) -> None:
             raise UnsafeError(f"{relative} is a link that leads outside the worktree")
 
 
-def is_guarded(path: str, team: Team) -> bool:
-    parts = Path(path.casefold()).parts
-    names = STEERING | INSTALLING
-    if team.setup_runs_scripts:
-        names = names | WITH_SCRIPTS | MANIFESTS | LOCKS
-    by_owner = any(parts[: len(g)] == g for g in (Path(g.casefold()).parts for g in team.guarded))
-    yarns = {".yarn/releases", ".yarn/plugins"} & {"/".join(pair) for pair in pairwise(parts)}
-    return parts[-1] in names or ".claude" in parts or bool(yarns) or by_owner
+def _had(repo: Repo, agreed: str, path: str, blob: str) -> bool:
+    """Whether the owner had this content there once. It does not count for what runs with the secrets of the project:
+    it may be gone because it was dangerous."""
+    return not is_ci(path) and repo.ever_had(agreed, path, blob)
+
+
+def refuse_one_name(held: Mapping[str, str], before: Mapping[str, str]) -> None:
+    """Two files or folders of a commit that are one on a disk that passes over the case: only one could be shown."""
+    old, spelled = with_folders(before), dict[str, str]()
+    for path in sorted(with_folders(held)):
+        other = spelled.setdefault(one_case(path), path)
+        if other != path and not {path, other} <= old:
+            raise UnsafeError(f"{other} and {path} have one name but for the case: rename one")
 
 
 def _imports(texts: Mapping[str, str]) -> set[str]:
@@ -167,23 +182,33 @@ def _imports(texts: Mapping[str, str]) -> set[str]:
     return found
 
 
-def changes(repo: Repo, tree: Worktree, base: str, agreed: str, team: Team) -> list[Change]:
+def changes(
+    repo: Repo, tree: Worktree, base: str, agreed: str, team: Team, held: Mapping[str, str] | None = None
+) -> list[Change]:
     """The guarded files of a worktree that differ from those of `base` (the point its branch left the agreed base
-    commit), in any folder, whatever git ignores. What the history of the commit `agreed` once had is left out."""
+    commit), in any folder, whatever git ignores. What the history of the commit `agreed` once had is left out. `held`:
+    the files of the commit in the worktree, when that is what counts and not how the disk has them."""
     old = repo.files(base)
     new = {str(p): tree.path / p for p in walk(tree.path)}
     through = linked(tree.path)
     new |= {p: tree.path / p for p in through}
+    of_commit = {p: b for p, b in (held or {}).items() if not SKIPPED & set(Path(p).parts)}
+    new |= {p: tree.path / p for p in of_commit}
+    of_commit = {p: b for p, b in of_commit.items() if new[p].is_file() and not new[p].is_symlink()}
+
+    def text(path: str) -> str:
+        return repo.text(of_commit[path]) if path in of_commit else _text(new[path])
+
     spelled: dict[str, set[str]] = {}  # macOS opens a file whatever the case it is named with
     for path in {*old, *new}:
-        spelled.setdefault(_one_case(path), set()).add(path)
+        spelled.setdefault(one_case(path), set()).add(path)
     known = {p for p in {*old, *new} if is_guarded(p, team)}
     todo = {p for p in known if Path(p.casefold()).name in STEERING}
     for _ in range(5):  # as deep as Claude Code follows imports
-        texts = {p: _text(new[p]) for p in todo if p in new} | {
+        texts = {p: text(p) for p in todo if p in new} | {
             f"{p}": repo.text(old[p]) for p in todo if p in old and p not in new
         }
-        todo = {p for name in _imports(texts) for p in spelled.get(_one_case(name), ())} - known
+        todo = {p for name in _imports(texts) for p in spelled.get(one_case(name), ())} - known
         known |= todo
         if not todo:
             break
@@ -199,8 +224,8 @@ def changes(repo: Repo, tree: Worktree, base: str, agreed: str, team: Team) -> l
             continue  # a link to a folder: its files are looked at through it
         if not full.is_file():
             raise UnsafeError(f"{path} is not a file")
-        blob = _blob(full.read_bytes())
-        if old.get(path) == blob or repo.ever_had(agreed, path, blob):
+        blob = of_commit.get(path) or _blob(full.read_bytes())
+        if old.get(path) == blob or _had(repo, agreed, path, blob):
             continue
         real, links = _followed(tree.path, path) if path in through or full.is_symlink() else (path, [])
         if links:
@@ -210,12 +235,23 @@ def changes(repo: Repo, tree: Worktree, base: str, agreed: str, team: Team) -> l
                 continue
         known_at = real if links else path
         before = repo.text(old[known_at]) if known_at in old else ""
-        found.append(Change(_digest(path, blob), path, "changed" if path in old else "new", before, _text(full)))
-    return found
+        found.append(Change(_digest(path, blob), path, "changed" if path in old else "new", before, text(path)))
+    asked = {change.path for change in found}
+    return found + [c for p in CLAUDE_SETTINGS if p in new and p not in asked and (c := _unheld(p, text(p), team))]
 
 
-def _one_case(path: str) -> str:
-    return unicodedata.normalize("NFC", path).casefold()
+def _unheld(path: str, text: str, team: Team) -> Change | None:
+    """Settings of Claude Code in the repository that it obeys outside the sandbox. A command of theirs, such as a hook
+    that formats the code, runs files that a session can change. So they are asked about once, even unchanged."""
+    if not team.sandbox:
+        return None
+    try:
+        given = json.loads(text)
+        found = {key: given[key] for key in sorted(UNHELD) if given.get(key)}
+    except (ValueError, RecursionError, AttributeError):
+        return Change(_digest("unheld", path, text), path, RUNS_OUTSIDE, "", text)
+    shown = json.dumps(found, indent=2, ensure_ascii=False)
+    return Change(_digest("unheld", path, shown), path, RUNS_OUTSIDE, "", shown) if found else None
 
 
 def _same_behind(
@@ -223,7 +259,7 @@ def _same_behind(
 ) -> bool:
     """Whether a file seen through a link was agreed to where it really is. A new link to a file that steered nobody
     there makes it steer: that is asked."""
-    return (same_links or is_guarded(real, team)) and (old.get(real) == blob or repo.ever_had(agreed, real, blob))
+    return (same_links or is_guarded(real, team)) and (old.get(real) == blob or _had(repo, agreed, real, blob))
 
 
 def _text(path: Path) -> str:
@@ -234,15 +270,20 @@ def _text(path: Path) -> str:
         return ""
 
 
-def package_changes(repo: Repo, tree: Worktree, base: str, team: Team) -> list[Change]:
+def package_changes(
+    repo: Repo, tree: Worktree, base: str, team: Team, held: Mapping[str, str] | None = None
+) -> list[Change]:
     """What the owner is asked before an install without scripts."""
     if not team.setup or team.setup_runs_scripts:
         return []  # nothing is installed; or every manifest and lock file is a guarded file already
     old, found = repo.files(base), []
     for relative in listed(repo, tree, LOCKS | {"package.json"} | NOT_READ):
         path, name = str(relative), relative.name.casefold()
+        if not (tree.path / relative).resolve().is_relative_to(tree.path.resolve()):
+            raise UnsafeError(f"{path} is a link that leads outside the worktree")
         before = repo.text(old[path]) if path in old else ""
-        after = _text(tree.path / relative)
+        of_commit = held and path in held and not (tree.path / relative).is_symlink()
+        after = repo.text(held[path]) if held and of_commit else _text(tree.path / relative)
         lines = lock_changes(before, after, name) if name in LOCKS else manifest_changes(path, before, after)
         if lines:
             shown = "\n".join(lines[:50])
@@ -284,42 +325,58 @@ def run_setup(
     since: str = "",
     lock: Lock | None = None,
     meanwhile: Callable[[], None] = lambda: None,
-) -> str | None:
-    """Installs in a worktree nobody works in; None, or the end of what it said when it failed. The owner agreed to
-    what `changes` and `package_changes` found. `since`: the commit this work began at, whose packages are not its own.
-    It holds the worktree's `lock`, as a session does, and `meanwhile` is called each second."""
+    output: Path | None = None,
+) -> SetupError | None:
+    """Installs in a worktree nobody works in; None, or why it failed. What it prints goes to `output`. The owner
+    agreed to what `changes` and `package_changes` found. `since`: the commit this work began at, whose packages are not
+    its own. It holds the worktree's `lock`, as a session does, and `meanwhile` is called each second."""
+    see = f". What it printed is in {output}" if output is not None else ""
     before = repo.uncommitted(tree)
     repo.clear_ignored(tree)
     refuse_links_outside(tree.path)
-    with tempfile.TemporaryFile() as said:
+    with _printed_to(output) as said:
+        process = None
         try:
-            process = subprocess.Popen(
-                list(team.setup),
-                cwd=tree.path,
-                env=env | cache_variables(tree.path) | setup_variables(repo, base),
-                stdin=subprocess.DEVNULL,
-                stdout=said,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-                pass_fds=() if lock is None or lock.fd is None else (lock.fd,),
-            )
+            with whole():
+                process = subprocess.Popen(
+                    list(team.setup),
+                    cwd=tree.path,
+                    env=env | cache_variables(tree.path) | setup_variables(repo, base),
+                    stdin=subprocess.DEVNULL,
+                    stdout=said,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                    pass_fds=() if lock is None or lock.fd is None else (lock.fd,),
+                )
+                if lock is not None:
+                    lock.note(f"{process.pid} {started_at(process.pid)}")
         except OSError as exc:
-            return f"it could not be run: {exc.strerror}"
-        if lock is not None:
-            lock.note(f"{process.pid} {started_at(process.pid)}")
+            _end_now(process)
+            return SetupError(f"it could not be run: {exc.strerror}")
+        except KeyboardInterrupt:
+            _end_now(process)
+            raise
         if not _ended(process, meanwhile):
-            return f"it was still running after {SETUP_MINUTES} minutes"
+            return SetupError(f"it was still running after {SETUP_MINUTES} minutes{see}")
         if process.returncode != 0:
             said.seek(0)
-            return said.read().decode(errors="replace")[-2000:]
+            words = said.read().decode(errors="replace")
+            return SetupError(f"it ended with {process.returncode}{see}", words)
     _forget_locks(repo, tree, since or base, before)
     return None
+
+
+def _printed_to(output: Path | None) -> IO[bytes]:
+    if output is None:
+        return tempfile.TemporaryFile()
+    output.unlink(missing_ok=True)
+    write_private(output, b"")
+    return output.open("w+b")
 
 
 def _ended(process: "subprocess.Popen[bytes]", meanwhile: Callable[[], None]) -> bool:
     """Waits for `setup`; False when it took too long. Nothing it started goes on after it."""
     until = time.monotonic() + SETUP_MINUTES * 60
-    left: dict[int, str] = {}
     try:
         while time.monotonic() < until:
             try:
@@ -329,11 +386,16 @@ def _ended(process: "subprocess.Popen[bytes]", meanwhile: Callable[[], None]) ->
                 meanwhile()
         return False
     finally:
-        if process.poll() is None:
-            left = descendants(process.pid)
-        signal_group(process.pid, signal.SIGKILL)
-        process.wait()
-        kill_left(left)
+        _end_now(process)
+
+
+def _end_now(process: "subprocess.Popen[bytes] | None") -> None:
+    if process is None:
+        return
+    left = descendants(process.pid) if process.poll() is None else {}
+    signal_group(process.pid, signal.SIGKILL)
+    process.wait()
+    kill_left(left)
 
 
 def _forget_locks(repo: Repo, tree: Worktree, since: str, before: set[str]) -> None:

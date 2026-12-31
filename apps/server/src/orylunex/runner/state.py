@@ -18,6 +18,8 @@ from orylunex.core.machine import on_this_machine
 from orylunex.runner.orbitfile import Team
 
 VERSION = 2
+LOCK = "orbit.lock"
+"""In the folder of a team, held while it works. Its first line is the process, the second says when it is `managed`."""
 
 
 class OldStateError(InvalidError):
@@ -107,12 +109,17 @@ class State:
     waiting: list[str] = field(default_factory=list)  # what the owner is asked, in words
     tips: dict[str, str] = field(default_factory=dict)  # branch -> its commit as the runner last left it
     base: str = ""  # the commit of the base branch the owner agreed to
+    seen: str = ""  # the commit of the base branch `base` was made from, empty: `base` itself
     agreed: list[str] = field(default_factory=list)  # digests of what the owner agreed to
+    refused: list[str] = field(default_factory=list)  # and of what they refused, while a task is stuck on it
+    to_undo: list[str] = field(default_factory=list)  # of those, what a teammate is to be told to do without
+    passed_over: list[str] = field(default_factory=list)  # what the team goes on without
     quota: dict[str, Any] = field(default_factory=dict)
     service: dict[str, float] = field(default_factory=dict)  # {"after", "tries"} while Claude does not answer
     probe: str = ""  # what the sandbox was last tried with
     repository: str = ""  # whose state this is
     server: str = ""
+    copy: str = ""  # the id of orbit's own copy of the repository, once the team works in one
 
     def task(self, task_id: int) -> TaskState:
         return self.tasks.setdefault(task_id, TaskState())
@@ -147,6 +154,7 @@ def decode(text: str, folder: Path | None = None, *, at_work: bool = False) -> S
             if not last.end:  # it counts against nothing, as any run that is cut
                 last.end, task.runs = "cut", max(0, task.runs - 1)
         task.waits_owner = False  # asked again
+    state.passed_over = []  # asked again too: a no may have been a mistake
     state.lead.end = state.lead.end or "cut"
     state.waiting = []
     return state
@@ -167,6 +175,8 @@ def lock_of(team: Team) -> Path:
 def folder_of(team: Team) -> Path:
     """The runner's folder of a project: a second repository whose project has the same code has its own, and keeps it
     also once the first one's is gone."""
+    if team.workspace is not None:
+        return team.path
     usual = Path.home() / ".orylunex" / "orbit" / team.project
     real = team.repository.resolve()
     own = usual.with_name(f"{team.project}_{hashlib.sha256(str(real).encode()).hexdigest()[:8]}")
@@ -247,9 +257,13 @@ class Lock:
 
 
 @contextmanager
-def held(path: Path) -> Iterator[bool]:
+def held(path: Path, note: str = "") -> Iterator[bool]:
+    """Whether the lock is ours meanwhile. `note`: who holds it, written in its file."""
     lock = Lock(path)
     try:
-        yield lock.take()
+        taken = lock.take()
+        if taken and note:
+            lock.note(note)
+        yield taken
     finally:
         lock.free()

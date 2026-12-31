@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -13,6 +14,8 @@ args = sys.argv[1:]
 if args == ["--version"]:
     print("2.1.332 (Claude Code)")
     sys.exit()
+if args == ["auth", "status"]:
+    sys.exit((HERE / "logged-out").exists())
 
 
 def after(name):
@@ -69,6 +72,12 @@ if act == "daemon":  # what a test leaves behind, with all it inherited
         ["sleep", "60"], start_new_session=True, close_fds=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
     )
     (HERE / "child").write_text(str(child.pid))
+if act == "deaf":  # takes no notice of being told to end
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    (HERE / f"deaf-{task}").touch()
+    until = time.time() + 60
+    while time.time() < until:
+        time.sleep(1)
 if act in ("hang", "key"):
     time.sleep(60)
 if act == "limit":

@@ -15,6 +15,8 @@ from orylunex.core.machine import on_this_machine
 from orylunex.runner.orbitfile import Lead
 
 TIMEOUT = 30
+AT_THE_END = 5
+"""Seconds for an answer while the team stops."""
 SILENCE = 45
 """Seconds without a line, on a stream that sends one every 15, before it counts as broken."""
 
@@ -57,7 +59,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 class Client:
     def __init__(self, server: str, lead: Lead, *, is_here: bool | None = None):
         """`is_here`: whether the server is on this machine, when that was looked up already."""
-        self._server = server
+        self._server, self.timeout = server, TIMEOUT
         self._headers = {"X-Orylunex-Agent": lead.id, "Authorization": f"Bearer {lead.token}"}
         handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
         if on_this_machine(server) if is_here is None else is_here:
@@ -97,7 +99,7 @@ class Client:
 
     def _read(self, path: str, **query: Any) -> bytes:
         try:
-            with self._open(path, query, TIMEOUT) as answer:
+            with self._open(path, query, self.timeout) as answer:
                 return answer.read()
         except (OSError, http.client.HTTPException) as exc:
             raise NoAnswerError(f"Orylunex does not answer ({type(exc).__name__})") from None
@@ -107,7 +109,7 @@ class Client:
 
     def _say(self, method: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
         try:
-            with self._open(path, {}, TIMEOUT, body, method) as answer:
+            with self._open(path, {}, self.timeout, body, method) as answer:
                 return self._object(answer.read())
         except (OSError, http.client.HTTPException) as exc:
             raise NoAnswerError(f"Orylunex does not answer ({type(exc).__name__})") from None
@@ -135,7 +137,7 @@ class Client:
     def session(self, talk: str, about: dict[str, Any]) -> None:
         """Says what a session is doing; the answer holds nothing."""
         with suppress(NotFoundError):
-            self._open(f"/agent/sessions/{talk}", {}, TIMEOUT, about, "PUT").close()
+            self._open(f"/agent/sessions/{talk}", {}, self.timeout, about, "PUT").close()
 
     # ---------------- what the runner tells ----------------
 

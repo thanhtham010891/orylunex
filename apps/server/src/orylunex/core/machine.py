@@ -104,10 +104,12 @@ def clean_setup(text: str, runs_scripts: bool = False) -> tuple[str, ...]:
     words = tuple(one_command(text, "setup"))
     if words and not runs_scripts:
         plain = words[0] in _PLAIN_INSTALL and len(words) > 1 and words[1] in ("install", "i", "ci")
-        if not plain or "--ignore-scripts" not in words[2:]:
+        if not plain or "--ignore-scripts" not in words[2:] or "--" in words:
             raise InvalidError(
                 "setup: without setup_runs_scripts, it is `npm install` or `pnpm install` with --ignore-scripts"
             )
+        if words[-1] != "--ignore-scripts":  # the last one holds, whatever else says that scripts run
+            words = (*words, "--ignore-scripts")
     return words
 
 

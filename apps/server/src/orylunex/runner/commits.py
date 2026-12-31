@@ -6,17 +6,21 @@ import os
 import re
 import signal
 import subprocess
+from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
+from types import MappingProxyType
 
 from orylunex.core.errors import InvalidError
+from orylunex.runner.interrupts import whole
 from orylunex.runner.processes import signal_group, whole_paths
 
 PREFIX = "orylunex"
+JOINED = f"refs/{PREFIX}/base"
 OLDEST = (2, 38)
 LONGEST = 600
 """Seconds for one command of git: one thread decides everything, and would wait with it."""
-_SAFE = tuple(
+SAFE = tuple(
     word
     for setting in (
         "core.hooksPath=/dev/null",
@@ -33,6 +37,16 @@ _SAFE = tuple(
     for word in ("-c", setting)
 )
 
+OWN = MappingProxyType(
+    {
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_ATTR_NOSYSTEM": "1",
+        "SSH_AUTH_SOCK": "",
+    }
+)
+"""For orbit's own copy of a repository (copy.py): nothing of the git of the user."""
+
 
 class GitError(Exception):
     """A git command that failed: its last line."""
@@ -46,11 +60,38 @@ class ConflictError(Exception):
         self.files = files
 
 
-def can_merge() -> bool:
+def can_merge(program: str = "git") -> bool:
     """Whether this git merges without a checkout: since 2.38."""
-    said = subprocess.run(["git", "version"], env=_environment(), capture_output=True, text=True, check=False).stdout
+    said = subprocess.run(
+        [program, "version"],
+        env=git_environment(),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
     found = re.search(r"(\d+)\.(\d+)", said)
     return found is not None and (int(found[1]), int(found[2])) >= OLDEST
+
+
+def in_pairs(listed: str) -> list[tuple[str, str]]:
+    """What `git config -z --get-regexp` prints: names and values."""
+    pairs = (entry.partition("\n") for entry in listed.split("\0") if entry)
+    return [(name, value) for name, _, value in pairs]
+
+
+def settings_of(file: Path, pattern: str, program: str = "git") -> list[tuple[str, str]]:
+    """The settings of one file of git by a pattern of their names, without those it includes."""
+    done = subprocess.run(
+        [program, "config", "--file", str(file), "--no-includes", "-z", "--get-regexp", pattern],
+        env=git_environment(),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+    )
+    return in_pairs(done.stdout)
 
 
 def task_branch(task_id: int) -> str:
@@ -70,7 +111,7 @@ _ALWAYS = {
 }
 
 
-def _environment() -> dict[str, str]:
+def git_environment() -> dict[str, str]:
     """The owner's, without any variable that points git elsewhere. A filter written in Python takes no module from the
     worktree it runs in: from 3.11 on, older ones are refused (supported.py)."""
     kept = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -83,22 +124,27 @@ class Commits:
 
     path: Path
     common: Path
+    program: str = "git"
+    own: Mapping[str, str] = MappingProxyType({})
+    """What its git gets beside the environment of the runner."""
 
     def _done(
         self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = "", *, limited: bool = True
     ) -> "subprocess.CompletedProcess[str]":
-        command = ["git", *_SAFE, *args]
-        with subprocess.Popen(
-            command,
-            cwd=cwd,
-            env=_environment() | extra,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            errors="surrogateescape",  # names of files, as Python reads them from the disk
-            start_new_session=True,  # to end what git started with it
-        ) as process:
+        command = [self.program, *SAFE, *args]
+        with whole():
+            started = subprocess.Popen(
+                command,
+                cwd=cwd,
+                env=git_environment() | dict(self.own) | extra,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="surrogateescape",  # names of files, as Python reads them from the disk
+                start_new_session=True,  # to end what git started with it
+            )
+        with started as process:
             try:
                 out, err = process.communicate(given, LONGEST if limited else None)
             except BaseException as exc:
@@ -161,6 +207,9 @@ class Commits:
         """The id of all the files of a commit."""
         return self.git("rev-parse", f"{commit}^{{tree}}")
 
+    def parents(self, commit: str) -> list[str]:
+        return self.git("rev-list", "--parents", "--max-count=1", commit).split()[1:]
+
     def merge_base(self, one: str, other: str) -> str | None:
         try:
             return self.git("merge-base", one, other)
@@ -171,11 +220,29 @@ class Commits:
         """How many commits the history of `commit` has that `without` lacks."""
         return int(self.git("rev-list", "--count", commit, f"^{without}"))
 
+    def on_the_way(self, since: str, commit: str, most: int) -> list[str]:
+        """The commits a branch went through from `since` to `commit`, the last ones, without those it merged."""
+        return self.git("rev-list", "--first-parent", f"--max-count={most}", commit, f"^{since}").split()
+
     # ---------------- merging, without a checkout ----------------
 
     def merge(self, ours: str, theirs: str, message: str, who: dict[str, str]) -> str:
         """The commit that merges `theirs` into `ours`, on no branch yet; ConflictError when they do not go together.
         No file is written outside git's own store: no hook, filter or program of the repository runs."""
+        tree = self._merged(ours, theirs)
+        return self.git("commit-tree", tree, "-p", ours, "-p", theirs, "-m", message, env=who)
+
+    def same_when_merged(self, ours: str, theirs: str) -> bool:
+        """Whether merging `theirs` changes no file of `ours`; ConflictError as `merge`."""
+        return self._merged(ours, theirs) == self.tree_of(ours)
+
+    def join(self, ours: str, theirs: str, message: str, who: dict[str, str]) -> str:
+        """A commit with the history of both and the files of `ours`, kept by a ref of the runner's own."""
+        made = self.git("commit-tree", self.tree_of(ours), "-p", ours, "-p", theirs, "-m", message, env=who)
+        self.git("update-ref", JOINED, made)
+        return made
+
+    def _merged(self, ours: str, theirs: str) -> str:
         args = ("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
         done = self._done(args, self.common, {"GIT_DIR": str(self.common)})
         tree, *files = [entry for entry in done.stdout.split("\0") if entry] or [""]
@@ -183,7 +250,7 @@ class Commits:
             raise ConflictError(sorted(set(files)))
         if done.returncode != 0:
             raise GitError(f"git merge-tree: {(done.stderr.strip() or f'exit {done.returncode}').splitlines()[-1]}")
-        return self.git("commit-tree", tree.strip(), "-p", ours, "-p", theirs, "-m", message, env=who)
+        return tree.strip()
 
     def move_branch(self, name: str, commit: str, before: str) -> None:
         """Only from `before`: GitError when somebody else moved it meanwhile."""

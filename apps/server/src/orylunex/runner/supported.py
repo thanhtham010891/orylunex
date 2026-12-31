@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from orylunex.core.errors import InvalidError
-from orylunex.runner.commits import GitError
+from orylunex.runner.commits import GitError, in_pairs
 from orylunex.runner.git import Repo
 from orylunex.runner.processes import whole_paths
 
@@ -54,8 +54,7 @@ def _settings(repo: Repo, pattern: str) -> list[tuple[str, str]]:
         listed = repo.git("config", "-z", "--get-regexp", pattern)
     except GitError:  # there is none
         return []
-    pairs = (entry.partition("\n") for entry in listed.split("\0") if entry)
-    return [(name, value) for name, _, value in pairs]
+    return in_pairs(listed)
 
 
 def _of_the_repository(command: str, top: Path, files: set[str], *, sandbox: bool) -> str:
@@ -108,7 +107,9 @@ def _is_old(python: str, top: Path) -> bool:
     env = {**os.environ, "PATH": whole_paths(os.environ.get("PATH", os.defpath))}
     try:
         asked = [os.path.expanduser(python), "-I", "-c", "import sys; print(sys.version_info < (3, 11))"]
-        said = subprocess.run(asked, cwd=top, env=env, capture_output=True, text=True, check=False, timeout=30).stdout
+        said = subprocess.run(
+            asked, cwd=top, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=30
+        ).stdout
     except OSError:  # it is not there: git cannot run it either
         return False
     except subprocess.TimeoutExpired:

@@ -21,7 +21,7 @@ _WHY = (
     ("its session keeps failing", "The agent's session fails each time."),
     ("its session stops before handing over", "The agent stops each time before it says that it is done."),
     ("setup failed", "The setup command of the project fails."),
-    ("you refused", "Something it needs was refused in the terminal of orbit."),
+    ("you refused", "Something it needs was refused in orbit."),
     ("not committed", "An agent left changes that it did not commit."),
     (": end it", "Another program uses the folder of this task."),
 )
@@ -36,9 +36,19 @@ _UNMERGED = (
 )
 
 
-def why_a_person(task: TaskState, *, asked: bool, unmerged: bool) -> str:
+_ASKED_ON_THE_WEB = "Orbit asks an admin something, in Waiting for you."
+
+
+def why_a_person(task: TaskState, *, asked: bool, unmerged: bool, on_the_web: bool = False) -> str:
     """Why a task needs a person now, in fixed words; empty when it does not. `asked`: the terminal asks something it
-    waits for. `unmerged`: its merge failed, and is tried again in vain."""
+    waits for. `unmerged`: its merge failed, and is tried again in vain. `on_the_web`: there is no terminal."""
+    said = _why(task, asked=asked, unmerged=unmerged)
+    if not on_the_web:
+        return said
+    return _ASKED_ON_THE_WEB if said == _ASKED else said.replace("The terminal of orbit says", "The log of orbit says")
+
+
+def _why(task: TaskState, *, asked: bool, unmerged: bool) -> str:
     if task.closed or any(not last.end for last in task.last.values()):  # an agent works on it
         return ""
     if task.stuck is not None:
@@ -121,7 +131,12 @@ class Telling:
         needs = {}
         for task_id in self._state.tasks.keys() | asked | unmerged:
             task = self._state.task(task_id)
-            if why := why_a_person(task, asked=task_id in asked, unmerged=task_id in unmerged):
+            if why := why_a_person(
+                task,
+                asked=task_id in asked,
+                unmerged=task_id in unmerged,
+                on_the_web=self._team.workspace is not None,
+            ):
                 needs[task_id] = why
         for task_id in [i for i in self._needs if i not in needs]:
             told = self._needs[task_id]
@@ -159,7 +174,7 @@ class Telling:
         if told.person == person:
             told.lead_at = lead.at
             return True
-        if why != _UNMERGED:
+        if not why.startswith(_UNMERGED[:40]):
             return False
         if told.until is None:
             told.until = self._steady() + LEAD_WITHIN
