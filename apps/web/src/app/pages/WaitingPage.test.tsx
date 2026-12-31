@@ -13,6 +13,7 @@ function open(waiting: () => ReturnType<typeof makeProposal>[], routes: Routes =
     "GET /api/questions": () => ({ body: [], total: 0 }),
     "GET /api/proposals": waiting,
     "GET /api/team/stuck": () => [],
+    "GET /api/orbit/questions": () => [],
     "GET /api/proposals/1": () => makeDetail(makeProposal()),
     ...routes,
   });

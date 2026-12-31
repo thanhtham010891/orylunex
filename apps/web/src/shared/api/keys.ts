@@ -65,6 +65,9 @@ export const keys = {
   questions: ["questions"] as const,
   waitingQuestions: (project?: number | "none") => ["questions", "waiting", project ?? "all"] as const,
   questionCounts: ["questions", "counts"] as const,
+  /** What orbit asks the admins about a project. */
+  orbitQuestions: (project: number) => ["questions", "orbit", project] as const,
+  orbitQuestion: (id: number) => ["questions", "orbit one", id] as const,
   /** One question that left the lists while its answer was being written. */
   question: (id: number) => ["questions", "one", id] as const,
   taskQuestions: (task: number) => ["questions", "task", task] as const,

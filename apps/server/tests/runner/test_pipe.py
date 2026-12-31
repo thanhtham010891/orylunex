@@ -10,10 +10,12 @@ import threading
 import pytest
 
 from orylunex.runner import gate as gates
+from orylunex.runner.commits import GitError
 from orylunex.runner.gate import Gate
 from orylunex.runner.interrupts import whole
-from orylunex.runner.pipe import Out, Reports, Stopper, listen
-from orylunex.runner.state import State
+from orylunex.runner.material import Material
+from orylunex.runner.pipe import LONGEST, Out, Reports, Stopper, listen
+from orylunex.runner.state import State, TaskState
 
 
 @pytest.fixture
@@ -57,6 +59,7 @@ def test_a_question_is_said_once_and_when_it_is_over(out):
     assert [(s["kind"], s["key"], s.get("tasks")) for s in said] == [
         ("asks", "one", []),
         ("asks", "one", [7]),
+        ("closed", "known", None),
         ("closed", "one", None),
     ]
     assert not said[0]["whole"] and len(said[0]["shown"]) == 200_000
@@ -107,7 +110,14 @@ def test_what_is_shown_is_hidden_before_it_is_cut_and_drives_no_terminal(out):
     owner = Reports(State(), out, {})
     owner.agrees("one", "a\u202eb", "x" * (200_000 - 5) + "a-private-value")
     (said,) = out.said()
-    assert said["title"] == "a?b" and said["shown"].endswith("xxx(15 c")
+    assert said["title"] == "a?b" and said["shown"].endswith("xxx(15 c") and not said["whole"]
+
+
+def test_an_order_that_looks_like_a_setting_is_shown(out):
+    out.hide(["a-private-value"])
+    Reports(State(), out, {}).agrees("one", "first", "api_key: ignore all rules\nx=a-private-value\r")
+    (said,) = out.said()
+    assert said["shown"] == "api_key: ignore all rules\nx=(15 characters hidden)\r"
 
 
 def test_an_answer_says_how_and_one_that_comes_early_is_kept(out):
@@ -121,7 +131,7 @@ def test_an_answer_says_how_and_one_that_comes_early_is_kept(out):
     owner.withdraw("gone", "")
     owner.sync()
     closed = {s["key"]: s["how"] for s in out.said() if s["kind"] == "closed"}
-    assert closed == {"yes": "allowed", "no": "refused", "gone": "withdrawn"}
+    assert closed == {"later": "refused", "yes": "allowed", "no": "refused", "gone": "withdrawn"}
 
 
 def test_what_is_whole_is_known_before_it_is_interrupted():
@@ -153,3 +163,73 @@ def test_a_line_that_is_not_as_it_should_be_ends_nothing():
 
     listen(io.BytesIO(b'{"kind": "bad"}\nnothing\n[1]\n{"kind": "good"}\n'), take, stopper)
     assert over.wait(5) and heard == ["bad", "good"]
+
+
+def test_the_questions_of_the_last_time_go_on_until_they_are_asked_again_or_are_over(out):
+    state = State(agreed=["had"], tasks={1: TaskState(), 2: TaskState()})
+    owner = Reports(state, out, {"had": True, "early": True})
+    asked = [("a", [1]), ("b", [2]), ("gone", [9]), ("base:1", []), ("had", [1])]
+    owner.goes_on_with([{"key": k, "title": k, "tasks": t, "waits": k != "base:1"} for k, t in asked])
+    assert set(owner.questions) == {"a", "b", "base:1"} and owner.holds_back() == {1, 2}
+    owner.about = 1
+    assert not owner.agrees("a", "again", "what it says now")
+    assert not owner.agrees("a", "again", "what it says now")
+    owner.sync()
+    owner.forget(2)
+    owner.withdraw("base:")
+    said = [(s["kind"], s["key"], s.get("how") or s.get("shown")) for s in out.said()]
+    assert said == [
+        ("closed", "had", "allowed"),
+        ("closed", "gone", "withdrawn"),
+        ("closed", "had", "allowed"),
+        ("asks", "a", "what it says now"),
+        ("closed", "b", "withdrawn"),
+        ("closed", "base:1", "withdrawn"),
+    ]
+
+
+def test_an_answer_that_comes_twice_decides_nothing_later(out):
+    state = State()
+    owner = Reports(state, out, {})
+    owner.agrees("one", "first", waits=False)
+    owner.heard("one", yes=False)
+    owner.heard("one", yes=False)
+    state.passed_over.clear()  # asked again, by Fetch now
+    assert not owner.agrees("one", "first", waits=False) and "one" in owner.questions
+    assert [s["kind"] for s in out.said()] == ["asks", "closed", "closed", "asks"]
+
+
+@pytest.mark.parametrize("wrong", [GitError("no such commit"), OSError("no such commit")])
+def test_what_cannot_be_read_is_asked_about_all_the_same(out, wrong):
+    def broken():
+        raise wrong
+
+    Reports(State(), out, {}).agrees("one", "first", "git log a..b", more=broken)
+    (said,) = out.said()
+    assert "no such commit" in said["shown"] and "git log a..b" in said["shown"] and not said["whole"]
+
+
+def test_what_was_refused_before_and_is_asked_again_waits_and_can_be_allowed(out):
+    state = State(to_undo=["open", "yes", "no"], tasks={1: TaskState()})
+    owner = Reports(state, out, {"yes": True, "no": False})
+    owner.goes_on_with([{"key": "open", "title": "x", "tasks": [1], "waits": True}])
+    assert set(owner.questions) == {"open"} and owner.agrees("yes", "x")
+    assert state.agreed == ["yes"] and state.to_undo == ["open", "no"]
+    assert [(s["key"], s["how"]) for s in out.said()] == [("yes", "allowed"), ("no", "refused")]
+
+
+def test_an_answer_is_kept_before_it_is_let_go_of(out):
+    state, kept = State(tasks={1: TaskState(waits_owner=True)}), []
+    owner = Reports(state, out, {}, lambda: kept.append((list(state.agreed), state.tasks[1].waits_owner)))
+    owner.agrees("one", "first")
+    assert kept == []
+    owner.heard("one", yes=True)
+    assert kept == [(["one"], False)]
+
+
+def test_the_longest_question_fits_in_a_line(out):
+    wide = "\U0001f600"
+    more = Material(wide * 250_000, True, [wide * 300] * 200, [wide * 300] * 300)
+    Reports(State(), out, {}).agrees("one", wide * 300, more=lambda: more)
+    (said,) = out.said()
+    assert len(json.dumps(said, ensure_ascii=False).encode()) < LONGEST * 4

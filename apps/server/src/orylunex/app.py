@@ -4,7 +4,7 @@ daily backup."""
 import json
 import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -50,9 +50,10 @@ from orylunex.dependencies import api as dependencies_api
 from orylunex.launch import api as launch_api
 from orylunex.mentions import api as mentions_api
 from orylunex.orbit import api as orbit_api
+from orylunex.orbit import questions_api as orbit_questions_api
 from orylunex.orbit import run_api as orbit_run_api
 from orylunex.orbit.models import OrbitConfiguration
-from orylunex.orbit.wire import Wire, socket_path
+from orylunex.orbit.wire import AwayError, RefusedError, Wire, socket_path
 from orylunex.ordering import api as ordering_api
 from orylunex.projects import api as projects_api
 from orylunex.projects.models import Project
@@ -198,6 +199,15 @@ def create_app(
         return refused(BusyError())
 
     admin = [Depends(admin_only)]
+    wire = Wire(socket_path(), version("orylunex"), Path(server.db_path))
+
+    def is_admin(request: Request) -> bool:
+        return session_of(request).person.access == Access.ADMIN
+
+    def tell_answered(project: int) -> None:
+        """Best-effort: while nobody hears it, the answer waits in the database."""
+        with suppress(AwayError, RefusedError):
+            wire.ask("answered", within=3, project=project)
 
     for router in (
         # Before the routes of one task: /api/tasks/bulk/restore is not /api/tasks/{task_id}/restore.
@@ -227,8 +237,9 @@ def create_app(
         questions_api.router(
             services.questions,
             guarded,
-            services.proposals.waiting_for_people,
-            services.team.sessions.stuck_by_project,
+            lambda _: services.proposals.waiting_for_people(),
+            lambda _: services.team.sessions.stuck_by_project(),
+            lambda request: services.orbit_questions.by_project() if is_admin(request) else {},
         ),
         proposals_api.router(
             services.proposals, lambda ids: {t.stored_id: t.title for t in services.task_queries.many(ids)}, guarded
@@ -247,9 +258,11 @@ def create_app(
             services.orbit,
             guarded,
             admin,
-            lambda request: session_of(request).person.access == Access.ADMIN,
-            Wire(socket_path(), version("orylunex"), Path(server.db_path)),
+            is_admin,
+            wire,
+            services.orbit_questions.count,
         ),
+        orbit_questions_api.router(services.orbit_questions, guarded, admin, tell_answered),
     ):
         app.include_router(router)
 

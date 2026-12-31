@@ -410,6 +410,20 @@
         "title": "AgentWithToken",
         "type": "object"
       },
+      "AllowIn": {
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "title": "Allow",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allow"
+        ],
+        "title": "AllowIn",
+        "type": "object"
+      },
       "AnswerIn": {
         "additionalProperties": false,
         "properties": {
@@ -2023,12 +2037,16 @@
       },
       "OrbitOut": {
         "additionalProperties": false,
-        "description": "`installed`: this machine may run orbits; else nothing here can be started. `away`: why its program does not\nanswer, and then nothing is known of the orbit. `missing`: what a start needs first, `configuration` or `pm`.\n`changed`: the configuration is another one than what runs was started with. `reason`: the code of why it stopped by\nitself, and `about` what an admin has to know of that.",
+        "description": "`installed`: this machine may run orbits; else nothing here can be started. `away`: why its program does not\nanswer, and then nothing is known of the orbit. `missing`: what a start needs first, `configuration` or `pm`.\n`changed`: the configuration is another one than what runs was started with. `reason`: the code of why it stopped by\nitself, and `about` what an admin has to know of that. `asks`: how many questions wait for an admin.",
         "properties": {
           "about": {
             "additionalProperties": true,
             "title": "About",
             "type": "object"
+          },
+          "asks": {
+            "title": "Asks",
+            "type": "integer"
           },
           "at": {
             "anyOf": [
@@ -2175,9 +2193,179 @@
           "paused",
           "silent",
           "unread",
-          "code"
+          "code",
+          "asks"
         ],
         "title": "OrbitOut",
+        "type": "object"
+      },
+      "OrbitQuestionDetailOut": {
+        "additionalProperties": false,
+        "description": "`shown`: the lines it is about, `is_diff` when each begins with what happens to it. `whole`: nothing is left out;\n`command` shows the rest on the machine of the orbit. `more_commits`, `more_files`: how many are not named.\n`undone`: orbit takes it out of the task when it is refused. All of it is empty once it is closed (`state`).",
+        "properties": {
+          "asked_at": {
+            "title": "Asked At",
+            "type": "string"
+          },
+          "closed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "commits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commits",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "is_diff": {
+            "title": "Is Diff",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "more_commits": {
+            "title": "More Commits",
+            "type": "integer"
+          },
+          "more_files": {
+            "title": "More Files",
+            "type": "integer"
+          },
+          "project": {
+            "title": "Project",
+            "type": "integer"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "allowed",
+              "refused",
+              "withdrawn"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          },
+          "waits": {
+            "title": "Waits",
+            "type": "boolean"
+          },
+          "whole": {
+            "title": "Whole",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "kind",
+          "title",
+          "tasks",
+          "waits",
+          "asked_at",
+          "state",
+          "closed_by",
+          "shown",
+          "whole",
+          "is_diff",
+          "commits",
+          "files",
+          "command",
+          "more_commits",
+          "more_files",
+          "undone"
+        ],
+        "title": "OrbitQuestionDetailOut",
+        "type": "object"
+      },
+      "OrbitQuestionOut": {
+        "additionalProperties": false,
+        "description": "`kind`: `file` (a file, or packages of a file), `base` (new commits of the base branch), `in` (whether a\nmilestone is in the base branch), `tip`, `lost`, `later` or `branch` (a branch that is not as the team left it).\n`tasks`: those that wait for the answer. `waits`: refused, a task cannot go on as it is; else the team goes\non without.",
+        "properties": {
+          "asked_at": {
+            "title": "Asked At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "project": {
+            "title": "Project",
+            "type": "integer"
+          },
+          "tasks": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tasks",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "waits": {
+            "title": "Waits",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "kind",
+          "title",
+          "tasks",
+          "waits",
+          "asked_at"
+        ],
+        "title": "OrbitQuestionOut",
         "type": "object"
       },
       "OrgSettingsOut": {
@@ -7379,6 +7567,152 @@
         "summary": "Mentioned Tasks"
       }
     },
+    "/api/orbit/questions": {
+      "get": {
+        "description": "Those that wait for an admin, the oldest first, of one project if given.",
+        "operationId": "waiting_api_orbit_questions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrbitQuestionOut"
+                  },
+                  "title": "Response Waiting Api Orbit Questions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Waiting"
+      }
+    },
+    "/api/orbit/questions/{question_id}": {
+      "get": {
+        "operationId": "one_api_orbit_questions__question_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Question Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrbitQuestionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One"
+      }
+    },
+    "/api/orbit/questions/{question_id}/answer": {
+      "post": {
+        "description": "Holds for this content. Kept until the team takes it, also while orbit is off. 409 `orbit_question_closed`\nwhen it does not wait any more, with what became of it.",
+        "operationId": "answer_api_orbit_questions__question_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Question Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllowIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrbitQuestionDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer"
+      }
+    },
     "/api/people/links": {
       "get": {
         "description": "The invite and reset links that still work, the newest first, without their secrets.",
@@ -9053,7 +9387,7 @@
     },
     "/api/questions/counts": {
       "get": {
-        "description": "How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, the\ndecisions of `GET /api/proposals?person=true` and the tasks of `GET /api/team/stuck`. Those without any are\nleft out.",
+        "description": "How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, the\ndecisions of `GET /api/proposals?person=true` and the tasks of `GET /api/team/stuck`; for an admin also those\nof `GET /api/orbit/questions`. Those without any are left out.",
         "operationId": "waiting_counts_api_questions_counts_get",
         "responses": {
           "200": {

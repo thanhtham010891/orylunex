@@ -41,6 +41,7 @@ const BY_CODE: Record<string, (err: ApiError) => string> = {
   agents_paused: () => "The agents of this project are paused: resume them in its settings first.",
   orbit_not_ready: (err) =>
     err.body?.missing === "pm" ? "The project has no PM agent." : "Write the configuration of orbit first.",
+  orbit_question_closed: () => "It was answered in the meantime, or is no longer asked.",
   orbit_on: () => "Orbit is on: stop it first.",
   merging: () => "Its code is being merged right now. Try again in a minute.",
   schedule_limit: () =>

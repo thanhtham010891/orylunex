@@ -5,7 +5,9 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
+from shlex import quote
 
 from orylunex.runner import guard
 from orylunex.runner.base import Base
@@ -14,6 +16,7 @@ from orylunex.runner.commits import ConflictError, GitError, milestone_branch, t
 from orylunex.runner.git import Repo, Worktree, identity
 from orylunex.runner.guard import StuckError
 from orylunex.runner.look import Look
+from orylunex.runner.material import Material, between
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.owner import Owner, SaidNoError
 from orylunex.runner.state import Lock, State, TaskState
@@ -53,10 +56,10 @@ class Places:
         self.meanwhile: Callable[[], None] = lambda: None  # called while `setup` runs
         self.installing = 0.0  # seconds `setup` took since this was last set
 
-    def _ask(self, digest: str, title: str, shown: str, way_out: str) -> bool:
+    def _ask(self, digest: str, title: str, shown: str, way_out: str, more: Callable[[], Material]) -> bool:
         """Whether the owner agreed; refused, the task is stuck, and `way_out` says what to do about it."""
         try:
-            return self.owner.agrees(digest, title, shown)
+            return self.owner.agrees(digest, title, shown, more=more)
         except SaidNoError:
             raise StuckError(f"you refused: {title}. {way_out}") from None
 
@@ -65,10 +68,17 @@ class Places:
     def _known_tip(self, branch: str) -> str | None:
         """The tip of a milestone's branch, once the owner agreed to it when anybody but the runner moved it."""
         tip, ours = self.repo.commit_of(branch), self.state.tips.get(branch)
+        self.owner.withdraw(f"tip:{branch}:", *[f"tip:{branch}:{tip}"] * (tip != ours))
+        if tip is not None:
+            self.owner.withdraw(f"lost:{branch}:")
         if tip is not None and tip != ours:
+            old = ours or self.state.base
             title = f"{branch} is at {tip[:10]}, where the team did not leave it: go on from there"
-            shown = f"git log {(ours or self.state.base)[:10]}..{tip[:10]}"
-            if not self._ask(f"tip:{branch}:{tip}", title, shown, f"Put {branch} back where you want it"):
+            shown = f"git log {old[:10]}..{tip[:10]}"
+            back = f"Put {branch} back where you want it"
+            if not self._ask(
+                f"tip:{branch}:{tip}", title, shown, back, lambda: between(self.repo, old, tip, gone=True)
+            ):
                 raise WaitsError
             self.state.tips[branch] = tip
         return tip
@@ -86,7 +96,11 @@ class Places:
         if lost is not None and not self.repo.has(lost, state.base):
             title = f"{branch} was deleted, and {self.team.base_branch} does not hold its work: make it again without"
             if not self._ask(
-                f"lost:{branch}:{lost}", title, f"its last commit: {lost}", f"Make it again: git branch {branch} {lost}"
+                f"lost:{branch}:{lost}",
+                title,
+                f"its last commit: {lost}",
+                f"Make it again: git branch {branch} {lost}",
+                lambda: between(self.repo, state.base, lost),
             ):
                 raise WaitsError
         start = state.base
@@ -177,9 +191,9 @@ class Places:
             return home
         if not task.base:
             title = f"{branch} was there before this team knew of it: use it for task {start.task}"
-            if not self._ask(
-                f"branch:{branch}:{tip}", title, f"git log {home[:10]}..{tip[:10]}", f"Rename or delete {branch}"
-            ):
+            shown, begun = f"git log {home[:10]}..{tip[:10]}", self.repo.merge_base(home, tip) or home
+            more = partial(between, self.repo, begun, tip)
+            if not self._ask(f"branch:{branch}:{tip}", title, shown, f"Rename or delete {branch}", more):
                 raise WaitsError
             task.base = self.repo.merge_base(tip, home) or tip
         return tip
@@ -274,20 +288,30 @@ class Places:
         """The files of a commit the owner refused, none when it may be merged. WaitsError while they are asked."""
         home = self.repo.commit_of(milestone_branch(milestone)) or self.state.base
         name = f"task-{task_id}"
-        asked = {c.digest: (c.path, guard.title(name, c), guard.shown(c)) for c in self.look.at(commit)}
+        asked = dict[str, tuple[str, str, str, Callable[[], Material]]]()
+
+        def add(changes: list[guard.Change]) -> None:
+            for c in changes:
+                at = f"git -C {quote(str(self.repo.path))} diff {home[:12]} {commit[:12]}"
+                see = f"{at} -- {quote(c.path)}"
+                asked[c.digest] = (c.path, guard.title(name, c), guard.shown(c), partial(guard.material, c, see))
+
+        add(self.look.at(commit))
         with suppress(ConflictError):  # told once it is merged
             name += f" merged into {milestone_branch(milestone)}"
             merged = self.look.only_merged(home, commit)
-            asked |= {c.digest: (c.path, guard.title(name, c), guard.shown(c)) for c in merged}
+            add(merged)
         for later, shared in self._of_later(commit, milestone, home):
             title = f"{task_branch(task_id)} holds work of {later}: merge it into {milestone_branch(milestone)}"
             shown = f"git log {home[:10]}..{shared[:10]}"
-            asked[f"later:{task_branch(task_id)}:{shared}"] = (later, title, shown)
+            begun = self.repo.merge_base(home, shared) or home
+            its = partial(between, self.repo, begun, shared)
+            asked[f"later:{task_branch(task_id)}:{shared}"] = (later, title, shown, its)
         refused, waits, self.owner.about = [], False, task_id
         try:
-            for digest, (_, title, shown) in asked.items():
+            for digest, (_, title, shown, more) in asked.items():
                 try:
-                    waits = not self.owner.agrees(digest, title, shown) or waits
+                    waits = not self.owner.agrees(digest, title, shown, more=more) or waits
                 except SaidNoError:
                     refused.append(digest)
         finally:
@@ -338,6 +362,7 @@ class Places:
                 guard.shown(c),
                 f"To have it undone, comment on the task, or give it to a teammate; or change it in {tree.path} and"
                 " commit it",
+                partial(guard.material, c, f"less {quote(str(tree.path / c.path))}"),
             )
         ]
         if waiting:

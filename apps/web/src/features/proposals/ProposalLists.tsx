@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
 import { Link, useLocation } from "react-router";
 import { blockingError } from "../../shared/api/refresh";
+import { type Kept, useKept } from "../../shared/lib/useKept";
 import { QueryError, Section } from "../../shared/ui/Feedback";
 import { useProjectProposals, useProposalsForPeople, useTaskProposals } from "./api";
 import { proposes } from "./describe";
 import { ProposalCard } from "./ProposalCard";
-import type { ProjectOfProposals } from "./types";
-import { type Kept, useKept } from "./useKept";
+import type { ProjectOfProposals, Proposal } from "./types";
 
 /** How many show at once what they would change, where they are the matter: the server tries each one to say it. */
 const OPENED = 3;
@@ -19,7 +19,7 @@ function Cards({
   opened = OPENED,
   plain = false,
 }: {
-  kept: Kept[];
+  kept: Kept<Proposal>[];
   of?: ProjectOfProposals;
   task?: number;
   opened?: number;
@@ -28,13 +28,13 @@ function Cards({
   const paused = !!of?.agents_paused_at;
   return (
     <>
-      {paused && kept.some((k) => !k.gone && k.proposal.state === "waits_person") && (
+      {paused && kept.some((k) => !k.gone && k.item.state === "waits_person") && (
         <p className="text-[13px] text-warning">
           The agents are paused: to approve, resume them in the settings of the project.
         </p>
       )}
       <ol className={plain ? "grid gap-5" : "grid gap-3"}>
-        {kept.map(({ proposal, gone }, i) => (
+        {kept.map(({ item: proposal, gone }, i) => (
           <ProposalCard
             key={proposal.id}
             proposal={proposal}

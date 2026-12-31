@@ -4,7 +4,8 @@ orbits. It gets its configuration and its commands through its input, and says w
 
 Comes in, first: `begin` with `project`, `number`, `server`, `lead` (`id`, `token`), `text` (the configuration),
 `folders` (where Orylunex keeps its data), `copy` (the id of the copy of the repository), `decided` (workspace.py),
-`answers` (by the key of a question, `true` or `false`) and `socket`. Later: `stop`, `fetch`, `answer` (`key`, `yes`)
+`answers` (by the key of a question, `true` or `false`), `asked` (the questions that are open: `key`, `title`, `tasks`,
+`waits`) and `socket`. Later: `stop`, `fetch`, `answer` (`key`, `yes`)
 and `may-start` (`id`, `yes`, `why`). The end of the input is a `stop`.
 
 Goes out: `state`, `said`, `asks`, `closed`, `may-start` (`id`), `gives-back`, and `ended` last, with a fixed `code`."""
@@ -157,7 +158,8 @@ class _Managed:
 
     def _work(self, team: Team, store: Store, carried: Carried, claude: str, version: str) -> tuple[str, str]:
         state, unreadable = carried.load()
-        owner = Reports(state, self._out, {str(k): v is True for k, v in self._begin.get("answers", {}).items()})
+        given = {str(k): v is True for k, v in self._begin.get("answers", {}).items()}
+        owner = Reports(state, self._out, given, lambda: store.save(state))
         if unreadable:
             owner.say(f"the state could not be read: it is kept as {store.folder}/state.unreadable.json")
         end_leftovers(store.folder / "locks", owner.say)  # first: they work unwatched
@@ -172,6 +174,7 @@ class _Managed:
         repo, state = workspace.ready(state, self._wait)
         state.server = team.server
         owner.state = state
+        owner.goes_on_with(self._begin.get("asked", []))
         store.save(state)
         carried.mark(state.copy, owner.say)
         follower = Follower(workspace.copy, owner)
@@ -254,15 +257,29 @@ class _OnTheWeb(Outside):
         self.follower.look()
 
     def after_a_round(self, runner: Runner) -> None:
+        if self.follower.news:
+            self._follow_base(runner)
         self.gate.after_a_round()
         self._shown.write(runner)
         self._report(runner, "running" if runner.runs.live else "waiting")
 
+    def _follow_base(self, runner: Runner) -> None:
+        """New commits are asked about as they come: the next task that starts would go on without them."""
+        self.follower.news = False
+        try:
+            runner.runs.places.base.follow()
+        except (GitError, OSError) as exc:
+            runner.owner.once(f"the new commits of the base branch: {exc}", "base")
+        else:
+            runner.owner.over("base")
+
     def heard(self, runner: Runner, kind: str, value: str) -> bool:
         if kind == "fetch":
             self.follower.due = True
+            runner.state.passed_over.clear()  # what was refused of the base branch is asked again
         elif kind in ("yes", "no") and isinstance(runner.owner, Reports):
             runner.owner.heard(value, yes=kind == "yes")
+            self.follower.news = True  # it may have been about the base branch
         return kind in ("fetch", "yes", "no", "look")
 
     def milestone_finished(self) -> None:

@@ -41,7 +41,7 @@ def test_a_squashed_milestone_is_in_and_the_next_goes_on_without_a_conflict(plac
     before = repo.commit_of(M41)
     tip = places.bring_in(41)
     assert not places.owner.questions and not places.state.apart  # it brought nothing new
-    assert repo.text(repo.files(tip)["a.txt"]) == "one of 1, and of 2" and repo.has(before, tip)
+    assert repo.text(repo.files(tip)["a.txt"]) == "one of 1, and of 2\n" and repo.has(before, tip)
     # What the owner gets with the next milestone is its own change alone.
     assert git(repo.path, "diff", "--name-only", f"main...{M41}") == "a.txt"
     assert git(repo.path, "diff", f"main...{M41}").count("\n-one of 1") == 1
@@ -158,3 +158,13 @@ def test_what_was_refused_is_still_undone_after_a_restart(places, repo, tmp_path
     place = again.of(Start(DEV, WORK, 2, 1, 40), ENV)
     assert place.refused and (tree / STEERING).read_text() == "Be careful.\n"
     assert [q.title.split()[0] for q in again.owner.questions.values()] == ["main"]  # a no to that may be a mistake
+
+
+def test_a_question_about_the_base_branch_goes_once_it_is_back_where_it_was(places, repo):
+    before = repo.commit_of("main")
+    commit(repo.path, "other.txt", "x\n")
+    places.base.follow()
+    assert places.owner.questions
+    git(repo.path, "reset", "-q", "--hard", before)
+    places.base.follow()
+    assert not places.owner.questions

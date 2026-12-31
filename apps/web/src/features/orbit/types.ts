@@ -14,6 +14,10 @@ export type Orbit = Schemas["OrbitOut"];
 export type OrbitCode = Schemas["CodeOut"];
 export type OrbitMilestone = Schemas["MilestoneOut"];
 
+/** Something orbit asks the admins; and with what it is about. */
+export type OrbitQuestion = Schemas["OrbitQuestionOut"];
+export type OrbitQuestionDetail = Schemas["OrbitQuestionDetailOut"];
+
 export type OrbitCommand = "start" | "restart" | "stop" | "force-stop" | "fetch";
 
 /** What an admin decided about the reason of the last stop. */

@@ -379,7 +379,7 @@ class Runner:
         if self.runs.live or view["paused"]:
             self.idle = ""
             return
-        line = idle_line(self.state, view, len(self.owner.questions), why)
+        line = idle_line(self.state, view, 0 if self.team.workspace else len(self.owner.questions), why)
         if line != self.idle:
             self.idle = line
             self.owner.say(line)

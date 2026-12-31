@@ -14,6 +14,9 @@ from orylunex.web import OPEN_PAGES
 OPEN_API = {("POST", "/api/session"), ("POST", "/api/join"), ("POST", "/api/join/check")}
 ADMIN_ONLY = {
     ("GET", "/api/backups"),
+    ("GET", "/api/orbit/questions"),
+    ("GET", "/api/orbit/questions/{question_id}"),
+    ("POST", "/api/orbit/questions/{question_id}/answer"),
     ("GET", "/api/agents"),
     ("POST", "/api/agents"),
     ("GET", "/api/agents/settings"),

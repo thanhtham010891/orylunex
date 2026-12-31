@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import Field, StrictStr
 
 from orylunex.core.http import MAX_ID, MAX_OFFSET, MAX_PAGE_SIZE, Guard, PathId, ResponseModel, StrictBody, allow_query
@@ -49,8 +49,8 @@ class AnswerIn(StrictBody):
     answer: Annotated[StrictStr, Field(max_length=MAX_ANSWER_LENGTH, description="Markdown")]
 
 
-def router(questions: QuestionService, guarded: Guard, *others: Callable[[], dict[int, int]]) -> APIRouter:
-    """`others`: what else waits for a person, as {project id: how much}, counted with the questions."""
+def router(questions: QuestionService, guarded: Guard, *others: Callable[[Request], dict[int, int]]) -> APIRouter:
+    """`others`: what else waits for who asks, as {project id: how much}, counted with the questions."""
     api = APIRouter(prefix="/api")
 
     @api.get(
@@ -81,15 +81,15 @@ def router(questions: QuestionService, guarded: Guard, *others: Callable[[], dic
         return guarded(run)
 
     @api.get("/questions/counts", response_model=list[WaitingCountOut], dependencies=allow_query())
-    def waiting_counts() -> list[dict[str, Any]]:
+    def waiting_counts(request: Request) -> list[dict[str, Any]]:
         """How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, the
-        decisions of `GET /api/proposals?person=true` and the tasks of `GET /api/team/stuck`. Those without any are
-        left out."""
+        decisions of `GET /api/proposals?person=true` and the tasks of `GET /api/team/stuck`; for an admin also those
+        of `GET /api/orbit/questions`. Those without any are left out."""
 
         def run() -> list[dict[str, Any]]:
             found = Counter(dict(questions.waiting_by_project()))
             for count in others:
-                found.update(count())
+                found.update(count(request))
             return [{"project": p, "waiting": found[p]} for p in sorted(found, key=lambda p: p or 0)]
 
         return guarded(run)

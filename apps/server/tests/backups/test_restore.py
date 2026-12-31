@@ -406,11 +406,23 @@ def test_everybody_signs_in_again_and_open_links_end(org, backup):
 def test_no_orbit_is_on_in_what_comes_back(org, backup):
     change(
         backup,
+        "INSERT INTO projects (id, name, code, color, created_at, updated_at)"
+        " VALUES (1, 'S', 'SHP', '#000000', 'c', 'c')",
+    )
+    change(
+        backup,
         "INSERT INTO orbits (project_id, copy, wanted, text, version, changed_at) SELECT id, 'c', 1, '', 1, 'c'"
         " FROM projects LIMIT 1",
     )
+    change(
+        backup,
+        "INSERT INTO orbit_questions (project_id, key, title, waits, state, asked_at, settled)"
+        " VALUES (1, 'settled', '', 1, 'allowed', 'c', 1), (1, 'not used yet', '', 1, 'allowed', 'c', 0),"
+        " (1, 'open', '', 1, 'open', 'c', 0)",
+    )
     org.restore(backup)
     assert {tuple(r) for r in read(org.path, "SELECT wanted, reason, copy FROM orbits")} <= {(0, "restored", "c")}
+    assert {tuple(r) for r in read(org.path, "SELECT key FROM orbit_questions")} == {("settled",)}
     assert read(org.path, "SELECT COUNT(*) FROM orbits") == read(org.path, "SELECT MIN(1, COUNT(*)) FROM projects")
 
 

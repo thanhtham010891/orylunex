@@ -18,6 +18,7 @@ from orylunex.manager import shell
 from orylunex.manager.keeper import Begin, Books, Keeper, Times
 from orylunex.manager.sharing import MOST, Sharing
 from orylunex.manager.watch import Watch
+from orylunex.orbit.questions import OrbitQuestionService
 from orylunex.orbit.service import OrbitService
 from orylunex.projects.service import ProjectService
 from orylunex.runner import shown
@@ -31,6 +32,7 @@ class Orylunex:
     now, which no session may read."""
 
     orbit: OrbitService
+    questions: OrbitQuestionService
     projects: ProjectService
     actors: ActorService
     callers: CallerService
@@ -85,6 +87,9 @@ class Manager:
         command, by = said.get("command"), by if isinstance(by, dict) else None
         if command == "state":
             return self.state(project)
+        if command == "answered":
+            self._pass_on(project)
+            return None
         if command not in ("start", "restart", "stop", "force-stop", "fetch"):
             raise InvalidError("Not a command of this version")
         decided, again = _decided(said.get("decided")), command == "restart"
@@ -105,6 +110,15 @@ class Manager:
                 self._of.orbit.stop(project, force=force)
                 (keeper.force if force else keeper.stop)()
         return self.state(project)
+
+    def _pass_on(self, project: int) -> None:
+        """The answers its orbit did not take yet, from the database: one that was lost on the way goes with the
+        next."""
+        with self._lock:
+            keeper = self._keepers.get(project)
+        if keeper is not None:
+            for key, yes in self._of.questions.answers(project).items():
+                keeper.tell("answer", key=key, yes=yes)
 
     def state(self, project: int) -> dict[str, Any]:
         """What the orbit of a project does now: what is wanted of it is in the database. `code`: runner/shown.py."""
@@ -147,6 +161,8 @@ class Manager:
                         project, code, about, self._since.get(project)
                     ),
                     environment=_environment,
+                    asks=lambda said: self._of.questions.asks(project, said),
+                    closed=lambda key, how: self._of.questions.close(project, key, how),
                 )
                 folder = self._home / str(project)
                 self._keepers[project] = Keeper(
@@ -177,7 +193,8 @@ class Manager:
             "lead": {"id": lead.public_id, "token": self._of.callers.begin_orbit(lead.id, project)},
             "folders": list(self._of.folders()),
             "copy": wanted.copy,
-            "answers": {},
+            "answers": self._of.questions.answers(project),
+            "asked": self._of.questions.asked(project),
             "socket": str(self._of.socket),
         }
         return Begin(wanted.text, fields)

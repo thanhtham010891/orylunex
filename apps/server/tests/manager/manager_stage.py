@@ -1,5 +1,6 @@
 """The manager, with the runners it starts, and all they meet."""
 
+import json
 import time
 
 from orylunex.manager.keeper import Times
@@ -7,7 +8,7 @@ from orylunex.manager.manager import Manager, Orylunex
 from orylunex.manager.server import Server
 from orylunex.orbit.wire import Wire, socket_path
 
-QUICK = Times(stop=20, again=(0.2, 0.3, 0.4), missing=0.3, missing_for=3)
+QUICK = Times(stop=20, again=(0.2, 0.3, 0.4), missing=0.3, missing_for=60, write=0.1)
 VERSION = "9.9.9"
 
 
@@ -36,7 +37,7 @@ class Stage:
     def manage(self, times=QUICK, version=VERSION, **more):
         s = self.services
         server = f"http://127.0.0.1:{self.orbit.server.server_port}"
-        of = Orylunex(s.orbit, s.projects, s.actors, s.callers, server, self.folders, socket_path())
+        of = Orylunex(s.orbit, s.orbit_questions, s.projects, s.actors, s.callers, server, self.folders, socket_path())
         manager = Manager(of, times=times, **more)
         server = Server(socket_path(), version, self.path, manager.answer, manager.follow)
         self.managers.append((manager, server))
@@ -56,6 +57,9 @@ class Stage:
                 return state
             assert time.monotonic() < end, [s for s in seen if s]
         raise AssertionError
+
+    def state_file(self):
+        return json.loads(self.orbit.state.read_text())
 
     def wanted(self):
         return self.services.orbit.orbit(self.project.id)

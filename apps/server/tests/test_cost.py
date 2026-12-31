@@ -146,6 +146,11 @@ def seed(path: Path, n: int) -> dict[str, int]:
         " SELECT 'schedule', ?, ?, 'done', ?, date('2020-01-01', '+' || i || ' days'), ?, 1000 + i, ?, ? FROM seq",
         (n, big[0], content_id, NOW, ids["old_schedule"], NOW, NOW),
     )
+    ids["orbit_question"] = conn.execute(
+        "INSERT INTO orbit_questions (project_id, key, title, waits, about, asked_at)"
+        " VALUES (?, 'k', 'Asked', 1, ?, ?)",
+        (ids["small_project"], json.dumps({"shown": "+x", "whole": True, "is_diff": True}), NOW),
+    ).lastrowid
     conn.execute("COMMIT")
     conn.close()
     return ids
@@ -281,6 +286,9 @@ FLAT = [
     pytest.param("/api/projects/{small_project}/history", id="history-of-small-project"),
     pytest.param("/api/projects/{small_project}/orbit", id="orbit-now-of-small-project"),
     pytest.param("/api/projects/{small_project}/orbit/configuration", id="orbit-of-small-project"),
+    pytest.param("/api/orbit/questions", id="questions-of-orbit"),
+    pytest.param("/api/orbit/questions?project={small_project}", id="questions-of-orbit-of-small-project"),
+    pytest.param("/api/orbit/questions/{orbit_question}", id="question-of-orbit"),
     pytest.param("/api/projects/{small_project}/history/{change}", id="old-description-of-small-project"),
     pytest.param("/api/activity?limit=50", id="newest-activity"),
     pytest.param("/api/activity?project={small_project}&limit=50", id="activity-of-small-project"),

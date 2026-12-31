@@ -32,7 +32,7 @@ class Carried:
         old = self._old()
         if not self._store.file.exists():
             return (old, False) if old else (State(), False)
-        state, unreadable = self._store.load()
+        state, unreadable = self._store.load(keeps_no=True)
         if old and set(old.tips) - set(state.tips):
             raise TeamEndsError(
                 f"a team worked for this project in a terminal too, and its branches are in {self._team.repository}."

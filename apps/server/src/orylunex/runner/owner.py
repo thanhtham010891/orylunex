@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from queue import Queue
 
+from orylunex.runner.material import Material
 from orylunex.runner.state import State
 
 HELP = "yes N: agree to question N · no N: refuse it · show N: what it is about · status · help"
@@ -86,9 +87,17 @@ class Owner:
             self.over(about)
         return bool(text)
 
-    def agrees(self, digest: str, title: str, shown: str = "", *, waits: bool = True) -> bool:
+    def agrees(
+        self,
+        digest: str,
+        title: str,
+        shown: str = "",
+        *,
+        waits: bool = True,
+        more: Callable[[], Material] | None = None,
+    ) -> bool:
         """Whether the owner agreed to this content; asked when they were not yet. Refused, it raises SaidNoError, or is
-        False when nothing `waits` for it."""
+        False when nothing `waits` for it. `more`: what the web shows in place of `shown`, read once it is asked."""
         if digest in self.state.agreed:
             return True
         if digest in self.state.passed_over:
@@ -99,24 +108,26 @@ class Owner:
             self._asked += 1
             title = title.replace("\n", "?")
             question = self.questions[digest] = Question(self._asked, title, shown, waits)
+            question.tasks |= {self.about} if waits and self.about is not None else set()
+            self._ask(digest, question, more)
             self._note()
-            self._ask(question)
         if waits and self.about is not None:
             self.questions[digest].tasks.add(self.about)
         return False
 
-    def _ask(self, question: Question) -> None:
+    def _ask(self, digest: str, question: Question, more: Callable[[], Material] | None) -> None:
         number = question.number
         self.say(
             f"[{number}] {question.title}. Agree with: yes {number}, refuse with: no {number}"
             + (f", see it: show {number}" * bool(question.shown))
         )
 
-    def withdraw(self, kind: str, but: str) -> None:
+    def withdraw(self, kind: str, *but: str) -> None:
         """What was asked of this `kind`, the beginning of its digest, was about something that is no longer so."""
-        for digest in [d for d in self.questions if d.startswith(kind) and d != but]:
-            del self.questions[digest]
-        self._note()
+        if over := [d for d in self.questions if d.startswith(kind) and d not in but]:
+            for digest in over:
+                del self.questions[digest]
+            self._note()
 
     def holds_back(self) -> set[int]:
         """The tasks that wait for an answer."""
@@ -161,9 +172,9 @@ class Owner:
             _drop(self.state.to_undo, digest)
         else:
             _add(self.state.refused if question.waits else self.state.passed_over, digest)
-        self._note()
         for task in self.state.tasks.values():  # looked at again: what else waits is asked again
             task.waits_owner = False
+        self._note()
 
     def answer(self, line: str) -> bool:
         """Takes a line typed in the terminal. True when it answered something."""
