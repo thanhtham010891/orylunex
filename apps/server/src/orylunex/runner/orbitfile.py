@@ -33,6 +33,9 @@ PRIVATE = (
     "~/.docker",
     "~/.gnupg",
     "~/.netrc",
+    "~/.gitconfig",
+    "~/.config/git",
+    "~/.git-credentials",
     "~/.npmrc",
     "~/.config/gcloud",
     "~/.config/gh",
@@ -213,7 +216,9 @@ def _check(team: Team, private: tuple[str, ...]) -> None:
     for opened in team.allow_read:  # what it opens is open, private or not
         closed = [p for p in (str(team.path), *home, *team.private_paths) if Path(p).is_relative_to(opened)]
         if closed:
-            raise InvalidError(f"allow_read: {opened} would open {closed[0]}, which is private: name folders inside it")
+            raise InvalidError(
+                f"allow_read: {opened} would open {closed[0]}, which is private: leave it out, or name what is inside"
+            )
     if not private and on_this_machine(team.server):
         raise InvalidError(
             "private_paths: name the folder of Orylunex's database, which who opens it can change as you; or"

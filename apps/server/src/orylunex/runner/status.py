@@ -7,7 +7,7 @@ from typing import Any
 from orylunex.core.text import in_columns
 from orylunex.runner import quota
 from orylunex.runner.choose import View, current_milestones, left_by_lead, open_tasks
-from orylunex.runner.git import milestone_branch
+from orylunex.runner.commits import milestone_branch
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.state import State
 

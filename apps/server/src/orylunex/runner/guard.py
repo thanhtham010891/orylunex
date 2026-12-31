@@ -11,6 +11,7 @@ import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from difflib import unified_diff
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
 
@@ -31,7 +32,11 @@ MOST_LINKED = 200_000
 _IMPORT = re.compile(r"(?:^|\s)@([\w./~-]+)")
 
 
-class UnsafeError(Exception):
+class StuckError(Exception):
+    """It cannot go on; why, in words."""
+
+
+class UnsafeError(StuckError):
     """Something the runner never uses, whoever agrees."""
 
 
@@ -44,6 +49,17 @@ class Change:
     what: str
     before: str = ""
     after: str = ""
+
+
+def title(name: str, change: Change) -> str:
+    return f"{name}: {change.path} is {change.what}: use it"
+
+
+def shown(change: Change) -> str:
+    if not change.before:
+        return change.after
+    lines = unified_diff(change.before.splitlines(), change.after.splitlines(), "before", "after", lineterm="")
+    return "\n".join(lines)
 
 
 def _digest(*parts: str) -> str:

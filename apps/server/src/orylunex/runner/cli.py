@@ -13,13 +13,15 @@ from pathlib import Path
 from orylunex.core.errors import InvalidError
 from orylunex.core.files import private_folder
 from orylunex.core.machine import on_this_machine
-from orylunex.runner import git
+from orylunex.runner import commits
 from orylunex.runner.choose import View, members
-from orylunex.runner.git import GitError, Repo, can_merge
+from orylunex.runner.commits import GitError, can_merge
+from orylunex.runner.git import Repo
+from orylunex.runner.guard import StuckError
+from orylunex.runner.inherited import look_once
 from orylunex.runner.loop import Runner
 from orylunex.runner.orbitfile import Team, load, not_named
 from orylunex.runner.owner import HELP, Owner, in_lines, listen, plain
-from orylunex.runner.places import StuckError
 from orylunex.runner.probe import tried_with, try_sandbox, version_of
 from orylunex.runner.server import NoAnswerError, NotFoundError, RefusedError, UnavailableError
 from orylunex.runner.state import Lock, OldStateError, Store, decode, folder_of, held, lock_of
@@ -89,7 +91,7 @@ def work(team: Team) -> int:
     if (found := re.match(r"(\d+)\.(\d+)\.(\d+)", version)) and tuple(map(int, found.groups())) < OLDEST:
         raise InvalidError(f"Claude Code {version} is too old: {'.'.join(map(str, OLDEST))} or later")
     if not can_merge():
-        raise InvalidError(f"git {'.'.join(map(str, git.OLDEST))} or later is needed: the team merges with it")
+        raise InvalidError(f"git {'.'.join(map(str, commits.OLDEST))} or later is needed: the team merges with it")
     repo = Repo(team.repository)
     refuse_unsupported(repo, team.base_branch, sandbox=team.sandbox)
     lock = Lock(repo.common / "orylunex-team.lock")
@@ -134,11 +136,12 @@ def _work_alone(team: Team, repo: Repo, store: Store, claude: str, version: str)
             " If it is the same repository, moved, stop now, write its new path in the state.json of the first,"
             " and move the state.json of this one away"
         )
-    repo.ignore_private_folder()
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, signal.default_int_handler)
     runner = Runner(repo, team, store, state, owner, claude=claude)
     runner.runs.recover()  # first: it asks Orylunex nothing, and what a killed runner left works unwatched
+    look_once(repo, team, state, owner.say, _typed_yes)
+    repo.ignore_private_folder()
     store.save(state)
     view = _check_project(runner)
     state.repository, state.server = str(team.repository), team.server  # not before it answered: it may be a mistake
@@ -162,6 +165,13 @@ def _work_alone(team: Team, repo: Repo, store: Store, claude: str, version: str)
     if runner.failed:
         raise InvalidError(runner.failed)
     return 0
+
+
+def _typed_yes(question: str) -> bool:
+    if not sys.stdin.isatty():
+        return False
+    print(plain(question), end=" ", flush=True)
+    return sys.stdin.readline().strip() == "yes"
 
 
 def _check_project(runner: Runner) -> View:

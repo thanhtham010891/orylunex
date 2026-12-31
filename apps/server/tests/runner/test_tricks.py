@@ -6,7 +6,8 @@ import pytest
 from runner_world import DEV, PM, STEERING, commit, git
 
 from orylunex.runner.choose import LEAD, WORK, Start
-from orylunex.runner.places import StuckError, WaitsError
+from orylunex.runner.guard import StuckError
+from orylunex.runner.places import WaitsError
 from orylunex.runner.session import environment
 
 ENV = {"PATH": "/usr/bin:/bin"}
@@ -205,7 +206,7 @@ def milestone_work(places, milestone, name):
     branch = f"orylunex/m-{milestone}"
     tree, _ = places.repo.worktree(places.team.worktrees / name, branch, places.milestone_tip(milestone))
     places.state.tips[branch] = commit(tree.path, f"{name}.txt", name)
-    git(tree.path, "checkout", "-q", "--detach")
+    places.repo.take(tree, branch)
 
 
 def test_the_lead_stands_at_the_newest_milestone(make):

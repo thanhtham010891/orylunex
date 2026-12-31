@@ -2,70 +2,19 @@
 trusts what it finds there: hooks and the file monitor are off, and the folders git works on come from the
 repository's own list, never from the worktree."""
 
-import os
-import re
 import shutil
-import subprocess
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from shlex import quote
 
 from orylunex.core.errors import InvalidError
-from orylunex.runner.processes import whole_paths
+from orylunex.runner import stores
+from orylunex.runner.commits import PREFIX, Commits, GitError
 
-PREFIX = "orylunex"
-OLDEST = (2, 38)
-_SAFE = tuple(
-    word
-    for setting in (
-        "core.hooksPath=/dev/null",
-        "core.fsmonitor=false",
-        "core.untrackedCache=false",
-        "core.excludesFile=/dev/null",  # as in a session, which does not see the owner's either
-        "core.sparseCheckout=false",
-        "protocol.allow=never",
-        "submodule.recurse=false",
-    )
-    for word in ("-c", setting)
-)
-NOT_THE_OWNERS = {
-    "GIT_CONFIG_GLOBAL": "/dev/null",
-    "GIT_CONFIG_COUNT": "1",
-    "GIT_CONFIG_KEY_0": "core.excludesFile",
-    "GIT_CONFIG_VALUE_0": "/dev/null",
-}
-"""For the git of a session. Without the second setting it reads ~/.config/git/ignore all the same, and would not show
-work that the runner finds."""
 PRIVATE_DIR = ".orylunex"
 """An ignored folder in each worktree: the package caches of its sessions."""
 _IGNORED = (f"/{PRIVATE_DIR}/", ".DS_Store")
-
-
-class GitError(Exception):
-    """A git command that failed: its last line."""
-
-
-class ConflictError(Exception):
-    """Two commits that do not go together: the files."""
-
-    def __init__(self, files: list[str]):
-        super().__init__(", ".join(files))
-        self.files = files
-
-
-def can_merge() -> bool:
-    """Whether this git merges without a checkout: since 2.38."""
-    said = subprocess.run(["git", "version"], env=_environment(), capture_output=True, text=True, check=False).stdout
-    found = re.search(r"(\d+)\.(\d+)", said)
-    return found is not None and (int(found[1]), int(found[2])) >= OLDEST
-
-
-def task_branch(task_id: int) -> str:
-    return f"{PREFIX}/task-{task_id}"
-
-
-def milestone_branch(milestone_id: int) -> str:
-    return f"{PREFIX}/m-{milestone_id}"
 
 
 def _head_of(git_dir: Path) -> str:
@@ -73,162 +22,64 @@ def _head_of(git_dir: Path) -> str:
     return head.read_text(errors="replace").strip() if head.is_file() else ""
 
 
-def _environment() -> dict[str, str]:
-    """The owner's, without any variable that points git elsewhere. A filter written in Python takes no module from the
-    worktree it runs in: from 3.11 on, older ones are refused (supported.py)."""
-    kept = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    kept["PATH"] = whole_paths(kept.get("PATH", os.defpath))
-    return {**kept, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C", "PYTHONSAFEPATH": "1"}
+def _missing(checked: str) -> set[str]:
+    return {line.split()[0] for line in checked.splitlines() if line.endswith(" missing")}
 
 
 @dataclass(frozen=True)
 class Worktree:
     path: Path
-    git_dir: Path  # the repository's own folder for it
+    git_dir: Path  # a repository of its own, in it (stores.py)
 
 
-class Repo:
+class OutError(GitError):
+    """The owner has the branch checked out: it is moved once they switch to another."""
+
+
+class Repo(Commits):
     def __init__(self, path: Path):
         self.path = path
+        if (path / ".git" / "commondir").exists():
+            raise InvalidError(f"{path}/.git/commondir sends git to another folder: delete that file")
         top = self._plain("rev-parse", "--show-toplevel")
         if Path(top).resolve() != path.resolve():
             raise InvalidError(f"{path} is not the top folder of a git repository")
         self.common = Path(self._plain("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
-
-    def _done(
-        self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = ""
-    ) -> "subprocess.CompletedProcess[str]":
-        return subprocess.run(
-            ["git", *_SAFE, *args],
-            cwd=cwd,
-            input=given,
-            env=_environment() | extra,
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",  # names of files, as Python reads them from the disk
-            check=False,
-        )
-
-    def _run(self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = "") -> str:
-        done = self._done(args, cwd, extra, given)
-        if done.returncode != 0:
-            said = (done.stderr.strip() or done.stdout.strip()).splitlines()
-            raise GitError(f"git {args[0]}: {said[-1] if said else f'exit {done.returncode}'}")
-        return done.stdout
-
-    def _plain(self, *args: str) -> str:
-        try:
-            return self._run(args, self.path, {}).strip()
-        except (GitError, OSError) as exc:
-            raise InvalidError(f"{self.path} is not a git repository: {exc}") from None
-
-    def git(self, *args: str, env: dict[str, str] | None = None) -> str:
-        """In the repository itself, on its shared folder only: never on the owner's own checkout."""
-        return self._run(args, self.common, {**(env or {}), "GIT_DIR": str(self.common)}).strip()
+        self.object_format = self._plain("rev-parse", "--show-object-format")
 
     def inside(self, tree: Worktree, *args: str, given: str = "") -> str:
-        """In a worktree, whatever its `.git` file says by now. Its own settings go first: a session can write them, and
-        they can name programs that git runs. So do links: git would write through them."""
+        """In a worktree, once its store is as it was made: its settings can name programs that git runs, and git would
+        write through a link."""
         if tree.path.is_symlink():
             raise GitError(f"{tree.path} is a link, not the worktree that was made there")
-        (tree.git_dir / "config.worktree").unlink(missing_ok=True)
-        self._drop_links(tree.git_dir)
+        if tree.git_dir.is_symlink() or not tree.git_dir.is_dir():
+            raise GitError(f"{tree.path} has no git folder any more")
+        stores.set_right(self.common, tree.path, tree.git_dir, self.object_format)
         if not (tree.git_dir / "HEAD").exists():  # a git folder has one; `put_on` and `reset` say which
             (tree.git_dir / "HEAD").write_text(f"ref: refs/heads/{PREFIX}/none\n")
-        where = {"GIT_DIR": tree.git_dir, "GIT_COMMON_DIR": self.common, "GIT_WORK_TREE": tree.path}
+        where = {"GIT_DIR": tree.git_dir, "GIT_COMMON_DIR": tree.git_dir, "GIT_WORK_TREE": tree.path}
         return self._run(args, tree.path, {k: str(v) for k, v in where.items()}, given).rstrip("\n")
-
-    def _drop_links(self, git_dir: Path) -> None:
-        """In the folders of git that a session writes in, git itself makes no link."""
-        for top in (git_dir, self.common / "logs" / "refs" / "heads" / PREFIX):
-            for folder, folders, files in os.walk(top):
-                for name in (*folders, *files):
-                    path = Path(folder) / name
-                    if path.is_symlink():
-                        path.unlink()
-
-    def setting(self, name: str) -> str:
-        """A setting of git as the owner has it, or nothing."""
-        try:
-            return self.git("config", "--get", name)
-        except GitError:
-            return ""
-
-    # ---------------- commits and branches ----------------
-
-    def commit_of(self, name: str) -> str | None:
-        """The commit of a branch, or of a commit's own id; None when there is none."""
-        ref = name if len(name) in (40, 64) and "/" not in name else f"refs/heads/{name}"
-        try:
-            return self.git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}") or None
-        except GitError:
-            return None
-
-    def has(self, commit: str, inside: str) -> bool:
-        """Whether `commit` is in the history of `inside` (both commits)."""
-        try:
-            self.git("merge-base", "--is-ancestor", commit, inside)
-        except GitError:
-            return False
-        return True
-
-    def same_files(self, one: str, other: str) -> bool:
-        """Whether two commits hold the same files."""
-        return self.git("rev-parse", f"{one}^{{tree}}") == self.git("rev-parse", f"{other}^{{tree}}")
-
-    def merge_base(self, one: str, other: str) -> str | None:
-        try:
-            return self.git("merge-base", one, other)
-        except GitError:
-            return None
-
-    def count(self, commit: str, without: str) -> int:
-        """How many commits the history of `commit` has that `without` lacks."""
-        return int(self.git("rev-list", "--count", commit, f"^{without}"))
-
-    # ---------------- merging, without a checkout ----------------
-
-    def merge(self, ours: str, theirs: str, message: str, who: dict[str, str]) -> str:
-        """The commit that merges `theirs` into `ours`, on no branch yet; ConflictError when they do not go together.
-        No file is written outside git's own store: no hook, filter or program of the repository runs."""
-        args = ("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", ours, theirs)
-        done = self._done(args, self.common, {"GIT_DIR": str(self.common)})
-        tree, *files = [entry for entry in done.stdout.split("\0") if entry] or [""]
-        if done.returncode == 1 and tree:
-            raise ConflictError(sorted(set(files)))
-        if done.returncode != 0:
-            raise GitError(f"git merge-tree: {(done.stderr.strip() or f'exit {done.returncode}').splitlines()[-1]}")
-        return self.git("commit-tree", tree.strip(), "-p", ours, "-p", theirs, "-m", message, env=who)
-
-    def move_branch(self, name: str, commit: str, before: str) -> None:
-        """Only from `before`: GitError when somebody else moved it meanwhile."""
-        self.git("update-ref", f"refs/heads/{name}", commit, before)
 
     def unlock(self, branch: str, tree: Worktree | None = None) -> None:
         """Removes the locks a git that was killed left on a branch, and in the worktree on it. The caller knows that no
         git works there: with one left, none ever would."""
         left = [self.common / "refs" / "heads" / f"{branch}.lock"]
         if tree is not None:
-            left += [tree.git_dir / "index.lock", tree.git_dir / "HEAD.lock"]
+            left += [tree.git_dir / name for name in ("index.lock", "HEAD.lock", "packed-refs.lock")]
+            left += [tree.git_dir / "refs" / "heads" / f"{branch}.lock"]
         for lock in left:
             lock.unlink(missing_ok=True)
 
     def checked_out(self, name: str) -> str:
         """Which worktree is on this branch, the owner's first one included, and the way out, in words; nothing when
         none is. Moving the branch would confuse that one."""
-        heads = ((self.common, self.path), *self._listed())
+        linked = [(git_dir, at) for git_dir, at in self.linked() if not (at / ".git").is_dir()]
+        heads = ((self.common, self.path), *linked)
         at = next((at for git_dir, at in heads if _head_of(git_dir) == f"ref: refs/heads/{name}"), None)
         if at is None:
             return ""
         gone = f"if it is gone, run: git worktree remove -f {quote(str(at))}"
         return f"{name} is checked out in {at}: {'switch to another branch there' if at.exists() else gone}"
-
-    def make_branch(self, name: str, commit: str) -> None:
-        self.git("branch", "--no-track", name, commit)
-
-    def branches(self, pattern: str) -> dict[str, str]:
-        found = self.git("for-each-ref", "--format=%(refname:short) %(objectname)", f"refs/heads/{pattern}")
-        return dict(line.rsplit(" ", 1) for line in found.splitlines())
 
     def put_on(self, tree: Worktree, branch: str) -> None:
         """Points `HEAD` back at the worktree's own branch, whatever a script made of it."""
@@ -246,21 +97,116 @@ class Repo:
         if missing := [line for line in _IGNORED if line not in text.splitlines()]:
             exclude.write_text("\n".join([text.rstrip(), *missing, ""]).lstrip(), errors="surrogateescape")
 
-    def find(self, path: Path) -> Worktree | None:
-        """The worktree at `path`, from the repository's list."""
-        found = (git_dir for git_dir, at in self._listed() if at == path.resolve())
-        return next((Worktree(path, git_dir) for git_dir in found), None)
+    def _mark(self, path: Path) -> str:
+        """The ref that tells a worktree of the team: the commit its store and the repository last agreed on."""
+        return f"refs/{PREFIX}/worktrees/{path.name}"
 
-    def mend(self, tree: Worktree) -> None:
-        """Writes the file `.git` of a worktree again when it is gone: a session could not commit without it."""
+    def _marked(self, path: Path) -> str:
+        return self.git("for-each-ref", "--format=%(objectname)", self._mark(path))
+
+    def find(self, path: Path) -> Worktree | None:
+        """The worktree of the team at `path`. One an earlier version made shares the owner's git folder with its
+        session: it gets a store of its own now, with what was begun there."""
+        tree = Worktree(path, path / ".git")
+        if self._marked(path) and tree.git_dir.is_dir():
+            return tree
+        old = next((git_dir for git_dir, at in self.linked() if at == path.resolve()), None)
+        if old is None:
+            return tree if self._marked(path) else None
+        if path.is_dir() and not path.is_symlink():
+            head = _head_of(old)
+            at = self.commit_of(head.removeprefix("ref: refs/heads/"))
+            if at is None:
+                raise GitError(
+                    f"{path} stands at {head or 'nothing'}, which is not there: take what you need out of that folder"
+                    " and delete it"
+                )
+            self._new_store(tree, at, old)
+            shutil.rmtree(old)
+        return tree
+
+    def _new_store(self, tree: Worktree, commit: str, old: Path | None = None) -> None:
+        """Puts a store into a folder that has none, or the file `.git` of an earlier version."""
         if tree.path.is_symlink():
             raise GitError(f"{tree.path} is a link, not the worktree that was made there")
-        file = tree.path / ".git"
-        if not file.exists():
-            file.unlink(missing_ok=True)
-            file.write_text(f"gitdir: {tree.git_dir}\n")
+        store = tree.path.with_name(f"{tree.path.name}.store")
+        shutil.rmtree(store, ignore_errors=True)
+        settings = ("-c", "init.defaultRefFormat=files")  # what `share_refs` writes, whatever the owner's own are
+        args = (*settings, "init", "--quiet", "--template=", f"--object-format={self.object_format}")
+        self._run(args, tree.path.parent, {"GIT_DIR": str(store)})
+        (store / "HEAD").write_text(f"{commit}\n")
+        if old is not None:
+            stores.take_over(old, store)
+        stores.set_right(self.common, tree.path, store, self.object_format)
+        self._share_refs(store)
+        if old is not None:
+            self._keep_staged(Worktree(tree.path, store), commit)
+        self.git("update-ref", self._mark(tree.path), commit)
+        stores.away(tree.git_dir)
+        store.rename(tree.git_dir)
 
-    def _listed(self) -> list[tuple[Path, Path]]:
+    def _keep_staged(self, tree: Worktree, commit: str) -> None:
+        """What was staged and never committed is only among the owner's objects, where nothing names it any more: git
+        would remove it there one day."""
+        try:
+            listed = self.inside(tree, "ls-files", "--stage", "-z").split("\0")
+        except GitError:  # it cannot be read
+            self.show_hidden(tree)
+            return
+        staged = {entry.split()[1] for entry in listed if entry and not entry.startswith("160000 ")}
+        if new := sorted(staged - set(self.files(commit).values())):
+            pack = str(tree.git_dir / "objects" / "pack" / "pack")
+            with suppress(GitError):  # one that is broken already
+                self.inside(tree, "pack-objects", "--quiet", pack, given="\n".join([*new, ""]))
+
+    def _share_refs(self, git_dir: Path) -> None:
+        shown = ("refs/heads", "refs/tags", "refs/remotes")
+        stores.share_refs(git_dir, self.git("for-each-ref", "--format=%(objectname) %(refname)", *shown))
+
+    def mend(self, tree: Worktree) -> None:
+        """Gives a worktree whose `.git` is gone, or is no folder, another one: a session could not commit without."""
+        if tree.git_dir.is_symlink() or not tree.git_dir.is_dir():
+            self._new_store(tree, self._marked(tree.path))
+
+    def take(self, tree: Worktree, branch: str) -> None:
+        """Brings what was committed in a worktree into the repository, or the other way what somebody put on the branch
+        there. A session may be at work: it only adds."""
+        ref, last, ours = f"refs/heads/{branch}", self._marked(tree.path), self.commit_of(branch)
+        try:
+            theirs = self.inside(tree, "rev-parse", "--verify", "--quiet", ref)
+        except GitError:
+            theirs = last  # deleted there
+        if theirs == ours == last:
+            return
+        if theirs == last and ours is not None:
+            self.inside(tree, "update-ref", "--no-deref", ref, ours)
+            self.git("update-ref", self._mark(tree.path), ours)
+            return
+        if out := self.checked_out(branch):
+            raise OutError(out)
+        came = f"refs/{PREFIX}/came/{tree.path.name}"
+        options = ("--quiet", "--no-write-fetch-head", "--no-tags", "--no-prune", "--no-recurse-submodules")
+        allowed = ("-c", "protocol.file.allow=always", "-c", "maintenance.auto=false", "-c", "fetch.fsckObjects=true")
+        stores.drop_links(tree.git_dir)
+        # Whatever is written meanwhile: git reads no settings but those of this store.
+        served = f"GIT_COMMON_DIR={quote(str(tree.git_dir))} git-upload-pack"
+        self.git(*allowed, "fetch", *options, f"--upload-pack={served}", str(tree.git_dir), f"+{ref}:{came}")
+        theirs = self.git("rev-parse", "--verify", came)
+        if ours is not None and ours != last and self.has(theirs, ours):  # somebody brought it over, and went on
+            self.inside(tree, "update-ref", "--no-deref", ref, ours)
+            theirs = ours
+        if ours not in (None, last, theirs) and not self.has(ours, theirs):
+            raise GitError(
+                f"{branch} was moved in the repository, and its teammate committed on it too, up to {theirs[:10]}."
+                f" To go on with those commits, run: git branch -f {branch} {last}"
+            )
+        moves = [f"update {ref} {theirs} {ours or '0' * len(theirs)}", f"update {self._mark(tree.path)} {theirs}"]
+        self._run(
+            ("update-ref", "--no-deref", "--stdin"), self.common, {"GIT_DIR": str(self.common)}, "\n".join([*moves, ""])
+        )
+        self.git("update-ref", "-d", came)
+
+    def linked(self) -> list[tuple[Path, Path]]:
         """Every worktree of the repository: git's folder for it, and where it is. Git can write that as seen from
         its folder."""
         found = []
@@ -273,9 +219,10 @@ class Repo:
         """Takes a worktree of the runner that is gone off the repository's list: the one at `path`, and that of the
         same name on the same branch, from before the repository was moved. Never `git worktree prune`: it forgets the
         owner's own too, such as one on a disk that is not there now, with all that was not committed on a branch."""
-        for git_dir, at in self._listed():
+        for git_dir, at in self.linked():
             same = at.name == path.name and branch is not None and _head_of(git_dir) == f"ref: refs/heads/{branch}"
-            if (at == path.resolve() or same) and not at.exists() and not (git_dir / "locked").exists():
+            gone = not at.exists() or (at == path.resolve() and (at / ".git").is_dir())
+            if (at == path.resolve() or same) and gone and not (git_dir / "locked").exists():
                 shutil.rmtree(git_dir)
 
     def worktree(self, path: Path, branch: str | None, commit: str) -> tuple[Worktree, bool]:
@@ -284,17 +231,27 @@ class Repo:
         self._forget(path, branch)
         found = self.find(path)
         if found is not None and path.is_dir():
+            if branch is None:  # nobody commits there: what a session made of its git folder is not even looked at
+                self._new_store(found, commit)
+                return found, False
             self.mend(found)
+            self.take(found, branch)
+            self._share_refs(found.git_dir)
             return found, False
         if path.exists():
             raise GitError(f"{path} is in the way: it is no worktree of this repository")
         path.parent.mkdir(mode=0o700, exist_ok=True)
-        self.git(
-            "worktree", "add", "--quiet", *(("--detach", str(path), commit) if branch is None else (str(path), branch))
-        )
-        made = self.find(path)
-        if made is None:
-            raise GitError(f"{path} was not made")
+        new = path.with_name(f"{path.name}.new")  # whole, or not there
+        shutil.rmtree(new, ignore_errors=True)
+        new.mkdir()
+        begun = Worktree(new, new / ".git")
+        self._new_store(begun, commit)
+        self.reset(begun, branch, commit)
+        self.git("update-ref", self._mark(path), commit)
+        self.git("update-ref", "-d", self._mark(new))
+        new.rename(path)
+        made = Worktree(path, path / ".git")
+        stores.set_right(self.common, path, made.git_dir, self.object_format)
         return made, True
 
     def show_hidden(self, tree: Worktree) -> None:
@@ -308,6 +265,8 @@ class Repo:
             (tree.git_dir / "index").unlink(missing_ok=True)
         if not (tree.git_dir / "index").exists():
             self.inside(tree, "read-tree", "HEAD")
+            with suppress(GitError):  # it fails when a file differs; those that do not are not written again
+                self.inside(tree, "update-index", "-q", "--refresh")
         marked = [entry[2:] for entry in listed if entry and (entry[0].islower() or entry[0] == "S")]
         if marked:
             for mark in ("--no-assume-unchanged", "--no-skip-worktree"):
@@ -367,33 +326,34 @@ class Repo:
         except GitError:
             return ""
 
+    def _only_there(self, tree: Worktree) -> str:
+        """A branch, tag or stash of a worktree, or where it stands, whose commit the repository lacks; or nothing."""
+        named = self.inside(tree, "for-each-ref", "--format=%(objectname) %(refname)").splitlines()
+        with suppress(GitError):
+            named.append(f"{self.inside(tree, 'rev-parse', '--verify', '--quiet', 'HEAD')} HEAD")
+        names = dict(line.split(" ", 1) for line in named)
+        given, check = "\n".join([*names, ""]), ("cat-file", "--batch-check")
+        lacks = _missing(self._run(check, self.common, {"GIT_DIR": str(self.common)}, given))
+        lacks -= _missing(self.inside(tree, *check, given=given))  # such as a branch the owner deleted since
+        return next((name for commit, name in names.items() if commit in lacks), "")
+
     def remove(self, tree: Worktree) -> None:
         """A worktree with nothing uncommitted, its ignored files with it; its branch stays."""
         if self.dirty(tree):
-            raise GitError(f"{tree.path} has uncommitted work: it stays")
+            raise GitError(f"{tree.path} has uncommitted work")
+        if name := self._only_there(tree):
+            raise GitError(f"{tree.path} has commits that your repository lacks, in {name}")
         shutil.rmtree(tree.path)
         self._forget(tree.path, None)
+        self.git("update-ref", "-d", self._mark(tree.path))
 
-    # ---------------- files of a commit ----------------
 
-    def files(self, commit: str) -> dict[str, str]:
-        """{path: blob id} of a commit."""
-        found = {}
-        for entry in self.git("ls-tree", "-r", "-z", commit).split("\0"):
-            if entry:
-                head, path = entry.split("\t", 1)
-                found[path] = head.split()[2]
-        return found
-
-    def repositories(self, commit: str) -> set[str]:
-        """The folders of a commit that are repositories of their own: it holds none of their files."""
-        listed = self.git("ls-tree", "-r", "-z", commit).split("\0")
-        return {entry.split("\t", 1)[1] for entry in listed if entry.startswith("160000 ")}
-
-    def text(self, blob: str) -> str:
-        return self.git("cat-file", "blob", blob).encode(errors="surrogateescape").decode(errors="replace")
-
-    def ever_had(self, commit: str, path: str, blob: str) -> bool:
-        """Whether a commit in the history of `commit` had this content at `path`."""
-        log = self.git("log", "--format=", "--raw", "--no-abbrev", "--no-renames", "-m", commit, "--", path)
-        return any(blob in line.split()[2:4] for line in log.splitlines() if line.startswith(":"))
+def identity(repo: Repo) -> dict[str, str]:
+    """Who the team commits as: the owner, whose own settings of git are out of the sessions' reach."""
+    found = dict(stores.NOT_THE_OWNERS)
+    for name in ("name", "email"):
+        value = repo.setting(f"user.{name}")
+        if not value:
+            raise GitError(f"git does not know who you are: set user.{name} with git config")
+        found |= {f"GIT_AUTHOR_{name.upper()}": value, f"GIT_COMMITTER_{name.upper()}": value}
+    return found

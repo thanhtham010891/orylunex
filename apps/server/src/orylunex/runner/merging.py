@@ -9,9 +9,11 @@ from contextlib import suppress
 from typing import Any
 
 from orylunex.runner.choose import View, open_tasks, stick
-from orylunex.runner.git import ConflictError, GitError, Repo, milestone_branch, task_branch
+from orylunex.runner.commits import ConflictError, GitError, milestone_branch, task_branch
+from orylunex.runner.git import OutError, Repo
+from orylunex.runner.guard import StuckError
 from orylunex.runner.owner import Owner
-from orylunex.runner.places import Places, StuckError, UncommittedError, WaitsError
+from orylunex.runner.places import Places, UncommittedError, WaitsError
 from orylunex.runner.server import Client, NotFoundError
 from orylunex.runner.state import State
 
@@ -35,6 +37,7 @@ class Code:
         self._stopped: dict[int, int] = {}  # by proposal, the task whose merge fails until a person does something
         self._failed = Counter[int]()  # by proposal, how often in a row git or the disk failed
         self._aside: dict[int, float] = {}  # the proposals that could not be merged, and until when
+        self._out: dict[int, float] = {}  # the tasks whose branch the owner has checked out, and until when
         self._given_back = Counter[str]()  # the commits refused, or in conflict (with what), and how often
         self._unfit: set[str] = set()  # the commits that were given back as nobody may use them
 
@@ -45,10 +48,12 @@ class Code:
         `ask_for_commit` starts it once more for that, as soon as something may start; it gives why that can never be.
         Gives the tasks that are stuck because of it."""
         stuck = []
-        for task_id in sorted(self.unreported - at_work):
+        out = {task_id for task_id, until in self._out.items() if until > self._steady()}
+        for task_id in sorted(self.unreported - at_work - out):
             task = self._state.task(task_id)
             try:
                 self._client.code(task_id, self._places.code_of(task_id, self._home(view, task_id)))
+                self._owner.over(f"out-task:{task_id}")
                 if open_tasks(view).get(task_id, {}).get("assignee") == view["actor"]:
                     self._state.lead.reported = True
             except UncommittedError:
@@ -63,6 +68,10 @@ class Code:
                     task.leftover = "left"
                     self._stick(view, task_id, never)
                     stuck.append(task_id)
+            except OutError as exc:  # until the owner switches to another branch
+                self._out[task_id] = self._steady() + ASIDE
+                self._owner.once(f"task {task_id}: {exc}", f"out-task:{task_id}")
+                continue
             except (StuckError, GitError, OSError, ValueError) as exc:  # until its code is known, nobody can close it
                 if task.stuck is None:
                     self._stick(view, task_id, str(exc))

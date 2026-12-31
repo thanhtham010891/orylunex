@@ -4,7 +4,8 @@ know, and only those true for it. Ids, commits, names of branches and files, and
 from typing import Any
 
 from orylunex.runner.choose import open_tasks, stuck_tasks
-from orylunex.runner.git import Repo, milestone_branch, task_branch
+from orylunex.runner.commits import milestone_branch, task_branch
+from orylunex.runner.git import Repo
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.places import Place
 from orylunex.runner.state import State

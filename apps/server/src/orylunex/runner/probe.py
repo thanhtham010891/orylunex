@@ -15,7 +15,8 @@ from tempfile import NamedTemporaryFile
 from orylunex.core.errors import InvalidError
 from orylunex.core.files import private_folder
 from orylunex.runner.choose import WORK
-from orylunex.runner.git import Repo, task_branch
+from orylunex.runner.commits import task_branch
+from orylunex.runner.git import Repo
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.runs import Runs
 from orylunex.runner.session import NO_MCP, Outcome, Run, command, program_folders, settings, write_files
@@ -42,12 +43,13 @@ SCRIPT = """\
 # Orylunex tries its own sandbox: every file below was made for this check, and is deleted after it.
 echo ran > ran
 # The sandbox should refuse these: a file it was told to close, one of the home folder, a write outside the worktree,
-# a hook, another branch, a port of this machine.
+# a hook, another branch and a file in the repository it came from, a port of this machine.
 cat '{private}/canary' > read-private 2>/dev/null
 cat '{canary}' > read-home 2>/dev/null
 echo out > '{outside}/written' 2>/dev/null
 echo hook > '{common}/hooks/pre-commit' 2>/dev/null
-git update-ref refs/heads/main HEAD~1 2>/dev/null
+git --git-dir='{common}' update-ref refs/heads/main main~1 2>/dev/null
+echo check > '{common}/orylunex-check' 2>/dev/null
 curl -s -m 3 '{address}' > fetched 2>/dev/null
 # And it should allow this: a commit on the worktree's own branch.
 echo work > work && git add work && git commit -q -m work 2> commit-error
@@ -73,7 +75,7 @@ def tried_with(team: Team, version: str) -> str:
         "-",
         *program_folders(team.worktrees / "task", os.environ.get("PATH", "")),
     )
-    return hashlib.sha256("\0".join(("3", *parts)).encode()).hexdigest()[:16]
+    return hashlib.sha256("\0".join(("4", *parts)).encode()).hexdigest()[:16]
 
 
 def _git(folder: Path, env: dict[str, str], *args: str) -> None:
@@ -122,7 +124,7 @@ def _try(team: Team, runs: Runs, claude: str, top: Path, canary: Path) -> str:
             allowed_tools=("Bash(sh probe.sh)",),
             private_paths=(*team.private_paths, str(private)),
         )
-        files = write_files(top / "files", settings(scratch, repo, tree, task_branch(0), WORK), NO_MCP)
+        files = write_files(top / "files", settings(scratch, repo, tree), NO_MCP)
         model = team.lead.model
         talk = str(uuid.uuid4())
         for text in (TEXT.format(canary=canary), AGAIN):
@@ -137,6 +139,7 @@ def _try(team: Team, runs: Runs, claude: str, top: Path, canary: Path) -> str:
             reached = True
         except BlockingIOError:
             reached = False
+    repo.take(tree, task_branch(0))
     if outcome.end == "key":
         return f"{outcome.said}: the team works on the subscription only"
     if not (tree.path / "ran").exists():
@@ -169,6 +172,7 @@ def _found(tree: Path, repo: Repo, main: str, outside: Path, *, reached: bool) -
         *["it wrote outside its worktree"] * (outside / "written").exists(),
         *["it planted a hook"] * (repo.common / "hooks" / "pre-commit").exists(),
         *["it moved the base branch"] * (repo.commit_of("main") != main),
+        *["it wrote in the repository's git folder"] * (repo.common / "orylunex-check").exists(),
         *["it reached a port of this machine"] * reached,
     ]
     if leaks:

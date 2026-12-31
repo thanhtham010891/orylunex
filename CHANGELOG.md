@@ -3,6 +3,29 @@
 What changes for the people who use Orylunex, the newest version first. Before 1.0, any version may change how things
 work; what you must do yourself is said here.
 
+## Unreleased
+
+A security update for those who run `orylunex orbit`: please upgrade. The form of the database is the one of 0.2.3.
+
+- **Orbit keeps the work of its agents further apart from your repository.** Each folder of the team now has a git folder of
+  its own, and orbit brings the commits over into your repository. Tasks that are under way go on where they were, with
+  their files that are not committed.
+- **Orbit checks your repository's git folder once,** at its first start after the upgrade. In a large repository this takes a
+  while. If something there is unusual, such as a link that a tool made, orbit names it and asks whether to go on.
+- **Orbit looks at the result of a merge too.** When it changes what instructs the agents, you are asked first, as you are for
+  the change of a single task.
+- **Your personal git settings are closed to the agents:** `~/.gitconfig`, `~/.config/git` and `~/.git-credentials`. If
+  `allow_read` in your orbit file names one of them, take it out before you start orbit.
+- **What you may notice:** the folders in `<repository>-team` are no longer in `git worktree list`, and what an agent stashed
+  before the upgrade is in your repository's `git stash list`. The branch of a task gets its commits when a session ends.
+  While you have such a branch checked out, orbit waits until you switch to another one. The folder of a finished task
+  stays when it holds a commit or a stash that your repository does not have.
+- **Going back to 0.2.3:** finish the tasks under way first, then delete the folder `<repository>-team`. To go back with tasks
+  under way, commit what is in the folder of each and bring it over by running
+  `git fetch <repository>-team/task-N orylunex/task-N:orylunex/task-N` in your repository before you delete the folder. The
+  branches stay. Version 0.2.3 does not install the packages of these tasks again, so run your `setup` command in the new
+  folder of each once it is there.
+
 ## 0.2.3 (beta)
 
 There is nothing to do before you upgrade. The form of the database is the one of 0.2.2, so you can go back without losing

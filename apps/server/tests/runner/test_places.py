@@ -1,6 +1,7 @@
 """Branches, worktrees and guarded files, on real repositories."""
 
 import os
+import shutil
 import time
 
 import pytest
@@ -8,9 +9,11 @@ from runner_world import DEV, PM, STEERING, commit, git
 
 from orylunex.runner import guard
 from orylunex.runner.choose import LEAD, WORK, Start
-from orylunex.runner.git import GitError, Repo, milestone_branch
+from orylunex.runner.commits import GitError, milestone_branch
+from orylunex.runner.git import Repo
+from orylunex.runner.guard import StuckError
 from orylunex.runner.owner import plain
-from orylunex.runner.places import Places, StuckError, UncommittedError, WaitsError
+from orylunex.runner.places import Places, UncommittedError, WaitsError
 from orylunex.runner.session import program_folders
 from orylunex.runner.state import Lock
 
@@ -25,6 +28,7 @@ def merged(places, task=1, milestone=40):
     """A task worked on and merged; gives the milestone's branch."""
     done = commit(places.of(work(task, milestone), ENV).tree.path, f"{task}.txt", "x\n")
     branch = milestone_branch(milestone)
+    assert places.tip_of(task) == done
     places.merge_into(branch, places.bring_in(milestone), done, "merge")
     return branch
 
@@ -67,6 +71,7 @@ def test_a_milestone_in_conflict_with_the_one_before_goes_on_without(make, repo)
     places.of(work(1), ENV), places.of(work(3, 41), ENV)
     for task, milestone in ((3, 41), (1, 40)):
         done = commit(places.of(work(task, milestone), ENV).tree.path, "a.txt", f"of {task}\n")
+        assert places.tip_of(task) == done
         places.merge_into(milestone_branch(milestone), places.milestone_tip(milestone), done, "merge")
     before = repo.commit_of("orylunex/m-41")
     place = places.of(work(4, 41), ENV)
@@ -563,13 +568,6 @@ def test_a_team_goes_on_after_its_repository_was_moved(make, repo, tmp_path, mak
     assert moved.of(work(), ENV).tree.path == tmp_path / "new" / "shop-team" / "task-1"
 
 
-def test_a_worktree_git_names_from_its_own_folder_is_found(make):
-    places = make()
-    tree = places.of(work(), ENV).tree
-    (tree.git_dir / "gitdir").write_text(os.path.relpath(tree.path / ".git", tree.git_dir) + "\n")
-    assert places.of(work(), ENV).tree == tree
-
-
 @pytest.mark.parametrize("again", ["of", "commit_place"])
 def test_the_locks_of_a_git_that_was_killed_go(make, repo, again):
     places = make()
@@ -593,7 +591,7 @@ def test_a_worktree_whose_git_file_is_gone_gets_it_back(make):
     """The runner's git needs none; that of a session could not commit."""
     places = make()
     tree = places.of(work(), ENV).tree
-    (tree.path / ".git").unlink()
+    shutil.rmtree(tree.path / ".git")
     places.of(work(), ENV)
     commit(tree.path, "more.txt", "x\n")
 
@@ -637,6 +635,7 @@ def test_a_name_that_is_no_text_is_asked_about_like_any(make, manifest, path_npm
     places = make(NPM)
     tree = places.of(work(), path_npm).tree
     done = commit(tree.path, "package.json", '{"dependencies": {"x": "git+https://example.com/\\ud800"}}')
+    assert places.tip_of(1) == done
     with pytest.raises(WaitsError):
         places.may_merge(1, done, 40)
     assert "\ud800" not in plain(next(iter(places.owner.questions.values())).shown)
@@ -659,6 +658,7 @@ def test_a_package_from_elsewhere_waits_before_the_merge(make, manifest, path_np
     places = make(NPM)
     tree = places.of(work(), path_npm).tree
     done = commit(tree.path, "package.json", '{"dependencies": {"x": "git+https://example.com/x"}}')
+    assert places.tip_of(1) == done
     with pytest.raises(WaitsError):
         places.may_merge(1, done, 40)
     agree(places)
@@ -668,6 +668,7 @@ def test_a_package_from_elsewhere_waits_before_the_merge(make, manifest, path_np
 def test_a_merge_that_took_too_long_moves_nothing(make):
     places = make()
     done = commit(places.of(work(), ENV).tree.path, "1.txt", "x\n")
+    assert places.tip_of(1) == done
     tip = places.bring_in(40)
     with pytest.raises(GitError, match="too long"):
         places.merge_into(milestone_branch(40), tip, done, "merge", until=time.time() - 1)
