@@ -203,4 +203,30 @@ TEAM_MIGRATIONS: list[str] = [
     CREATE INDEX idx_events_assigned ON events (id)
         WHERE task_id IS NOT NULL AND type = 'updated' AND json_type(changes, '$.assignee') IS NOT NULL;
     """,
+    # 35: whether a project's orbit is wanted on, with what it was started, and why it stopped by itself; and the token
+    # it asks with. That is no token of its PM, who may be connected elsewhere, and ends with orbit, as do the sessions
+    # that were opened with it.
+    """
+    CREATE TABLE orbits (
+        project_id INTEGER PRIMARY KEY REFERENCES projects (id) ON DELETE CASCADE,
+        copy       TEXT    NOT NULL,
+        wanted     INTEGER NOT NULL CHECK (wanted IN (0, 1)),
+        text       TEXT    NOT NULL,
+        version    INTEGER NOT NULL,
+        reason     TEXT    NOT NULL DEFAULT '',
+        about      TEXT    NOT NULL DEFAULT '{}',
+        changed_at TEXT    NOT NULL,
+        changed_by INTEGER REFERENCES actors (id) ON DELETE SET NULL
+    );
+    CREATE TABLE orbit_tokens (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_hash TEXT    NOT NULL UNIQUE,
+        actor_id   INTEGER NOT NULL,
+        project_id INTEGER NOT NULL UNIQUE,
+        created_at TEXT    NOT NULL,
+        FOREIGN KEY (actor_id, project_id) REFERENCES actor_projects (actor_id, project_id) ON DELETE CASCADE
+    );
+    ALTER TABLE session_tokens ADD COLUMN orbit_id INTEGER REFERENCES orbit_tokens (id) ON DELETE CASCADE;
+    CREATE INDEX idx_session_tokens_orbit ON session_tokens (orbit_id) WHERE orbit_id IS NOT NULL;
+    """,
 ]

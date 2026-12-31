@@ -22,7 +22,7 @@ def idle_line(state: State, view: View, questions: int, why: str) -> str:
     parts = [f"{n} for {'an answer' if w == 'question' else 'a ' + w}" for w, n in sorted(waits.items())]
     parts += [f"{stuck} stuck"] * bool(stuck)
     parts += [f"{left} for the lead, whose session ended: mention it in a comment to start it again"] * bool(left)
-    parts += [f"{questions} questions here for you"] * bool(questions)
+    parts += [f"{questions} question{'s' * (questions != 1)} of orbit for you"] * bool(questions)
     proposed = view["team"]["waits_person"]
     parts += [f"{proposed} proposal{'s' * (proposed != 1)} for you, in Waiting for you"] * bool(proposed)
     parts += [why] * bool(why)
@@ -38,7 +38,8 @@ def idle_line(state: State, view: View, questions: int, why: str) -> str:
     parts += [f"{len(later)} for an earlier milestone"] * bool(later)
     done = [str(m["id"]) for m in view["milestones"] if _to_propose(m, view)]
     parts += [f"the lead to propose the end of milestone {', '.join(done)}"] * bool(done)
-    return f"nothing runs; {len(tasks)} open tasks" + (f" ({', '.join(parts)})" if parts else "")
+    many = "s" * (len(tasks) != 1)
+    return f"nothing runs; {len(tasks)} open task{many}" + (f" ({', '.join(parts)})" if parts else "")
 
 
 def _to_propose(milestone: dict[str, Any], view: View) -> bool:

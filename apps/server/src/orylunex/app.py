@@ -5,6 +5,7 @@ import json
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +17,11 @@ from fastapi.responses import JSONResponse, Response
 
 from orylunex import config
 from orylunex.accounts import api as accounts_api
-from orylunex.accounts.gate import SessionGate, admin_only, read_session_again, still_signed_in
+from orylunex.accounts.gate import SessionGate, admin_only, read_session_again, session_of, still_signed_in
 from orylunex.accounts.models import DEFAULT_COST, PasswordCost
 from orylunex.actors import api as actors_api
 from orylunex.actors import roster_api
-from orylunex.actors.models import Actor, ActorKind, Team
+from orylunex.actors.models import Access, Actor, ActorKind, Team
 from orylunex.agents import proposal_executor
 from orylunex.attachments import api as attachments_api
 from orylunex.attachments.storage import FileStore
@@ -49,7 +50,9 @@ from orylunex.dependencies import api as dependencies_api
 from orylunex.launch import api as launch_api
 from orylunex.mentions import api as mentions_api
 from orylunex.orbit import api as orbit_api
+from orylunex.orbit import run_api as orbit_run_api
 from orylunex.orbit.models import OrbitConfiguration
+from orylunex.orbit.wire import Wire, socket_path
 from orylunex.ordering import api as ordering_api
 from orylunex.projects import api as projects_api
 from orylunex.projects.models import Project
@@ -240,6 +243,13 @@ def create_app(
         team_api.router(services.team, guarded, live, lambda request: still_signed_in(services.accounts, request)),
         launch_api.router(services.launch, guarded, admin, private_folders),
         orbit_api.router(services.orbit, guarded, admin, private_folders),
+        orbit_run_api.router(
+            services.orbit,
+            guarded,
+            admin,
+            lambda request: session_of(request).person.access == Access.ADMIN,
+            Wire(socket_path(), version("orylunex"), Path(server.db_path)),
+        ),
     ):
         app.include_router(router)
 

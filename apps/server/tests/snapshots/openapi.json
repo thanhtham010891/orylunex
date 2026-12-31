@@ -830,6 +830,44 @@
         "title": "ChangeOut",
         "type": "object"
       },
+      "CodeOut": {
+        "additionalProperties": false,
+        "description": "The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy of the\nrepository is, and the milestones that are only there; others get their tasks alone.",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "integer"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "copy_path": {
+            "title": "Copy Path",
+            "type": "string"
+          },
+          "milestones": {
+            "items": {
+              "$ref": "#/components/schemas/MilestoneOut"
+            },
+            "title": "Milestones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "branch",
+          "commit",
+          "at",
+          "copy_path",
+          "milestones"
+        ],
+        "title": "CodeOut",
+        "type": "object"
+      },
       "CommentCreate": {
         "additionalProperties": false,
         "properties": {
@@ -1784,6 +1822,44 @@
         "title": "MentionsOut",
         "type": "object"
       },
+      "MilestoneOut": {
+        "additionalProperties": false,
+        "description": "A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of\na CI that it changes, which run once it is pushed.",
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "string"
+          },
+          "branch": {
+            "title": "Branch",
+            "type": "string"
+          },
+          "ci": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ci",
+            "type": "array"
+          },
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task",
+          "branch",
+          "commit",
+          "base",
+          "ci"
+        ],
+        "title": "MilestoneOut",
+        "type": "object"
+      },
       "NewLinkOut": {
         "additionalProperties": false,
         "description": "`url_path`: the link without this server's address, its secret after `#`: given this once.",
@@ -1943,6 +2019,165 @@
           "lead"
         ],
         "title": "OrbitFileRequest",
+        "type": "object"
+      },
+      "OrbitOut": {
+        "additionalProperties": false,
+        "description": "`installed`: this machine may run orbits; else nothing here can be started. `away`: why its program does not\nanswer, and then nothing is known of the orbit. `missing`: what a start needs first, `configuration` or `pm`.\n`changed`: the configuration is another one than what runs was started with. `reason`: the code of why it stopped by\nitself, and `about` what an admin has to know of that.",
+        "properties": {
+          "about": {
+            "additionalProperties": true,
+            "title": "About",
+            "type": "object"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "away": {
+            "enum": [
+              "",
+              "away",
+              "version",
+              "database"
+            ],
+            "title": "Away",
+            "type": "string"
+          },
+          "by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EditorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CodeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doing": {
+            "enum": [
+              "off",
+              "starting",
+              "running",
+              "waiting",
+              "restarting",
+              "stopping",
+              "forcing"
+            ],
+            "title": "Doing",
+            "type": "string"
+          },
+          "installed": {
+            "title": "Installed",
+            "type": "boolean"
+          },
+          "missing": {
+            "enum": [
+              "",
+              "configuration",
+              "pm"
+            ],
+            "title": "Missing",
+            "type": "string"
+          },
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/WorkingOut"
+            },
+            "title": "Sessions",
+            "type": "array"
+          },
+          "silent": {
+            "title": "Silent",
+            "type": "boolean"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "unread": {
+            "additionalProperties": true,
+            "title": "Unread",
+            "type": "object"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "usage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UsageOut"
+            },
+            "title": "Usage",
+            "type": "object"
+          },
+          "waits": {
+            "title": "Waits",
+            "type": "string"
+          },
+          "wanted": {
+            "title": "Wanted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "installed",
+          "away",
+          "missing",
+          "doing",
+          "wanted",
+          "changed",
+          "reason",
+          "about",
+          "at",
+          "by",
+          "step",
+          "waits",
+          "until",
+          "sessions",
+          "usage",
+          "paused",
+          "silent",
+          "unread",
+          "code"
+        ],
+        "title": "OrbitOut",
         "type": "object"
       },
       "OrgSettingsOut": {
@@ -2547,7 +2782,10 @@
               "brief_changed",
               "agents_paused",
               "agents_resumed",
-              "orbit_configured"
+              "orbit_configured",
+              "orbit_started",
+              "orbit_stopped",
+              "orbit_force_stopped"
             ],
             "title": "Type",
             "type": "string"
@@ -4468,6 +4706,43 @@
         "title": "SignedInOut",
         "type": "object"
       },
+      "StartIn": {
+        "additionalProperties": false,
+        "description": "What an admin decided about the reason of the last stop. `folder`: the repository that is named now is the `same`\none, moved, or a `new` one. `without`: branches that are gone, as the reason named them, with their commits.",
+        "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "enum": [
+                  "same",
+                  "new"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "without": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Without"
+          }
+        },
+        "title": "StartIn",
+        "type": "object"
+      },
       "State": {
         "enum": [
           "waits_pm",
@@ -6319,6 +6594,40 @@
         "title": "UnscheduledTaskOut",
         "type": "object"
       },
+      "UsageOut": {
+        "additionalProperties": false,
+        "description": "Of a window of the Claude account: percent used, and until when, in seconds since 1970.",
+        "properties": {
+          "until": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "used": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Used"
+          }
+        },
+        "required": [
+          "used",
+          "until"
+        ],
+        "title": "UsageOut",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -6384,6 +6693,33 @@
           "waiting"
         ],
         "title": "WaitingCountOut",
+        "type": "object"
+      },
+      "WorkingOut": {
+        "additionalProperties": false,
+        "description": "Somebody at work now. `task` is None for the PM.",
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "agent",
+          "task"
+        ],
+        "title": "WorkingOut",
         "type": "object"
       }
     }
@@ -7567,6 +7903,47 @@
         "summary": "Old Description"
       }
     },
+    "/api/projects/{project_id}/orbit": {
+      "get": {
+        "operationId": "state_api_projects__project_id__orbit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrbitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "State"
+      }
+    },
     "/api/projects/{project_id}/orbit-file": {
       "post": {
         "description": "Write the orbit file of a project, with a new token for its lead; Orylunex runs nothing. 409\n`version_conflict` when the lead changed since, and no token is issued.",
@@ -7708,6 +8085,226 @@
           }
         },
         "summary": "Configure"
+      }
+    },
+    "/api/projects/{project_id}/orbit/fetch": {
+      "post": {
+        "description": "Looks for new commits of the base branch now.",
+        "operationId": "fetch_api_projects__project_id__orbit_fetch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrbitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fetch"
+      }
+    },
+    "/api/projects/{project_id}/orbit/force-stop": {
+      "post": {
+        "description": "Ends everything it started, at once.",
+        "operationId": "force_stop_api_projects__project_id__orbit_force_stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrbitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Force Stop"
+      }
+    },
+    "/api/projects/{project_id}/orbit/restart": {
+      "post": {
+        "description": "Stop, and start with the configuration as it is now. Nothing stops when a start would be refused.",
+        "operationId": "restart_api_projects__project_id__orbit_restart_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrbitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restart"
+      }
+    },
+    "/api/projects/{project_id}/orbit/start": {
+      "post": {
+        "description": "409 `orbit_not_ready` with what is `missing`. One that is on already stays as it is.",
+        "operationId": "start_api_projects__project_id__orbit_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrbitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start"
+      }
+    },
+    "/api/projects/{project_id}/orbit/stop": {
+      "post": {
+        "description": "The sessions have 30 seconds to commit. Also while it starts, or waits to start again.",
+        "operationId": "stop_api_projects__project_id__orbit_stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrbitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop"
       }
     },
     "/api/projects/{project_id}/pause": {

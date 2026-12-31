@@ -26,6 +26,7 @@ from orylunex.core.files import private_folder
 from orylunex.core.machine import on_this_machine
 from orylunex.core.orbit_config import WORKSPACES, check, places, within
 from orylunex.runner import start
+from orylunex.runner.carried import Carried
 from orylunex.runner.commits import GitError
 from orylunex.runner.copy import Fetch, Follower
 from orylunex.runner.ending import TeamEndsError
@@ -40,6 +41,7 @@ from orylunex.runner.probe import ClaudeAwayError, logged_in
 from orylunex.runner.processes import this_one, whole_paths
 from orylunex.runner.server import Client
 from orylunex.runner.session import environment
+from orylunex.runner.shown import Shown
 from orylunex.runner.state import LOCK, OldStateError, Store, held, lock_of
 from orylunex.runner.workspace import Workspace
 
@@ -127,7 +129,9 @@ class _Managed:
             with held(lock_of(team)) as only:
                 if not alone or not only:
                     raise TeamEndsError(f"orbit works for {team.project} already, perhaps in a terminal", "locked")
-                return self._work(team, store, claude, version)
+                carried = Carried(team, store)
+                with carried.alone():
+                    return self._work(team, store, carried, claude, version)
 
     def _team(self) -> Team:
         begin = self._begin
@@ -151,8 +155,8 @@ class _Managed:
         os.environ["PATH"] = _path(team, os.environ.get("PATH", os.defpath))
         return team
 
-    def _work(self, team: Team, store: Store, claude: str, version: str) -> tuple[str, str]:
-        state, unreadable = store.load()
+    def _work(self, team: Team, store: Store, carried: Carried, claude: str, version: str) -> tuple[str, str]:
+        state, unreadable = carried.load()
         owner = Reports(state, self._out, {str(k): v is True for k, v in self._begin.get("answers", {}).items()})
         if unreadable:
             owner.say(f"the state could not be read: it is kept as {store.folder}/state.unreadable.json")
@@ -163,15 +167,19 @@ class _Managed:
         self._step("login")
         if not logged_in(claude, environment(team, team.worktrees, os.environ)):
             raise TeamEndsError("Claude Code is not logged in: log in with claude /login, then start again", "login")
-        self._step("copy")
         workspace = Workspace(team, store, str(self._begin["copy"]), self._begin.get("decided", {}), owner.say)
+        self._step("copy" if workspace.copy.is_there() else "first-copy")
         repo, state = workspace.ready(state, self._wait)
         state.server = team.server
         owner.state = state
         store.save(state)
-        outside = _OnTheWeb(self._gate, Follower(workspace.copy, owner), self._show, self._stopper)
+        carried.mark(state.copy, owner.say)
+        follower = Follower(workspace.copy, owner)
+        shown = Shown(store.folder, workspace.copy.path, follower)
+        outside = _OnTheWeb(self._gate, follower, shown, self._show, self._stopper)
         if workspace.unread is not None:
-            outside.follower.cannot(workspace.unread)
+            follower.cannot(workspace.unread)
+            follower.read_at = shown.last_read()
         runner = Runner(repo, team, store, state, owner, claude=claude, client=client, outside=outside)
         runner.events = self._events
         runner.runs.recover()
@@ -230,9 +238,16 @@ class _Managed:
 
 
 class _OnTheWeb(Outside):
-    def __init__(self, gate: Gate, follower: Follower, show: Callable[[dict[str, Any]], None], stopper: Stopper):
+    def __init__(
+        self,
+        gate: Gate,
+        follower: Follower,
+        shown: Shown,
+        show: Callable[[dict[str, Any]], None],
+        stopper: Stopper,
+    ):
         self.gate: Gate = gate
-        self.follower, self._show, self._stopper = follower, show, stopper
+        self.follower, self._shown, self._show, self._stopper = follower, shown, show, stopper
 
     def before_a_round(self) -> None:
         self._stopper.look()
@@ -240,6 +255,7 @@ class _OnTheWeb(Outside):
 
     def after_a_round(self, runner: Runner) -> None:
         self.gate.after_a_round()
+        self._shown.write(runner)
         self._report(runner, "running" if runner.runs.live else "waiting")
 
     def heard(self, runner: Runner, kind: str, value: str) -> bool:
@@ -271,10 +287,11 @@ class _OnTheWeb(Outside):
                 "doing": doing,
                 "sessions": [{"agent": state.name(r.start.agent), "task": r.start.task} for r in live],
                 "usage": {name: {k: w.get(k) for k in ("used", "until")} for name, w in windows.items()},
-                "waits": "" if live else self.gate.why or runner.idle,
+                "waits": "" if live else self.gate.why or runner.idle.removeprefix("nothing runs; "),
                 "paused": view is not None and view["paused"],
                 "silent": runner.asking.silent,  # Orylunex does not answer
                 "unread": self.follower.unread,
+                "account": {"quota": dict(state.quota), "away": state.service.get("after", 0)},
             }
         )
         if isinstance(runner.owner, Reports):

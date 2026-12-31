@@ -2,7 +2,7 @@
 
 import builtins
 import sqlite3
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, Unpack, get_type_hints
@@ -61,6 +61,8 @@ class ProjectService:
         self._unit = projects.atomic  # the transaction of each write (unit_of_work)
         self._events = events
         self._clock = clock
+        self.stay_guards: list[Callable[[int], None]] = []
+        """Each refuses, in the transaction, that a project is deleted or gets another code (services.py)."""
 
     def list(self) -> list[Project]:
         return self._projects.list()
@@ -168,6 +170,7 @@ class ProjectService:
         if "code" in cleaned:
             cleaned["code"] = clean_code(cleaned["code"])
             if cleaned["code"] != project.code:
+                self._check_stays(project_id)
                 self._check_code(cleaned["code"], own_id=project_id)
 
         updated = replace(project, **cleaned)
@@ -292,12 +295,17 @@ class ProjectService:
                 self._events.add_to_tasks(moved_tasks[status_id], "updated", change, now)
         return replace(updated, version=project.version + 1)
 
+    def _check_stays(self, project_id: int) -> None:
+        for guard in self.stay_guards:
+            guard(project_id)
+
     @unit_of_work
     def delete(self, project_id: int) -> None:
         """Delete a project. Its tasks and schedules (a schedule with all its runs) move to the trash: a task
         never leaves its project otherwise. Restored later, they land in Home.
         Each affected task and schedule gets a history event; runs trashed with their schedule do not."""
         project = self.get(project_id)
+        self._check_stays(project_id)
         now = self._clock()
         ref = project_ref(project)
         with self._projects.atomic():

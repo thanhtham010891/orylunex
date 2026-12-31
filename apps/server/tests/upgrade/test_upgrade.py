@@ -271,7 +271,7 @@ def test_a_version_that_does_not_run_here_is_found_before_the_stop(world, capsys
 
 def test_what_uses_the_database_is_in_the_way(world, capsys):
     orbit = locks_folder() / "p.lock"
-    for lock, shared, said in ((mcp_lock_of(world.org.path), True, "Stop orylunex mcp"), (orbit, False, "orbit runs")):
+    for lock, shared, said in ((mcp_lock_of(world.org.path), True, "Stop orylunex mcp"), (orbit, False, "Orbit runs")):
         with take(lock, shared=shared):
             assert main(["upgrade"]) == 1
         assert said in capsys.readouterr().err

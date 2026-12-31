@@ -177,6 +177,13 @@ def build_services(
         tasks.hand_over(project_id, actor_id, actors.project_states([project_id])[project_id][0])
 
     actors.leave_hooks.append(leaves)
+
+    def pm_of(project_id: int) -> int | None:
+        return actors_repo.project_states([project_id]).get(project_id, (None, False))[0]
+
+    orbit = OrbitService(OrbitRepository(db), projects, events, clock=clock, pm_of=pm_of)
+    projects.stay_guards.append(orbit.check_off)
+    actors.pm_guards.append(orbit.check_off)
     return Services(
         actors=actors,
         callers=CallerService(SessionTokenRepository(db), actors, clock=clock),
@@ -206,7 +213,7 @@ def build_services(
         questions=QuestionService(QuestionRepository(db), tasks_repo, events, clock=clock),
         proposals=ProposalService(
             proposals_repo,
-            pm_of=lambda i: actors_repo.project_states([i]).get(i, (None, False))[0],
+            pm_of=pm_of,
             executor=executor,
             clock=clock,
         ),
@@ -240,7 +247,7 @@ def build_services(
             sessions=SessionRepository(db),
         ),
         launch=LaunchService(actors, projects, projects_repo.atomic, clock=clock),
-        orbit=OrbitService(OrbitRepository(db), projects, events, clock=clock),
+        orbit=orbit,
         clock=clock,
     )
 

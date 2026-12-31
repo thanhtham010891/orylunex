@@ -36,7 +36,7 @@ Environment={path}
 UnsetEnvironment={unseen}
 Restart=always
 RestartSec={retry}
-
+{more}
 [Install]
 WantedBy=default.target
 """
@@ -62,6 +62,9 @@ def unit_file(unit: Unit) -> str:
         path=quoted(f"PATH={unit.search_path}"),
         unseen=" ".join(unit.unseen),
         retry=RETRY_SECONDS,
+        more=f"TimeoutStopSec={unit.part.stops_within}\nKillMode=mixed\nOOMPolicy=continue\n"
+        if unit.part.works
+        else "",
     )
 
 

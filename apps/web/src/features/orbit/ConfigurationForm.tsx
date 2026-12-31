@@ -64,11 +64,11 @@ export function ConfigurationForm({ configuration }: { configuration: OrbitConfi
   const { version, updated_at, updated_by, problems, suggestions, example } = configuration;
   const saved = { about: configuration.text, now: text };
   return (
-    <form aria-label="Orbit configuration" className="card grid gap-4 p-6" onSubmit={submit}>
+    <form aria-label="Orbit configuration" className="grid gap-4 p-6 max-sm:p-4" onSubmit={submit}>
       <div className="grid gap-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label htmlFor={TEXT} className="label">
-            Configuration
+            orbit.toml
           </label>
           {!text && (
             <button type="button" className="btn btn-sm" onClick={startFromExample}>

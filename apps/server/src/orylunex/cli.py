@@ -25,6 +25,7 @@ from orylunex.config_cli import add_config_command, choose_settings
 from orylunex.core.db import Database, DatabaseNotReadyError, IncompatibleDatabaseError
 from orylunex.core.errors import ConflictError, InvalidError, NotFoundError
 from orylunex.core.files import lock_of, mcp_lock_of, readable_by_others, take, why_no_database
+from orylunex.manager_cli import add_orbits_command, run_orbits_command
 from orylunex.restore_cli import add_restore_command, run_restore_command
 from orylunex.runner.cli import add_orbit_command, run_orbit_command
 from orylunex.sample import NotEmptyError, add_sample_data
@@ -108,6 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_actor_commands(sub)
     add_account_commands(sub)
     add_orbit_command(sub)
+    add_orbits_command(sub)
     return parser
 
 
@@ -425,6 +427,8 @@ def run_command(argv: list[str] | None) -> int:
         return serve(args)
     if args.command == "mcp":
         return mcp(args)
+    if args.command == "orbits":
+        return run_orbits_command(args)
     if args.command == "actor":
         return actor(args)
     if args.command == "account":

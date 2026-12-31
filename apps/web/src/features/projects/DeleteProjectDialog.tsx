@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { plural } from "../../shared/lib/format";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
@@ -10,10 +11,12 @@ export function DeleteProjectDialog({
   project,
   open,
   onClose,
+  children,
 }: {
   project: Project;
   open: boolean;
   onClose: () => void;
+  children?: ReactNode;
 }) {
   const { toast, fail } = useActionToast();
   const navigate = useNavigate();
@@ -36,6 +39,8 @@ export function DeleteProjectDialog({
       busy={remove.isPending}
       onCancel={onClose}
       onConfirm={() => remove.mutate(project.id, { onError: fail, onSettled: onClose })}
-    />
+    >
+      {children}
+    </ConfirmDialog>
   );
 }

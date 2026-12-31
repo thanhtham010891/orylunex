@@ -1393,3 +1393,36 @@ def test_migration_34_keeps_every_event_and_takes_those_of_orbit(tmp_path, monke
             tx.execute(add, (None, "orbit_started"))
     finally:
         db.close()
+
+
+def test_migration_35_keeps_the_sessions_and_ends_those_of_an_orbit_with_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("orylunex.core.db.MIGRATIONS", MIGRATIONS[:35])
+    monkeypatch.setattr("orylunex.core.db.SCHEMA_VERSION", 35)
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    add_functions(conn)
+    for script in MIGRATIONS[:34]:
+        conn.executescript(script)
+    conn.executescript(
+        "INSERT INTO projects (name, code, created_at, updated_at) VALUES ('P', 'PP', '', '');"
+        "INSERT INTO actors (id, name, kind, created_at) VALUES (7, 'bot', 'agent', '');"
+        "INSERT INTO actor_projects (actor_id, project_id, role) VALUES (7, 1, 'pm');"
+        "INSERT INTO session_tokens (token_hash, actor_id, project_id, kind, opened_by, created_at, expires_at)"
+        " VALUES ('a', 7, 1, 'lead', 7, '', '');"
+        " PRAGMA user_version = 34;"
+    )
+    conn.close()
+    db = Database(path)
+    try:
+        db.migrate()
+        assert [tuple(r) for r in db.query("SELECT token_hash, orbit_id FROM session_tokens")] == [("a", None)]
+        with db.transaction() as tx:
+            tx.execute("INSERT INTO orbit_tokens (token_hash, actor_id, project_id, created_at) VALUES ('o', 7, 1, '')")
+            tx.execute(
+                "INSERT INTO session_tokens (token_hash, actor_id, project_id, kind, opened_by, created_at, expires_at,"
+                " orbit_id) VALUES ('b', 7, 1, 'lead', 7, '', '', 1)"
+            )
+            tx.execute("DELETE FROM actor_projects")
+        assert db.query("SELECT 1 FROM orbit_tokens UNION ALL SELECT 1 FROM session_tokens") == []
+    finally:
+        db.close()

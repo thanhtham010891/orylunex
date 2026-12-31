@@ -103,6 +103,8 @@ extend-exclude = ["src/orylunex/static"]
 "src/orylunex/core/placing.py" = ["S608"]
 # `orylunex orbit` runs git, the setup command of the orbit file and Claude Code: each a list of words, never a shell.
 "src/orylunex/runner/*.py" = ["S603", "S607"]
+# It asks the login shell of the user for its environment, with fixed code.
+"src/orylunex/manager/shell.py" = ["S603"]
 # It opens the address of the orbit file, which `clean_mcp_url` holds to http and https.
 "src/orylunex/runner/server.py" = ["S310"]
 # Request models are pydantic models: their mutable defaults are copied for each instance.
@@ -113,6 +115,9 @@ extend-exclude = ["src/orylunex/static"]
 "src/orylunex/restore_cli.py" = ["T201"]
 # It shows the log with journalctl or tail.
 "src/orylunex/service_cli.py" = ["T201", "S603"]
+"src/orylunex/service_orbit.py" = ["T201"]
+"src/orylunex/service_status.py" = ["T201"]
+"src/orylunex/manager_cli.py" = ["T201"]
 # It starts the service with the command of the new version: a fixed command and the path of the installation.
 "src/orylunex/upgrade_cli.py" = ["T201", "S603"]
 # It runs curl, and the install.sh of a release: fixed commands and folders of its own.
@@ -129,6 +134,8 @@ extend-exclude = ["src/orylunex/static"]
 "tests/attachments/test_pdf.py" = ["S603"]
 # The tests of the runner use real git repositories in scratch folders.
 "tests/runner/*.py" = ["S603", "S607"]
+# Those of the manager start and end processes: this Python with fixed code.
+"tests/manager/*.py" = ["S603"]
 # It prints what Claude Code prints.
 "tests/runner/fake_claude.py" = ["T201"]
 # Tests: plain asserts; fixed fake secrets and SQL; seeded random data; a few API tests against the app's real

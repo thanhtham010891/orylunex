@@ -77,8 +77,10 @@ def make_ready(copy: Database, now: datetime, last_ids: Mapping[str, int]) -> No
     with copy.transaction() as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         # Else a sign-in that was ended, or a link that was used, works again.
-        for name in {"sessions", "session_tokens"} & tables:
+        for name in {"sessions", "session_tokens", "orbit_tokens"} & tables:
             conn.execute(f"DELETE FROM {name}")
+        if "orbits" in tables:  # nobody pressed Start on what comes back
+            conn.execute("UPDATE orbits SET wanted = 0, reason = 'restored', about = '{}' WHERE wanted = 1")
         if "links" in tables:
             conn.execute("UPDATE links SET withdrawn_at = ? WHERE used_at IS NULL AND withdrawn_at IS NULL", (at,))
         # Else the first start deletes for good what was in the trash too long by today.

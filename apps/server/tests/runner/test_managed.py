@@ -12,6 +12,7 @@ from runner_web import Orbit, hidden
 from runner_world import STEERING, commit, git
 
 from orylunex.runner.processes import processes
+from orylunex.runner.state import LOCK, held
 
 
 @pytest.fixture
@@ -124,7 +125,7 @@ def slow_git(tmp_path):
 def test_a_first_copy_is_cancelled_and_made_the_next_time(orbit, tmp_path):
     o = orbit({40: [1]})
     o.start(o.text(programs=f'git = "{slow_git(tmp_path)}"'))
-    o.until(lambda: o.doing("copy") and (o.workspace / "repository.new").exists())
+    o.until(lambda: o.doing("first-copy") and (o.workspace / "repository.new").exists())
     began = time.monotonic()
     o.tell(kind="cancel")
     assert o.ended()["code"] == "stopped" and time.monotonic() - began < 4
@@ -270,6 +271,110 @@ def test_an_older_team_goes_on_without_what_is_gone(orbit):
     o.stop()
     o.start()
     o.until(lambda: o.doing("waiting", "running"))
+    assert not o.of("asks")
+
+
+def test_what_was_decided_of_the_folder_is_not_asked_again_with_the_branches(orbit):
+    o = orbit({40: [1]})
+    tips = older(o)["tips"]
+    o.shop = Path(shutil.copytree(o.shop, o.shop.with_name("moved")))
+    o.start(decided={"folder": "same"})
+    about = o.ended()["about"]
+    assert about == {"branches": tips, "copy": str(o.copy), "folder": "same"}
+    o.start(decided={"without": about["branches"], "folder": about["folder"]})
+    o.until(lambda: o.doing("waiting", "running"))
+
+
+def test_a_team_of_a_terminal_is_taken_along_and_no_terminal_goes_on_with_it(orbit):
+    o = orbit({40: [1]})
+    older(o)
+    git(o.shop, "worktree", "prune")
+    terminal = o.state.parent.with_name("WEB")
+    o.state.parent.rename(terminal)
+    o.start()
+    assert o.ended()["code"] == "branches"
+    assert json.loads((terminal / "state.json").read_text()).get("copy", "") == ""  # it may still go on there
+    git(o.shop, "push", "-q", str(o.copy), "refs/heads/orylunex/*:refs/heads/orylunex/*")
+    with held(terminal / LOCK):
+        o.start()
+        assert o.ended()["code"] == "locked"
+    o.start()
+    o.until(lambda: o.world.finished)
+    o.stop()
+    assert "done.txt" in git(o.copy, "ls-tree", "--name-only", "orylunex/m-40")
+    assert json.loads((terminal / "state.json").read_text())["copy"] == "copy-1"
+
+
+def test_a_terminal_does_not_begin_beside_a_team_of_the_web(orbit):
+    o = orbit({40: [1]})
+    o.start()
+    o.until(lambda: o.world.finished)
+    o.stop()
+    terminal = o.state.parent.with_name("WEB") / "state.json"
+    assert json.loads(terminal.read_text())["copy"] == "copy-1"
+    # One did all the same, as with the file moved away: its work is not passed over.
+    state = json.loads(terminal.read_text()) | {"copy": "", "tips": {"orylunex/m-41": "0" * 40}}
+    terminal.write_text(json.dumps(state))
+    o.start()
+    said = o.ended()
+    assert said["code"] == "state" and str(terminal) in said["why"]
+    assert json.loads(terminal.read_text())["copy"] == ""
+
+
+@pytest.mark.parametrize("text", ['{"version": 1}', "{"])
+def test_a_team_of_a_terminal_that_cannot_be_read_is_not_passed_over(orbit, text):
+    o = orbit({40: [1]})
+    terminal = o.state.parent.with_name("WEB") / "state.json"
+    terminal.parent.mkdir(parents=True)
+    terminal.write_text(text)
+    o.start()
+    assert o.ended()["code"] == "state"
+    assert terminal.read_text() == text and not o.state.exists()
+
+
+def test_a_finished_milestone_is_named_also_when_the_state_is_lost_or_its_merge_undone(orbit):
+    o = orbit({40: [1]})
+    shown = o.state.with_name("code.json")
+
+    def named():
+        return [m["task"] for m in json.loads(shown.read_text())["milestones"]]
+
+    o.start()
+    o.until(lambda: shown.exists() and named() == [40])
+    o.stop()
+    o.state.unlink()
+    shown.write_text("{}")
+    o.start()
+    o.until(lambda: named() == [40] if "milestones" in shown.read_text() else False)
+    o.stop()
+    main = git(o.shop, "rev-parse", "main")
+    git(o.shop, "fetch", "-q", str(o.copy), "orylunex/m-40")
+    git(o.shop, "merge", "-q", "--no-edit", "FETCH_HEAD")
+    o.start()
+    o.until(lambda: named() == [])
+    git(o.shop, "reset", "-q", "--hard", main)
+    o.tell(kind="fetch")
+    o.until(lambda: named() == [40])
+
+
+def test_a_finished_milestone_is_named_until_it_is_in_the_base_branch(orbit):
+    o = orbit({40: [1]})
+    shown = o.state.with_name("code.json")
+    o.start()
+    o.until(lambda: shown.exists() and json.loads(shown.read_text())["milestones"])
+    code = json.loads(shown.read_text())
+    [milestone] = code["milestones"]
+    tip = git(o.copy, "rev-parse", "orylunex/m-40")
+    main = git(o.shop, "rev-parse", "main")
+    assert (code["branch"], code["commit"], code["copy"]) == ("main", main, str(o.copy))
+    assert milestone == {"task": 40, "branch": "orylunex/m-40", "commit": tip, "base": main, "ci": []}
+    o.stop()
+    # As the page says it; then squashed, as many repositories want it.
+    git(o.shop, "fetch", "-q", code["copy"], f"+refs/heads/{milestone['branch']}:refs/remotes/orbit/m-40")
+    git(o.shop, "merge", "-q", "--squash", tip)
+    git(o.shop, "commit", "-q", "-m", "Milestone")
+    o.start()
+    o.until(lambda: not json.loads(shown.read_text())["milestones"])
     assert not o.of("asks")
 
 

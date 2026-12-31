@@ -1,4 +1,4 @@
-"""The SQL of the tokens a runner opens its sessions with."""
+"""The SQL of the tokens a runner opens its sessions with, and of the one an orbit has."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,6 +21,15 @@ class SessionToken:
     opened_by: int
     created_at: datetime
     expires_at: datetime
+
+
+@dataclass(frozen=True)
+class OrbitToken:
+    """The token of a project's orbit: it asks as the PM, in this project only, and opens no tool."""
+
+    id: int
+    actor_id: int
+    project_id: int
 
 
 # A session holds while its agent still has the role of its kind there, and whoever opened it still leads the project.
@@ -58,8 +67,10 @@ class SessionTokenRepository(Repository):
         opened_by: int,
         now: datetime,
         expires_at: datetime,
+        orbit_id: int | None = None,
     ) -> int:
         """A new session, in place of the one on the same task, or of the same PM in the project."""
+        until = utc_iso(expires_at)
         with self._db.transaction() as conn:
             if task_id is None:
                 conn.execute(
@@ -70,8 +81,18 @@ class SessionTokenRepository(Repository):
                 conn.execute("DELETE FROM session_tokens WHERE task_id = ?", (task_id,))
             cur = conn.execute(
                 "INSERT INTO session_tokens (token_hash, actor_id, project_id, kind, task_id, opened_by, created_at,"
-                " expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (token_hash, actor_id, project_id, kind, task_id, opened_by, utc_iso(now), utc_iso(expires_at)),
+                " expires_at, orbit_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    token_hash,
+                    actor_id,
+                    project_id,
+                    kind,
+                    task_id,
+                    opened_by,
+                    utc_iso(now),
+                    until,
+                    orbit_id,
+                ),
             )
         return inserted_id(cur)
 
@@ -88,6 +109,34 @@ class SessionTokenRepository(Repository):
         with self._db.transaction() as conn:
             cur = conn.execute("DELETE FROM session_tokens WHERE id = ? AND opened_by = ?", (session_id, opened_by))
         return cur.rowcount > 0
+
+    # ---------------- of an orbit ----------------
+
+    def orbit_by_hash(self, token_hash: str) -> OrbitToken | None:
+        """The orbit of a token, while its agent is still the PM there."""
+        rows = self._db.query(
+            "SELECT t.id, t.actor_id, t.project_id FROM orbit_tokens t"
+            " JOIN actors a ON a.id = t.actor_id AND a.disabled_at IS NULL"
+            " JOIN actor_projects m ON m.actor_id = t.actor_id AND m.project_id = t.project_id AND m.role = 'pm'"
+            " WHERE t.token_hash = ?",
+            (token_hash,),
+        )
+        return OrbitToken(*rows[0]) if rows else None
+
+    def add_orbit(self, token_hash: str, actor_id: int, project_id: int, now: datetime) -> None:
+        """In place of the one the project had, whose sessions end with it."""
+        with self._db.transaction() as conn:
+            conn.execute("DELETE FROM orbit_tokens WHERE project_id = ?", (project_id,))
+            conn.execute(
+                "INSERT INTO orbit_tokens (token_hash, actor_id, project_id, created_at) VALUES (?, ?, ?, ?)",
+                (token_hash, actor_id, project_id, utc_iso(now)),
+            )
+
+    def end_orbit(self, project_id: int | None) -> int:
+        """That of one project, or every one. The sessions opened with it end too."""
+        with self._db.transaction() as conn:
+            cur = conn.execute("DELETE FROM orbit_tokens WHERE ? IS NULL OR project_id = ?", (project_id, project_id))
+        return cur.rowcount
 
     def purge(self, before: datetime) -> int:
         """Removes the sessions whose time passed before an instant."""

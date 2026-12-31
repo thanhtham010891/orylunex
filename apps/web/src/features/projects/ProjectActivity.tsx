@@ -23,6 +23,12 @@ function describe(event: ProjectEvent, project: Project, restore: Restore): Desc
       return { icon: "play", lines: ["Let the agents work again"] };
     case "orbit_configured":
       return { icon: "settings", lines: ["Changed the configuration of orbit"] };
+    case "orbit_started":
+      return { icon: "play", lines: ["Started orbit"] };
+    case "orbit_stopped":
+      return { icon: "pause", lines: [event.changes.reason ? "Orbit stopped by itself" : "Stopped orbit"] };
+    case "orbit_force_stopped":
+      return { icon: "pause", lines: ["Stopped orbit by force"] };
   }
 }
 

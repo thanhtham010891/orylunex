@@ -39,6 +39,9 @@ const BY_CODE: Record<string, (err: ApiError) => string> = {
     `${typeof err.body?.name === "string" ? err.body.name : "This person"} is the last active admin: make another person admin first.`,
   already_decided: () => "This was decided in the meantime, or replaced by a newer proposal.",
   agents_paused: () => "The agents of this project are paused: resume them in its settings first.",
+  orbit_not_ready: (err) =>
+    err.body?.missing === "pm" ? "The project has no PM agent." : "Write the configuration of orbit first.",
+  orbit_on: () => "Orbit is on: stop it first.",
   merging: () => "Its code is being merged right now. Try again in a minute.",
   schedule_limit: () =>
     `There can be at most ${LIMITS.schedules} schedules, those in the trash included. Delete one you no longer need, then have an admin delete it from the trash for good.`,
@@ -58,12 +61,14 @@ function invalidFields(body: Record<string, unknown> | undefined): string[] {
   return [...new Set(fields.filter(Boolean))];
 }
 
-/** Refusals of signing in, and of what a person may not do, by their code. */
+/** Refusals that are no conflict, by their code. */
 const REFUSED: Record<string, string> = {
   sign_in_failed: "The name or the password is wrong.",
   signed_out: "Your session has ended. Sign in, then try again.",
   admin_only: "Only an admin can do this.",
   too_many_attempts: "Too many attempts from this address: wait a minute, then try again.",
+  orbit_away: "The orbit service does not answer.",
+  orbit_configuration: "The saved configuration of orbit is not right. See what is wrong under Configuration.",
   busy: "Orylunex is checking other passwords: try again in a moment.",
 };
 

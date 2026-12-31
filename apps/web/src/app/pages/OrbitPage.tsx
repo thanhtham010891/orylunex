@@ -1,39 +1,60 @@
 import { useParams } from "react-router";
-import { ConfigurationForm, useOrbitConfiguration } from "../../features/orbit";
+import { useIsAdmin } from "../../features/account";
+import { ConfigurationForm, OrbitNow, useOrbit, useOrbitConfiguration } from "../../features/orbit";
 import { useProject } from "../../features/projects";
 import { ColorDot } from "../../features/tasks";
 import { blockingError } from "../../shared/api/refresh";
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
-import { PageHeader, QueryError, SkeletonList } from "../../shared/ui/Feedback";
-import { AdminOnly } from "../AdminOnly";
+import { PageHeader, QueryError, Section, SkeletonList } from "../../shared/ui/Feedback";
+import { TabbedSection } from "../../shared/ui/TabbedSection";
 
-/** The configuration of a project's orbit, for admins. No link leads here before orbit can be started on the web. */
-export function OrbitConfigurationPage() {
-  return (
-    <AdminOnly>
-      <Configuration />
-    </AdminOnly>
-  );
-}
-
-function Configuration() {
+/** A project's orbit: what its team does now, for everybody, and its configuration, for admins. */
+export function OrbitPage() {
   const id = Number(useParams().projectId);
+  const admin = useIsAdmin();
   const project = useProject(id);
-  const configuration = useOrbitConfiguration(id);
+  const orbit = useOrbit(id, { watched: true });
   useDocumentTitle(project.data ? `Orbit · ${project.data.name}` : "Orbit");
-  const error = blockingError(project.error, project.data) ?? blockingError(configuration.error, configuration.data);
+  const error = blockingError(project.error, project.data) ?? blockingError(orbit.error, orbit.data);
   if (error) return <QueryError error={error} what="Project" id={id} />;
-  if (!project.data || !configuration.data) return <SkeletonList count={2} />;
+  if (!project.data || !orbit.data) return <SkeletonList count={2} />;
   const name = (
     <>
       <ColorDot color={project.data.color} className="size-2" />
       {project.data.name}
     </>
   );
+  const now = (
+    <Section id="orbit-now" icon="play" title="Now" bodyClassName="">
+      <OrbitNow key={id} project={id} orbit={orbit.data} admin={admin} />
+    </Section>
+  );
   return (
     <>
       <PageHeader title="Orbit" crumbs={[{ label: name, to: `/projects/${id}` }, { label: "Orbit" }]} />
-      <ConfigurationForm key={id} configuration={configuration.data} />
+      {admin ? (
+        <TabbedSection
+          label="Orbit"
+          tabs={[
+            { id: "now", icon: "play", title: "Now", content: now },
+            {
+              id: "configuration",
+              icon: "settings",
+              title: "Configuration",
+              content: <Configuration key={id} id={id} />,
+            },
+          ]}
+        />
+      ) : (
+        now
+      )}
     </>
   );
+}
+
+function Configuration({ id }: { id: number }) {
+  const { data, error } = useOrbitConfiguration(id);
+  if (blockingError(error, data)) return <QueryError error={error} what="Configuration" id={id} />;
+  if (!data) return <SkeletonList count={2} />;
+  return <ConfigurationForm configuration={data} />;
 }

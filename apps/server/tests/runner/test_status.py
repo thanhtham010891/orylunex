@@ -15,7 +15,7 @@ def test_what_waits_for_a_person_is_counted(make_team):
     world = World(make_team(), {})
     world.add(5, None, TODO, PM)
     world.tasks[5]["waits"] = "question"
-    assert line(world) == "nothing runs; 1 open tasks (1 for an answer)"
+    assert line(world) == "nothing runs; 1 open task (1 for an answer)"
 
 
 def test_a_milestone_that_waits_for_approval_and_the_work_behind_it(make_team):

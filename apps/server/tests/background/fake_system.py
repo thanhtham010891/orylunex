@@ -4,17 +4,17 @@ import re
 import subprocess
 from pathlib import Path
 
-from orylunex.background.system import MCP, WEB
+from orylunex.background.system import MCP, ORBIT, WEB
 from orylunex.cli import main
 
 
 class FakeSystem:
     """Answers launchctl, systemctl, loginctl, journalctl and tail as they would for one service, and hands on what
-    names the other one."""
+    names one of the others."""
 
     def __init__(self, home, part=WEB):
         self.home, self.part = home, part
-        self.mcp = FakeSystem(home, MCP) if part == WEB else None
+        self.mcp, self.orbit = (FakeSystem(home, p) if part == WEB else None for p in (MCP, ORBIT))
         self.known = None  # the unit file, as systemd last read it
         self.trying = False
         self.asked: list[str] = []
@@ -33,10 +33,12 @@ class FakeSystem:
     def run(self, command, **options):
         line = " ".join(command)
         self.asked.append(line)
-        of_mcp = self.mcp and re.search(r"local\.orylunex\.mcp|orylunex-mcp\.service", line)
-        code, out = self.mcp.answer(line) if of_mcp and "tail" not in line else self.answer(line)
-        if self.mcp and "daemon-reload" in line:
+        named = re.search(r"local\.orylunex\.(mcp|orbit)|orylunex-(mcp|orbit)\.service", line)
+        of = getattr(self, named[1] or named[2]) if named and "tail" not in line else self
+        code, out = of.answer(line)
+        if "daemon-reload" in line:
             self.mcp.answer(line)
+            self.orbit.answer(line)
         return subprocess.CompletedProcess(command, code, out, "" if code == 0 else "refused by the test")
 
     def answer(self, line: str) -> tuple[int, str]:
@@ -86,7 +88,7 @@ class FakeSystem:
 
 
 def service_file(home: Path, part=WEB) -> Path | None:
-    label, name = ("local.orylunex", "orylunex") if part == WEB else ("local.orylunex.mcp", "orylunex-mcp")
+    label, name = f"local.{part.name.replace('-', '.')}", part.name
     places = (home / f"Library/LaunchAgents/{label}.plist", home / f".config/systemd/user/{name}.service")
     return next((place for place in places if place.exists()), None)
 

@@ -99,7 +99,10 @@ class Base:
     def unmerged(self, milestone: int) -> bool:
         """Whether the base branch, as it is now, lacks work of a milestone's branch."""
         tip, base = self.repo.commit_of(milestone_branch(milestone)), self.repo.commit_of(self.team.base_branch)
-        if tip is None or base is None or self.repo.has(tip, base) or self.repo.has(tip, self.state.base):
+        if tip is None or base is None or self.repo.has(tip, base):
+            return False
+        # What the team starts from has it, as a squash that was changed since: unless the base branch was taken back.
+        if self.repo.has(tip, self.state.base) and self.repo.has(self.state.seen or self.state.base, base):
             return False
         return not self._is_in(tip, base)
 

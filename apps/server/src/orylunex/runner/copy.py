@@ -272,6 +272,7 @@ class Follower:
     def __init__(self, copy: Copy, owner: Owner, steady: Callable[[], float] = time.monotonic):
         self.due = False
         self.unread: dict[str, object] = {}  # since when it cannot be read, and why; empty when it can
+        self.read_at = int(time.time())  # when the base branch was last read
         self._copy, self._owner, self._steady = copy, owner, steady
         self._last = steady()
         self._fetch: Fetch | None = None
@@ -286,7 +287,7 @@ class Follower:
             elif self._fetch.over():
                 fetch, self._fetch = self._fetch, None
                 fetch.take()
-                self.unread = {}
+                self.unread, self.read_at = {}, int(time.time())
                 self._owner.over("repository")
         except CopyError as exc:
             self._fetch = None

@@ -24,10 +24,7 @@ from orylunex.background.system import (
 )
 
 MAX_LOG_BYTES = 10 * 1024 * 1024
-EXIT_WITHIN = (
-    20  # seconds, then launchd kills it. Its default of 5 is less than `serve` gives the requests on their way
-)
-STOP_WITHIN = EXIT_WITHIN + 10
+STOP_WITHIN = 10  # seconds after those a part has to end
 NOT_FOUND = 113  # launchctl print, of a service that is not loaded
 
 
@@ -73,10 +70,12 @@ class Launchd:
             "RunAtLoad": True,
             "KeepAlive": True,  # `stop` takes it out of launchd
             "ThrottleInterval": RETRY_SECONDS,
-            "ExitTimeOut": EXIT_WITHIN,
+            "ExitTimeOut": self.part.stops_within,
             "StandardOutPath": log,
             "StandardErrorPath": log,
         }
+        if self.part.works:
+            content["ProcessType"] = "Interactive"
         write_file(self.file, plistlib.dumps(content))
 
     def start(self) -> None:
@@ -115,7 +114,7 @@ class Launchd:
         if not self._loaded():
             return
         refused = ask("launchctl", "bootout", self.target)
-        until = time.monotonic() + STOP_WITHIN  # it may return before the process has ended
+        until = time.monotonic() + self.part.stops_within + STOP_WITHIN  # it may return before the process has ended
         while self._loaded():
             if time.monotonic() > until:
                 raise ServiceError(f"launchctl bootout did not stop {self.label}: {refused.stderr.strip()}")

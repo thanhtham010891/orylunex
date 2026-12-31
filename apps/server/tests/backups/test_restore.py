@@ -403,6 +403,17 @@ def test_everybody_signs_in_again_and_open_links_end(org, backup):
     ]
 
 
+def test_no_orbit_is_on_in_what_comes_back(org, backup):
+    change(
+        backup,
+        "INSERT INTO orbits (project_id, copy, wanted, text, version, changed_at) SELECT id, 'c', 1, '', 1, 'c'"
+        " FROM projects LIMIT 1",
+    )
+    org.restore(backup)
+    assert {tuple(r) for r in read(org.path, "SELECT wanted, reason, copy FROM orbits")} <= {(0, "restored", "c")}
+    assert read(org.path, "SELECT COUNT(*) FROM orbits") == read(org.path, "SELECT MIN(1, COUNT(*)) FROM projects")
+
+
 def test_what_is_in_the_trash_is_counted_from_today(org, backup, clock):
     long_ago = "2025-01-01T00:00:00+00:00"
     change(backup, "UPDATE tasks SET deleted_at = ?", long_ago)

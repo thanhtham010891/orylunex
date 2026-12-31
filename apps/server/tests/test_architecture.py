@@ -48,6 +48,8 @@ ALLOWED = {
     "orbit": {"core", "history", "projects"},
     # `orylunex orbit` runs on the machine that holds the repository, without the database: it asks over HTTP.
     "runner": {"core"},
+    # Runs one runner for each project, as the database says; manager_cli.py connects it to the settings.
+    "manager": {"core", "actors", "projects", "orbit", "runner"},
     # The service of the system. It knows neither the settings nor the database's content: service_cli.py does.
     "background": set(),
     # The releases, and how this one was installed. upgrade_cli.py knows the service and the backups.
