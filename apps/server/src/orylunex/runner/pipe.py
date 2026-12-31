@@ -6,12 +6,14 @@ import os
 import re
 import signal
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from queue import SimpleQueue
 from typing import Any
 
 from orylunex.core.orbit import TOKEN
+from orylunex.runner.commits import GitError
+from orylunex.runner.material import Material, cut, nothing_known
 from orylunex.runner.owner import Owner, Question, plain
 from orylunex.runner.state import State
 
@@ -39,7 +41,9 @@ class Out:
         return self._hidden.sub(lambda found: f"({len(found[0])} characters hidden)", text)
 
     def send(self, kind: str, **fields: Any) -> None:
-        self._waiting.put(json.dumps({"kind": kind} | self._clean(fields)).encode() + b"\n")
+        # Not as `\\ud83d\\ude00`, which is three times as long: the reader takes a line up to a size.
+        line = json.dumps({"kind": kind} | self._clean(fields), ensure_ascii=False)
+        self._waiting.put(line.encode(errors="backslashreplace") + b"\n")
 
     def _clean(self, value: Any) -> Any:
         if isinstance(value, str):
@@ -113,51 +117,129 @@ def listen(lines: Iterable[bytes], take: Callable[[dict[str, Any]], None], stopp
 
 
 class Reports(Owner):
-    """The owner is on the web: what the runner says and asks goes out, and the answers come in."""
+    """The owner is on the web: what the runner says and asks goes out, and the answers come in. A question goes out
+    once with all it is about, and later only with the tasks that wait for it."""
 
-    def __init__(self, state: State, out: Out, given: dict[str, bool]):
-        """`given`: answers to questions of the last time, by digest, which hold once the same is asked again."""
+    def __init__(self, state: State, out: Out, given: dict[str, bool], save: Callable[[], None] = lambda: None):
+        """`given`: answers to questions of the last time, by digest, which hold once the same is asked again. `save`:
+        keeps the state. Outside, an answer is let go of once it was taken."""
         super().__init__(state, lambda text: out.send("said", text=plain(text)))
-        self._out, self._given = out, given
+        self._out, self._given, self._save = out, given, save
         self._how: dict[str, str] = {}  # of the questions that were answered
-        self._shown: dict[str, list[int]] = {}
+        self._taken: dict[str, str] = {}  # the same, until the same is asked again
+        self._told: dict[str, list[int]] = {}  # the questions that are known outside, with their tasks
+        self._new: dict[str, Material] = {}  # those whose content is still to be sent
+        self._old: set[str] = set()  # those of the last time, not asked again yet
 
     def say(self, text: str) -> None:
         self.write(text)
 
-    def agrees(self, digest: str, title: str, shown: str = "", *, waits: bool = True) -> bool:
+    def goes_on_with(self, asked: Iterable[Mapping[str, Any]]) -> None:
+        """The questions that were open when the last orbit of the project ended (`key`, `title`, `tasks`, `waits`).
+        They stay open until what they are about is tried, which may be hours from now. Those of tasks this state does
+        not know are over."""
+        for each in asked:
+            digest, tasks = str(each["key"]), {int(t) for t in each["tasks"]}
+            self._told[digest] = sorted(tasks)
+            if how := self._decided(digest):
+                self._how[digest] = how
+            elif not tasks or tasks & self.state.tasks.keys():
+                self.questions[digest] = Question(0, str(each["title"]), "", each["waits"] is True, tasks)
+                self._old.add(digest)
+        for digest in [d for d in self._given if self._decided(d) or d in self.state.to_undo]:
+            self.heard(digest, yes=self._given.pop(digest))
+        self._note()
+
+    def _decided(self, digest: str) -> str:
+        """How it was answered, as far as the state remembers it. Not what is still to be undone: that is asked about
+        again when it comes back before."""
+        no = (self.state.refused, self.state.passed_over)
+        return "allowed" if digest in self.state.agreed else "refused" if any(digest in kept for kept in no) else ""
+
+    def agrees(
+        self,
+        digest: str,
+        title: str,
+        shown: str = "",
+        *,
+        waits: bool = True,
+        more: Callable[[], Material] | None = None,
+    ) -> bool:
         if (yes := self._given.pop(digest, None)) is not None:
             self.questions[digest] = Question(0, title, shown, waits)
+            self._told.setdefault(digest, [])  # it is, as it was answered
             self.decide(digest, yes=yes)
-        return super().agrees(digest, title, shown, waits=waits)
+        elif digest in self._old and digest in self.questions:
+            self.questions[digest].title, self.questions[digest].shown = title, shown
+            self._ask(digest, self.questions[digest], more)
+        self._old.discard(digest)
+        return super().agrees(digest, title, shown, waits=waits, more=more)
 
     def decide(self, digest: str, *, yes: bool) -> None:
         self._how[digest] = "allowed" if yes else "refused"
         super().decide(digest, yes=yes)
 
     def heard(self, digest: str, *, yes: bool) -> None:
-        """An answer. The question may come up only later, once its task is tried."""
+        """An answer, perhaps once more. The question may come up only later, once its task is tried."""
         if digest in self.questions:
             self.decide(digest, yes=yes)
+        elif digest in self.state.to_undo:
+            if yes:
+                self.state.to_undo.remove(digest)
+                self.state.agreed.append(digest)
+            self._close(digest, "allowed" if yes else "refused")
+        elif how := self._decided(digest) or self._taken.get(digest, ""):
+            self._close(digest, how)
         else:
             self._given[digest] = yes
 
-    def _ask(self, question: Question) -> None:
-        """Sent with the others that changed."""
+    def _close(self, digest: str, how: str) -> None:
+        with suppress(OSError):  # the runner says so when it saves next
+            self._save()
+        self._taken[digest] = how
+        self._out.send("closed", key=digest, how=how)
+
+    def _ask(self, digest: str, question: Question, more: Callable[[], Material] | None) -> None:
+        self._taken.pop(digest, None)
+        try:
+            self._new[digest] = Material(question.shown) if more is None else more()
+        except (GitError, OSError) as exc:
+            self._new[digest] = nothing_known(exc, question.shown)
 
     def _note(self) -> None:
         super()._note()
         self.sync()
 
     def sync(self) -> None:
-        """Each question once, again when other tasks wait for it, and its end."""
-        for digest in [d for d in self._shown if d not in self.questions]:
-            del self._shown[digest]
-            self._out.send("closed", key=digest, how=self._how.pop(digest, "withdrawn"))
+        """What changed of the questions, and the end of each."""
+        for digest in [d for d in self._told if d not in self.questions]:
+            del self._told[digest]
+            self._new.pop(digest, None)
+            how = self._how.pop(digest, "")
+            self._close(digest, how or "withdrawn")
+            if not how:  # an answer that is under way holds once the same is asked again
+                self._taken.pop(digest)
         for digest, question in self.questions.items():
-            tasks = sorted(question.tasks)
-            if self._shown.get(digest) != tasks:
-                self._shown[digest] = tasks
-                shown = self._out.hidden(plain(question.shown))  # before it is cut: half a value would not be known
-                about = {"title": plain(question.title), "shown": shown[:MOST_SHOWN], "whole": len(shown) <= MOST_SHOWN}
-                self._out.send("asks", key=digest, tasks=tasks, waits=question.waits, **about)
+            tasks, new = sorted(question.tasks), self._new.pop(digest, None)
+            if new is None and self._told.get(digest) == tasks:
+                continue
+            self._told[digest] = tasks
+            about = {} if new is None else self._about(question, new)
+            self._out.send("asks", key=digest, tasks=tasks, **about)
+
+    def _about(self, question: Question, new: Material) -> dict[str, Any]:
+        text = "\r".join(map(plain, new.text.split("\r")))  # the web names a carriage return
+        text = self._out.hidden(text)  # before it is cut: half a value would not be known
+        return {
+            "title": plain(question.title),
+            "waits": question.waits,
+            "shown": text[:MOST_SHOWN],
+            "whole": new.whole and len(text) <= MOST_SHOWN,
+            "is_diff": new.is_diff,
+            "commits": [plain(c) for c in new.commits],
+            "files": [cut(plain(f)) for f in new.files],
+            "more_commits": new.more_commits,
+            "more_files": new.more_files,
+            "undone": new.undone,
+            "command": plain(new.command),
+        }

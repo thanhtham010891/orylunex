@@ -18,6 +18,7 @@ from typing import IO
 from orylunex.core.files import write_private
 from orylunex.runner.git import PRIVATE_DIR, Repo, Worktree
 from orylunex.runner.interrupts import whole
+from orylunex.runner.material import Material, readable
 from orylunex.runner.orbitfile import Team
 from orylunex.runner.packages import LOCKS, MANIFESTS, NOT_READ, SKIPPED, listed, lock_changes, manifest_changes
 from orylunex.runner.processes import descendants, kill_left, signal_group, started_at
@@ -62,14 +63,26 @@ class Change:
 
 
 def title(name: str, change: Change) -> str:
-    return f"{name}: {change.path} is {change.what}: use it"
+    verb = "" if change.what == FROM_ELSEWHERE else "is "
+    return f"{name}: {change.path} {verb}{change.what}: use it"
 
 
 def shown(change: Change) -> str:
     if not change.before:
         return change.after
-    lines = unified_diff(change.before.splitlines(), change.after.splitlines(), "before", "after", lineterm="")
+    # Only at a line feed: whatever else ends a line somewhere is part of what changes.
+    lines = unified_diff(change.before.split("\n"), change.after.split("\n"), "before", "after", lineterm="")
     return "\n".join(lines)
+
+
+def material(change: Change, command: str) -> Material:
+    """`command`: shows it on this machine."""
+    text = readable(shown(change))
+    if not text:
+        said = "Only characters that are no text differ." if change.before else "It is empty."
+        return Material(said, files=[change.path], whole=not change.before, command=command)
+    undone = change.what != RUNS_OUTSIDE  # that is asked of a file as it was before the task
+    return Material(text, bool(change.before), files=[change.path], command=command, undone=undone)
 
 
 def _digest(*parts: str) -> str:
@@ -265,7 +278,7 @@ def _same_behind(
 def _text(path: Path) -> str:
     """Of a file only: reading a pipe would wait for ever."""
     try:
-        return path.read_text(errors="replace") if path.is_file() else ""
+        return path.read_bytes().decode(errors="replace") if path.is_file() else ""
     except OSError:
         return ""
 
@@ -284,10 +297,10 @@ def package_changes(
         before = repo.text(old[path]) if path in old else ""
         of_commit = held and path in held and not (tree.path / relative).is_symlink()
         after = repo.text(held[path]) if held and of_commit else _text(tree.path / relative)
+        before, after = (text.replace("\r\n", "\n") for text in (before, after))
         lines = lock_changes(before, after, name) if name in LOCKS else manifest_changes(path, before, after)
         if lines:
-            shown = "\n".join(lines[:50])
-            found.append(Change(_digest(path, *lines), path, FROM_ELSEWHERE, "", shown))
+            found.append(Change(_digest(path, *lines), path, FROM_ELSEWHERE, "", "\n".join(lines)))
     return found
 
 

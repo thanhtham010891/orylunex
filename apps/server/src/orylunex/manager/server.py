@@ -64,6 +64,8 @@ class Server:
         with suppress(OSError):
             self._socket.shutdown(socket.SHUT_RDWR)
         self._socket.close()
+        if self._lock is not None:
+            self._lock.close()
 
     def _run(self) -> None:
         while True:

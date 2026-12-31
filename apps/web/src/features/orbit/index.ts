@@ -2,4 +2,5 @@
 export { ConfigurationForm } from "./ConfigurationForm";
 export { LeftBehind, MilestoneCode } from "./Code";
 export { OrbitNow } from "./OrbitNow";
-export { useOrbit, useOrbitConfiguration } from "./api";
+export { WaitingOrbitQuestions } from "./Questions";
+export { useOrbit, useOrbitConfiguration, useOrbitQuestions } from "./api";

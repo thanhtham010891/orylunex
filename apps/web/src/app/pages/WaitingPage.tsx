@@ -1,3 +1,5 @@
+import { useIsAdmin } from "../../features/account";
+import { useOrbitQuestions, WaitingOrbitQuestions } from "../../features/orbit";
 import { useProjects } from "../../features/projects";
 import { useProposalsForPeople, WaitingProposals } from "../../features/proposals";
 import { NotifyButton, WaitingQuestions } from "../../features/questions";
@@ -9,6 +11,8 @@ export function WaitingPage() {
   const { project, crumbs } = useScope("Waiting for you");
   const { data: proposals } = useProposalsForPeople(project);
   const { data: stuck } = useStuckTasks(project);
+  const admin = useIsAdmin();
+  const { data: asked } = useOrbitQuestions(project, admin);
   const of = useProjects().data?.find((p) => p.id === project);
   return (
     <>
@@ -20,11 +24,14 @@ export function WaitingPage() {
       />
       <div key={project} className="grid gap-3">
         <WaitingProposals project={project} of={of} />
+        <WaitingOrbitQuestions project={project} admin={admin} />
         <StuckTasks project={project} />
         {/* Until the others are read, nothing says that none waits. */}
         <WaitingQuestions
           project={project}
-          others={project !== "none" && (proposals?.length !== 0 || stuck?.length !== 0)}
+          others={
+            project !== "none" && (proposals?.length !== 0 || stuck?.length !== 0 || (admin && asked?.length !== 0))
+          }
         />
       </div>
     </>

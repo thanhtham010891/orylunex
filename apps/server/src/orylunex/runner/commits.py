@@ -140,13 +140,11 @@ class Commits:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
-                errors="surrogateescape",  # names of files, as Python reads them from the disk
                 start_new_session=True,  # to end what git started with it
             )
         with started as process:
             try:
-                out, err = process.communicate(given, LONGEST if limited else None)
+                read = process.communicate(given.encode(errors="surrogateescape"), LONGEST if limited else None)
             except BaseException as exc:
                 signal_group(process.pid, signal.SIGTERM)  # it takes its locks away
                 with suppress(subprocess.TimeoutExpired):
@@ -155,6 +153,8 @@ class Commits:
                 if isinstance(exc, subprocess.TimeoutExpired):
                     raise GitError(f"git {args[0]}: it was still running after {LONGEST // 60} minutes") from None
                 raise
+        # Names of files as Python reads them from the disk, and each carriage return as it is.
+        out, err = (said.decode(errors="surrogateescape") for said in read)
         return subprocess.CompletedProcess(command, process.returncode, out, err)
 
     def _run(self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = "") -> str:
@@ -172,7 +172,11 @@ class Commits:
 
     def git(self, *args: str, env: dict[str, str] | None = None) -> str:
         """In the repository itself, on its shared folder only: never on the owner's own checkout."""
-        return self._run(args, self.common, {**(env or {}), "GIT_DIR": str(self.common)}).strip()
+        return self.exactly(*args, env=env).strip()
+
+    def exactly(self, *args: str, env: dict[str, str] | None = None) -> str:
+        """The same with every character git wrote, those at the end too."""
+        return self._run(args, self.common, {**(env or {}), "GIT_DIR": str(self.common)})
 
     def setting(self, name: str) -> str:
         """A setting of git as the owner has it, or nothing."""
@@ -280,7 +284,7 @@ class Commits:
         return {entry.split("\t", 1)[1] for entry in listed if entry.startswith("160000 ")}
 
     def text(self, blob: str) -> str:
-        return self.git("cat-file", "blob", blob).encode(errors="surrogateescape").decode(errors="replace")
+        return self.exactly("cat-file", "blob", blob).encode(errors="surrogateescape").decode(errors="replace")
 
     def ever_had(self, commit: str, path: str, blob: str) -> bool:
         """Whether a commit in the history of `commit` had this content at `path`."""

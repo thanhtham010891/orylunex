@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { describeError } from "../../shared/api/errors";
 import { formatDateTime, formatTime, plural } from "../../shared/lib/format";
 import { nowMs } from "../../shared/lib/orgDate";
+import { scoped } from "../../shared/lib/projectParam";
 import { useToast } from "../../shared/ui/Toast";
 import { useNamedTasks } from "../tasks";
 import { useOrbitCommand } from "./api";
@@ -69,6 +70,21 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
       {orbit.doing === "stopping" && <TimeToCommit orbit={orbit} />}
       {orbit.doing === "off" && !stopped && admin && orbit.missing && <Missing project={project} orbit={orbit} />}
       {stopped && admin && <Stopped orbit={orbit} busy={busy} onStart={(decided) => pressGone("start", decided)} />}
+      {orbit.asks > 0 && (
+        <Remark
+          action={
+            admin && (
+              <Link className="btn btn-sm" to={scoped("/waiting", project)}>
+                Answer
+              </Link>
+            )
+          }
+        >
+          {admin
+            ? `Orbit asks you ${plural(orbit.asks, "question")}.`
+            : `${plural(orbit.asks, "question")} of orbit ${orbit.asks === 1 ? "waits" : "wait"} for an admin.`}
+        </Remark>
+      )}
       <Remarks orbit={orbit} admin={admin} busy={busy} press={pressGone} />
       <Working orbit={orbit} />
       {orbit.code && (

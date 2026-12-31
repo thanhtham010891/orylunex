@@ -63,7 +63,7 @@ class OrbitOut(ResponseModel):
     """`installed`: this machine may run orbits; else nothing here can be started. `away`: why its program does not
     answer, and then nothing is known of the orbit. `missing`: what a start needs first, `configuration` or `pm`.
     `changed`: the configuration is another one than what runs was started with. `reason`: the code of why it stopped by
-    itself, and `about` what an admin has to know of that."""
+    itself, and `about` what an admin has to know of that. `asks`: how many questions wait for an admin."""
 
     installed: bool
     away: Literal["", "away", "version", "database"]
@@ -84,6 +84,7 @@ class OrbitOut(ResponseModel):
     silent: bool
     unread: dict[str, Any]
     code: CodeOut | None
+    asks: int
 
 
 class StartIn(StrictBody):
@@ -104,7 +105,7 @@ def _code(said: dict[str, Any] | None, *, admin: bool) -> dict[str, Any] | None:
     return base | {"copy_path": said["copy"] if admin else "", "milestones": milestones}
 
 
-def orbit_out(orbit: OrbitService, project_id: int, wire: Wire, *, admin: bool) -> dict[str, Any]:
+def orbit_out(orbit: OrbitService, project_id: int, wire: Wire, asks: int, *, admin: bool) -> dict[str, Any]:
     stored, wanted = orbit.configuration(project_id), orbit.orbit(project_id)
     installed, away = mark_of(wire.path).exists(), ""
     now: dict[str, Any] = {"doing": "off"}
@@ -134,6 +135,7 @@ def orbit_out(orbit: OrbitService, project_id: int, wire: Wire, *, admin: bool) 
         "silent": now.get("silent", False),
         "unread": unread if admin else {k: unread[k] for k in ("since", "reason") if k in unread},
         "code": _code(now.get("code"), admin=admin),
+        "asks": asks,
     }
 
 
@@ -143,13 +145,15 @@ def router(
     admin: Sequence[DependsParam],
     is_admin: Callable[[Request], bool],
     wire: Wire,
+    asks: Callable[[int], int],
 ) -> APIRouter:
-    """`admin`: the dependency that refuses anyone but an admin; `is_admin` asks the same."""
+    """`admin`: the dependency that refuses anyone but an admin; `is_admin` asks the same. `asks`: how many
+    questions of a project wait."""
     api = APIRouter(prefix="/api/projects/{project_id}/orbit", dependencies=allow_query())
 
     @api.get("", response_model=OrbitOut)
     def state(project_id: PathId, request: Request) -> dict[str, Any]:
-        return guarded(lambda: orbit_out(orbit, project_id, wire, admin=is_admin(request)))
+        return guarded(lambda: orbit_out(orbit, project_id, wire, asks(project_id), admin=is_admin(request)))
 
     def tell(command: str, project_id: int, **more: Any) -> dict[str, Any]:
         def run() -> dict[str, Any]:
@@ -159,7 +163,7 @@ def router(
                 wire.ask(command, project=project_id, by=who.actor if who else None, **more)
             except AwayError as exc:
                 raise AwayAnswerError("The orbit service does not answer", why=exc.code) from None
-            return orbit_out(orbit, project_id, wire, admin=True)
+            return orbit_out(orbit, project_id, wire, asks(project_id), admin=True)
 
         return guarded(run)
 

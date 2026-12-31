@@ -81,6 +81,8 @@ def make_ready(copy: Database, now: datetime, last_ids: Mapping[str, int]) -> No
             conn.execute(f"DELETE FROM {name}")
         if "orbits" in tables:  # nobody pressed Start on what comes back
             conn.execute("UPDATE orbits SET wanted = 0, reason = 'restored', about = '{}' WHERE wanted = 1")
+        if "orbit_questions" in tables:  # its repository went on since, and the team asks again
+            conn.execute("DELETE FROM orbit_questions WHERE settled = 0")
         if "links" in tables:
             conn.execute("UPDATE links SET withdrawn_at = ? WHERE used_at IS NULL AND withdrawn_at IS NULL", (at,))
         # Else the first start deletes for good what was in the trash too long by today.

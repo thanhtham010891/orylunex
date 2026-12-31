@@ -33,3 +33,27 @@ class Orbit:
     about: dict[str, Any] = field(default_factory=dict)
     changed_at: datetime | None = None
     changed_by: EventActor | None = None
+
+
+@dataclass(frozen=True)
+class OrbitQuestion:
+    """Something an admin allows or refuses before a project's team uses it."""
+
+    id: int
+    project_id: int
+    key: str
+    """Names the content (runner/owner.py): an answer holds for it alone. What is before a colon is the kind."""
+    title: str
+    tasks: list[int]
+    """Those that wait for the answer."""
+    waits: bool
+    """Refused, a task cannot go on as it is; else the team goes on without."""
+    state: str
+    """`open`, `allowed`, `refused` or `withdrawn`."""
+    asked_at: datetime
+    closed_at: datetime | None = None
+    closed_by: EventActor | None = None
+
+    @property
+    def kind(self) -> str:
+        return self.key.partition(":")[0] if ":" in self.key else "file"

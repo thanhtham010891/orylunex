@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useState } from "react";
 import { describeError } from "../../shared/api/errors";
 import { LIMITS, tooLong } from "../../shared/api/limits";
+import { focusIfLost } from "../../shared/lib/focus";
 import { useActionToast } from "../../shared/ui/Toast";
 import { useUnsavedGuard } from "../../shared/ui/useUnsavedGuard";
 import { useApprove, useSendBack } from "./api";
@@ -184,8 +185,3 @@ export function Answer({
 }
 
 const focusOnce = (box: HTMLTextAreaElement | null) => box?.focus();
-
-/** For what takes the place of the button that had the focus; not when the person went on to something else. */
-const focusIfLost = (box: HTMLElement | null) => {
-  if (!document.activeElement || document.activeElement === document.body) box?.focus({ preventScroll: true });
-};

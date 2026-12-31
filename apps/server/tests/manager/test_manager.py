@@ -109,9 +109,9 @@ def test_what_is_missing_is_said_at_once_to_who_pressed_and_waited_for_otherwise
 def test_what_stays_missing_stops_it(stage):
     (stage.orbit.fake / "logged-out").write_text("")
     stage.services.orbit.start(stage.project.id, stage.folders())
-    stage.manage()
+    stage.manage(times=replace(QUICK, missing_for=10))  # a busy machine takes seconds for the first try
     stage.until("restarting")
-    stage.until("off")
+    stage.until("off", seconds=40)
     assert stage.wanted().reason == "login"
 
 

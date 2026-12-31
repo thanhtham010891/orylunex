@@ -28,8 +28,8 @@ const rung = ({ queryKey: [name, part] }: Query) =>
   name === keys.sessionSteps("")[0] ||
   name === keys.presence()[0] ||
   (name === keys.proposals[0] && part !== TRIED) ||
-  // Not the lists of questions, which follow the counts.
-  (name === keys.questionCounts[0] && part === keys.questionCounts[1]);
+  // Not the lists of the agents' questions, which follow the counts.
+  (name === keys.questionCounts[0] && (part === keys.questionCounts[1] || part === keys.orbitQuestions(0)[1]));
 
 /** What an opened proposal would change: that it no longer can, or can again, may have no event. Asked apart, as the
  * server tries the change to say so: the rest does not wait for it. */

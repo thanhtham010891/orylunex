@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { blockingError } from "../../shared/api/refresh";
+import { focusOnce } from "../../shared/lib/focus";
 import { formatDateTime } from "../../shared/lib/format";
 import { QueryError } from "../../shared/ui/Feedback";
 import { Markdown } from "../../shared/ui/Markdown";
@@ -99,5 +100,3 @@ export function ProposalCard({
     </li>
   );
 }
-
-const focusOnce = (box: HTMLElement | null) => box?.focus({ preventScroll: true });

@@ -117,6 +117,9 @@ class Code:
         agreed = {m["proposal"]: m for m in view["team"]["merges"]}
         for proposal in [p for p in self._asked if p not in agreed]:
             self._answered(proposal)
+        for task in self._owner.holds_back() - {m["task"] for m in agreed.values()}:
+            if self._state.task(task).waited is None:  # asked before a start of the runner, for a merge that is dropped
+                self._owner.forget(task)
         self._stopped = {p: task for p, task in self._stopped.items() if p in agreed}
         self._aside = {p: until for p, until in self._aside.items() if until > self._steady()}
         changed = False
@@ -155,7 +158,11 @@ class Code:
 
     def _merge(self, proposal: int, task: int, commit: str, milestone: int) -> bool:
         branch = milestone_branch(milestone)
-        home = self._places.bring_in(milestone)
+        self._owner.about = task
+        try:
+            home = self._places.bring_in(milestone)
+        finally:
+            self._owner.about = None
         if self._repo.has(commit, home):  # the runner died before it could say so
             return self._end(proposal, task, f"is in {branch}", commit=commit)
         if (tip := self._places.tip_of(task)) != commit:

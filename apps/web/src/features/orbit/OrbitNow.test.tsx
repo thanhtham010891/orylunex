@@ -57,6 +57,14 @@ describe("what orbit does now", () => {
     expect(buttons().filter((b) => b !== "Cancel" || title === "Starting")).toEqual(expected);
   });
 
+  it("leads an admin to its questions, and tells others that they wait", () => {
+    show({ doing: "waiting", asks: 2 });
+    expect(screen.getByRole("link", { name: "Answer" }).getAttribute("href")).toBe("/waiting?project=1");
+    show({ doing: "waiting", asks: 1 }, { admin: false });
+    expect(screen.getByText("1 question of orbit waits for an admin.")).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "Answer" })).toHaveLength(1);
+  });
+
   it.each<Partial<Orbit>>([
     {},
     { doing: "running", sessions: WORKING, changed: true, unread: { since: 1, reason: "folder" } },

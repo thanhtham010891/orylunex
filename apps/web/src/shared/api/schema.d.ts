@@ -288,6 +288,64 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/orbit/questions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Waiting
+     * @description Those that wait for an admin, the oldest first, of one project if given.
+     */
+    get: operations["waiting_api_orbit_questions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/orbit/questions/{question_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One */
+    get: operations["one_api_orbit_questions__question_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/orbit/questions/{question_id}/answer": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Answer
+     * @description Holds for this content. Kept until the team takes it, also while orbit is off. 409 `orbit_question_closed`
+     *     when it does not wait any more, with what became of it.
+     */
+    post: operations["answer_api_orbit_questions__question_id__answer_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/people/links": {
     parameters: {
       query?: never;
@@ -892,8 +950,8 @@ export interface paths {
     /**
      * Waiting Counts
      * @description How much waits for the people in each project and in Home: the questions `GET /api/questions` lists, the
-     *     decisions of `GET /api/proposals?person=true` and the tasks of `GET /api/team/stuck`. Those without any are
-     *     left out.
+     *     decisions of `GET /api/proposals?person=true` and the tasks of `GET /api/team/stuck`; for an admin also those
+     *     of `GET /api/orbit/questions`. Those without any are left out.
      */
     get: operations["waiting_counts_api_questions_counts_get"];
     put?: never;
@@ -1977,6 +2035,11 @@ export interface components {
       /** Token */
       token: string;
     };
+    /** AllowIn */
+    AllowIn: {
+      /** Allow */
+      allow: boolean;
+    };
     /** AnswerIn */
     AnswerIn: {
       /**
@@ -2595,13 +2658,15 @@ export interface components {
      * @description `installed`: this machine may run orbits; else nothing here can be started. `away`: why its program does not
      *     answer, and then nothing is known of the orbit. `missing`: what a start needs first, `configuration` or `pm`.
      *     `changed`: the configuration is another one than what runs was started with. `reason`: the code of why it stopped by
-     *     itself, and `about` what an admin has to know of that.
+     *     itself, and `about` what an admin has to know of that. `asks`: how many questions wait for an admin.
      */
     OrbitOut: {
       /** About */
       about: {
         [key: string]: unknown;
       };
+      /** Asks */
+      asks: number;
       /** At */
       at: string | null;
       /**
@@ -2649,6 +2714,75 @@ export interface components {
       waits: string;
       /** Wanted */
       wanted: boolean;
+    };
+    /**
+     * OrbitQuestionDetailOut
+     * @description `shown`: the lines it is about, `is_diff` when each begins with what happens to it. `whole`: nothing is left out;
+     *     `command` shows the rest on the machine of the orbit. `more_commits`, `more_files`: how many are not named.
+     *     `undone`: orbit takes it out of the task when it is refused. All of it is empty once it is closed (`state`).
+     */
+    OrbitQuestionDetailOut: {
+      /** Asked At */
+      asked_at: string;
+      closed_by: components["schemas"]["EditorOut"] | null;
+      /** Command */
+      command: string;
+      /** Commits */
+      commits: string[];
+      /** Files */
+      files: string[];
+      /** Id */
+      id: number;
+      /** Is Diff */
+      is_diff: boolean;
+      /** Kind */
+      kind: string;
+      /** More Commits */
+      more_commits: number;
+      /** More Files */
+      more_files: number;
+      /** Project */
+      project: number;
+      /** Shown */
+      shown: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "open" | "allowed" | "refused" | "withdrawn";
+      /** Tasks */
+      tasks: number[];
+      /** Title */
+      title: string;
+      /** Undone */
+      undone: boolean;
+      /** Waits */
+      waits: boolean;
+      /** Whole */
+      whole: boolean;
+    };
+    /**
+     * OrbitQuestionOut
+     * @description `kind`: `file` (a file, or packages of a file), `base` (new commits of the base branch), `in` (whether a
+     *     milestone is in the base branch), `tip`, `lost`, `later` or `branch` (a branch that is not as the team left it).
+     *     `tasks`: those that wait for the answer. `waits`: refused, a task cannot go on as it is; else the team goes
+     *     on without.
+     */
+    OrbitQuestionOut: {
+      /** Asked At */
+      asked_at: string;
+      /** Id */
+      id: number;
+      /** Kind */
+      kind: string;
+      /** Project */
+      project: number;
+      /** Tasks */
+      tasks: number[];
+      /** Title */
+      title: string;
+      /** Waits */
+      waits: boolean;
     };
     /**
      * OrgSettingsOut
@@ -4585,6 +4719,103 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MentionedTaskOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  waiting_api_orbit_questions_get: {
+    parameters: {
+      query?: {
+        project?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrbitQuestionOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  one_api_orbit_questions__question_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        question_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrbitQuestionDetailOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  answer_api_orbit_questions__question_id__answer_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        question_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AllowIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrbitQuestionDetailOut"];
         };
       };
       /** @description Validation Error */

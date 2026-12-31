@@ -28,7 +28,7 @@ export function BeforeAfter(versions: Versions) {
       {endings && <p className="text-xs text-muted">The line endings change too (CRLF or LF).</p>}
       {diff ? (
         <>
-          <Lines {...diff} title={title} />
+          <DiffLines {...diff} title={title} />
           <details>
             <summary className="cursor-pointer text-xs font-medium text-primary">Both texts in full</summary>
             <div className="mt-2">
@@ -43,7 +43,8 @@ export function BeforeAfter(versions: Versions) {
   );
 }
 
-function Lines({ rows, replaced, title }: LineDiff & { title: string }) {
+/** Lines with what happens to each, folded when there are many. */
+export function DiffLines({ rows, replaced, title }: LineDiff & { title: string }) {
   const [all, setAll] = useState(false);
   const spaced = useMemo(() => differBySpaces(rows), [rows]);
   const left = rows.length - SHOWN;

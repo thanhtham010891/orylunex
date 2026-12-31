@@ -2,8 +2,10 @@
 project whose disk or shell hangs holds up no other."""
 
 import logging
+import sqlite3
 import threading
 import time
+from collections import deque
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -33,6 +35,7 @@ class Times:
     hour: float = 3600
     missing: float = 20  # until a start nobody pressed is tried again
     missing_for: float = 600
+    write: float = 5  # until a question is written down again
 
 
 WAITED_FOR = ("server", "locked", "login", "copy")
@@ -57,6 +60,8 @@ class Books:
     ended: Callable[[], None]  # its token is good for nothing any more
     stopped_by_itself: Callable[[str, dict[str, Any]], None]
     environment: Callable[[Configuration], dict[str, str]]
+    asks: Callable[[dict[str, Any]], bool | None]  # gives the answer it has already
+    closed: Callable[[str, str], None]  # a question, and how
 
 
 @dataclass
@@ -92,6 +97,7 @@ class Keeper:
         self._decided: Mapping[str, Any] = {}
         self._asked: tuple[Mapping[str, Any], bool] | None = None  # the last start: its decisions, whether pressed
         self._token_is_out = False
+        self._unwritten: deque[dict[str, Any]] = deque()  # what it asks, until the database has it
         self.commands = threading.Lock()  # held by who writes down what is wanted, and tells it here
         self._stopping = self._closing = self._hurry = False
         self._look_for_old: Callable[[], None] | None = None  # while it waits for one
@@ -262,9 +268,14 @@ class Keeper:
         if child is not self._child:
             return
         if said is None:
+            self._unwritten.clear()  # the next one is given what is open, and asks the rest again
             self._gone()
         elif said.get("kind") == "ended":
             self._ended = said
+        elif said.get("kind") in ("asks", "closed"):
+            self._unwritten.append(said)
+            if len(self._unwritten) == 1:  # else it waits its turn
+                self._write_down(child)
         elif said.get("kind") == "state":
             fields = {k: v for k, v in said.items() if k not in ("kind", "doing", "account")}
             if isinstance(said.get("account"), dict):
@@ -276,6 +287,25 @@ class Keeper:
                 self._show(self._now.doing, **self._now.fields | {"sessions": fields.get("sessions", [])})
             else:
                 self._show(doing, **fields)
+
+    def _write_down(self, child: Child) -> None:
+        """What it asks, in the order it came. A database that nobody can write in now ends no team: tried again."""
+        while child is self._child and self._unwritten:
+            said = self._unwritten[0]
+            try:
+                if said["kind"] == "closed":
+                    self._books.closed(str(said["key"]), str(said["how"]))
+                elif (yes := self._books.asks(said)) is not None:
+                    child.tell("answer", key=said["key"], yes=yes)
+            except sqlite3.OperationalError:
+                log.warning("project %s: a question is written down later", self.project, exc_info=True)
+                again = threading.Timer(self._times.write, self._told.put, (lambda: self._write_down(child),))
+                again.daemon = True
+                again.start()
+                return
+            except Exception:  # such as a project that was deleted meanwhile
+                log.exception("project %s", self.project)
+            self._unwritten.popleft()
 
     # ---------------- the end ----------------
 

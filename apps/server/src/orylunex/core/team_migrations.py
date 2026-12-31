@@ -229,4 +229,24 @@ TEAM_MIGRATIONS: list[str] = [
     ALTER TABLE session_tokens ADD COLUMN orbit_id INTEGER REFERENCES orbit_tokens (id) ON DELETE CASCADE;
     CREATE INDEX idx_session_tokens_orbit ON session_tokens (orbit_id) WHERE orbit_id IS NOT NULL;
     """,
+    # 36: what orbit asks the admins, each content by its key, and their answers. `settled`: the team took the answer,
+    # or asks no more. The same may be asked again after that.
+    """
+    CREATE TABLE orbit_questions (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+        key        TEXT    NOT NULL,
+        title      TEXT    NOT NULL,
+        about      TEXT    NOT NULL DEFAULT '{}' CHECK (json_valid(about)),
+        tasks      TEXT    NOT NULL DEFAULT '[]' CHECK (json_valid(tasks)),
+        waits      INTEGER NOT NULL CHECK (waits IN (0, 1)),
+        state      TEXT    NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'allowed', 'refused', 'withdrawn')),
+        asked_at   TEXT    NOT NULL,
+        closed_at  TEXT,
+        closed_by  INTEGER REFERENCES actors (id) ON DELETE SET NULL,
+        settled    INTEGER NOT NULL DEFAULT 0 CHECK (settled IN (0, 1))
+    );
+    CREATE UNIQUE INDEX idx_orbit_questions_unsettled ON orbit_questions (project_id, key) WHERE settled = 0;
+    CREATE INDEX idx_orbit_questions_project ON orbit_questions (project_id);
+    """,
 ]

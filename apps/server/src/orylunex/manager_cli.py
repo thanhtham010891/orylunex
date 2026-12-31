@@ -57,6 +57,7 @@ def _run(path: Path, db: Database, asked: threading.Event) -> int:
     own = [str(path.resolve().parent), str(files.resolve())]
     of = Orylunex(
         s.orbit,
+        s.orbit_questions,
         s.projects,
         s.actors,
         s.callers,

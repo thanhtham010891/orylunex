@@ -6,7 +6,7 @@ from typing import Any
 
 from orylunex.core.acting import EventActor
 from orylunex.core.repository import Repository, dt, iso
-from orylunex.orbit.models import Orbit, OrbitConfiguration
+from orylunex.orbit.models import Orbit, OrbitConfiguration, OrbitQuestion
 
 
 def _by(row: Row) -> EventActor | None:
@@ -87,3 +87,93 @@ class OrbitRepository(Repository):
                 (reason, json.dumps(about, ensure_ascii=False), iso(at), by, project_id),
             )
         return cur.rowcount > 0
+
+
+_QUESTION = (
+    "SELECT q.id, q.project_id, q.key, q.title, q.tasks, q.waits, q.state, q.asked_at, q.closed_at,"
+    " a.id AS actor_id, a.name, a.kind FROM orbit_questions q LEFT JOIN actors a ON a.id = q.closed_by"
+)
+
+
+def _question(r: Row) -> OrbitQuestion:
+    asked, closed = datetime.fromisoformat(r["asked_at"]), dt(r["closed_at"])
+    of, tasks = (r["id"], r["project_id"], r["key"], r["title"]), json.loads(r["tasks"])
+    return OrbitQuestion(*of, tasks, bool(r["waits"]), r["state"], asked, closed, _by(r))
+
+
+class OrbitQuestionRepository(Repository):
+    """What a question shows (`about`) can be long: it is read for one alone, and goes once that is closed."""
+
+    def unsettled(self, project_id: int) -> list[OrbitQuestion]:
+        """The open ones, and those whose answer the team did not take yet, the oldest first."""
+        rows = self._db.query(f"{_QUESTION} WHERE q.project_id = ? AND q.settled = 0 ORDER BY q.id", (project_id,))
+        return [_question(r) for r in rows]
+
+    def open(self, project_id: int | None) -> list[OrbitQuestion]:
+        """Those of a project, or of every one."""
+        where = "q.settled = 0 AND q.state = 'open' AND (? IS NULL OR q.project_id = ?)"
+        return [_question(r) for r in self._db.query(f"{_QUESTION} WHERE {where} ORDER BY q.id", (project_id,) * 2)]
+
+    def count_open(self, project_id: int) -> int:
+        sql = "SELECT COUNT(*) FROM orbit_questions WHERE settled = 0 AND state = 'open' AND project_id = ?"
+        return int(self._db.query(sql, (project_id,))[0][0])
+
+    def open_by_project(self) -> dict[int, int]:
+        rows = self._db.query(
+            "SELECT project_id, COUNT(*) FROM orbit_questions WHERE settled = 0 AND state = 'open' GROUP BY project_id"
+        )
+        return {row[0]: row[1] for row in rows}
+
+    def get(self, question_id: int) -> OrbitQuestion | None:
+        return next((_question(r) for r in self._db.query(f"{_QUESTION} WHERE q.id = ?", (question_id,))), None)
+
+    def about(self, question_id: int) -> dict[str, Any]:
+        rows = self._db.query("SELECT about FROM orbit_questions WHERE id = ?", (question_id,))
+        found: dict[str, Any] = json.loads(rows[0][0]) if rows else {}
+        return found
+
+    def add(
+        self,
+        project_id: int,
+        key: str,
+        title: str,
+        about: Mapping[str, Any],
+        tasks: list[int],
+        waits: bool,
+        at: datetime,
+    ) -> None:
+        """Once more for the same key: what it says now, in the same row."""
+        with self._db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO orbit_questions (project_id, key, title, about, tasks, waits, asked_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (project_id, key) WHERE settled = 0 DO UPDATE SET"
+                " title = excluded.title, about = excluded.about, tasks = excluded.tasks, waits = excluded.waits",
+                (project_id, key, title, json.dumps(about), json.dumps(tasks), waits, iso(at)),
+            )
+
+    def note_tasks(self, project_id: int, key: str, tasks: list[int]) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE orbit_questions SET tasks = ? WHERE project_id = ? AND key = ? AND settled = 0",
+                (json.dumps(tasks), project_id, key),
+            )
+
+    def answer(self, question_id: int, state: str, by: int | None, at: datetime) -> bool:
+        """Whether it was open."""
+        with self._db.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE orbit_questions SET state = ?, about = '{}', closed_at = ?, closed_by = ?"
+                " WHERE id = ? AND state = 'open'",
+                (state, iso(at), by, question_id),
+            )
+        return cur.rowcount > 0
+
+    def settle(self, project_id: int, key: str, state: str, at: datetime) -> None:
+        """The team is done with it. `state`: what becomes of one that is still open."""
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE orbit_questions SET settled = 1, about = '{}', closed_at = coalesce(closed_at, ?),"
+                " state = CASE state WHEN 'open' THEN ? ELSE state END"
+                " WHERE project_id = ? AND key = ? AND settled = 0",
+                (iso(at), state, project_id, key),
+            )

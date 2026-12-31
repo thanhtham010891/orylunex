@@ -1,7 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, json, send } from "../../shared/api/http";
+import { ApiError, json, qs, send } from "../../shared/api/http";
 import { keys, useInvalidateAll } from "../../shared/api/keys";
-import type { Decided, Note, Orbit, OrbitCommand, OrbitConfiguration } from "./types";
+import type {
+  Decided,
+  Note,
+  Orbit,
+  OrbitCommand,
+  OrbitConfiguration,
+  OrbitQuestion,
+  OrbitQuestionDetail,
+} from "./types";
 
 /** How often an open page asks what orbit does. */
 const STATE_EVERY_MS = 2_000;
@@ -54,3 +62,31 @@ export function useSaveOrbitConfiguration(project: number) {
 /** What is wrong with a configuration that was not saved, or null for any other error. */
 export const problemsOf = (err: unknown): Note[] | null =>
   err instanceof ApiError && err.code === "orbit_configuration" ? (err.body?.problems as Note[]) : null;
+
+/** What orbit asks about a project, the oldest first. Asked for admins only: nobody else may answer. */
+export const useOrbitQuestions = (project: number | "none", admin: boolean) =>
+  useQuery({
+    queryKey: keys.orbitQuestions(project === "none" ? 0 : project),
+    queryFn: ({ signal }) => json<OrbitQuestion[]>(`/api/orbit/questions${qs({ project })}`, { signal }),
+    enabled: admin && project !== "none",
+  });
+
+/** One with what it is about; and once it is `gone` from the list, what became of it. */
+export const useOrbitQuestion = (id: number, enabled: boolean, gone: boolean) =>
+  useQuery({
+    queryKey: keys.orbitQuestion(id),
+    queryFn: ({ signal }) => json<OrbitQuestionDetail>(`/api/orbit/questions/${id}`, { signal }),
+    enabled: ({ state: { data } }) => (enabled || gone) && (!data || data.state === "open"),
+    refetchInterval: ({ state: { error } }) => (gone && !error ? 1_000 : false),
+  });
+
+/** Offline it fails, and says so: held back, it would be sent when nobody looks at the question any more. */
+export function useAnswerOrbit() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, allow }: { id: number; allow: boolean }) =>
+      json<OrbitQuestionDetail>(`/api/orbit/questions/${id}/answer`, send("POST", { allow })),
+    networkMode: "always",
+    onSettled: () => client.invalidateQueries({ queryKey: keys.questions }),
+  });
+}

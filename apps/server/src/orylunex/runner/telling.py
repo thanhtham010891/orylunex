@@ -36,16 +36,12 @@ _UNMERGED = (
 )
 
 
-_ASKED_ON_THE_WEB = "Orbit asks an admin something, in Waiting for you."
-
-
 def why_a_person(task: TaskState, *, asked: bool, unmerged: bool, on_the_web: bool = False) -> str:
     """Why a task needs a person now, in fixed words; empty when it does not. `asked`: the terminal asks something it
-    waits for. `unmerged`: its merge failed, and is tried again in vain. `on_the_web`: there is no terminal."""
-    said = _why(task, asked=asked, unmerged=unmerged)
-    if not on_the_web:
-        return said
-    return _ASKED_ON_THE_WEB if said == _ASKED else said.replace("The terminal of orbit says", "The log of orbit says")
+    waits for. `unmerged`: its merge failed, and is tried again in vain. `on_the_web`: there is no terminal, and what is
+    asked waits for an admin by itself, in Waiting for you."""
+    said = _why(task, asked=asked and not on_the_web, unmerged=unmerged)
+    return said.replace("The terminal of orbit says", "The log of orbit says") if on_the_web else said
 
 
 def _why(task: TaskState, *, asked: bool, unmerged: bool) -> str:

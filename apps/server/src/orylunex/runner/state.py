@@ -135,9 +135,9 @@ def _task(data: dict[str, Any]) -> TaskState:
     return TaskState(**data)
 
 
-def decode(text: str, folder: Path | None = None, *, at_work: bool = False) -> State:
+def decode(text: str, folder: Path | None = None, *, at_work: bool = False, keeps_no: bool = False) -> State:
     """The state of a file. A session that ran when it was written was cut, as whoever wrote it is gone; unless it is
-    still `at_work`, and the state is only looked at."""
+    still `at_work`, and the state is only looked at. `keeps_no`: what the team goes on without is not asked again."""
     data = json.loads(text)
     version = data.pop("version", None)
     if version == 1:
@@ -154,7 +154,8 @@ def decode(text: str, folder: Path | None = None, *, at_work: bool = False) -> S
             if not last.end:  # it counts against nothing, as any run that is cut
                 last.end, task.runs = "cut", max(0, task.runs - 1)
         task.waits_owner = False  # asked again
-    state.passed_over = []  # asked again too: a no may have been a mistake
+    if not keeps_no:
+        state.passed_over = []  # asked again too: a no may have been a mistake
     state.lead.end = state.lead.end or "cut"
     state.waiting = []
     return state
@@ -197,11 +198,11 @@ class Store:
         self.file = folder / "state.json"
         private_folder(folder)
 
-    def load(self) -> tuple[State, bool]:
+    def load(self, *, keeps_no: bool = False) -> tuple[State, bool]:
         """The state, and whether a file was there that could not be read: it is kept aside. OldStateError for one of
         an older Orylunex, which stays where it is."""
         try:
-            return decode(self.file.read_text(), self.folder), False
+            return decode(self.file.read_text(), self.folder, keeps_no=keeps_no), False
         except FileNotFoundError:
             return State(), False
         except OldStateError:
