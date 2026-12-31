@@ -19,7 +19,7 @@ const change = (id: number, from: number, to: number, actor: string | null, text
   text_kept,
 });
 
-const pause = (id: number, type: "agents_paused" | "agents_resumed", actor: string) => ({
+const pause = (id: number, type: "agents_paused" | "agents_resumed" | "orbit_configured", actor: string) => ({
   ...change(id, 0, 0, actor),
   type,
   changes: {},
@@ -78,6 +78,7 @@ describe("ProjectOverviewPage", () => {
 
   it("says who paused the agents and who let them work again, among the changes of the description", async () => {
     open("Sell", "/projects/3", [
+      pause(5, "orbit_configured", "Lan"),
       pause(4, "agents_resumed", "Lan"),
       change(3, 7, 4, "Minh"),
       pause(2, "agents_paused", "Mai"),
@@ -87,6 +88,7 @@ describe("ProjectOverviewPage", () => {
     await screen.findByText("Paused the agents");
     const entries = within(screen.getByRole("tabpanel", { name: /^History/ })).getAllByRole("listitem");
     const read = [
+      /^Changed the configuration of orbit.* by Lan$/,
       /^Let the agents work again.* by Lan$/,
       /^Changed the description.* by MinhThe text before was not kept$/,
       /^Paused the agents.* by Mai$/,

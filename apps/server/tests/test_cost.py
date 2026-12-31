@@ -279,6 +279,7 @@ FLAT = [
     pytest.param("/api/projects/{small_project}/team", id="agents-of-small-project"),
     pytest.param("/api/projects/{small_project}/reports", id="reports-of-small-project"),
     pytest.param("/api/projects/{small_project}/history", id="history-of-small-project"),
+    pytest.param("/api/projects/{small_project}/orbit/configuration", id="orbit-of-small-project"),
     pytest.param("/api/projects/{small_project}/history/{change}", id="old-description-of-small-project"),
     pytest.param("/api/activity?limit=50", id="newest-activity"),
     pytest.param("/api/activity?project={small_project}&limit=50", id="activity-of-small-project"),

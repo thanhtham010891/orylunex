@@ -17,6 +17,8 @@ const FEATURE_USES = {
   agents: [],
   // The org settings set the statuses of new projects (with the projects' editor) and move schedules to a new zone.
   settings: ["projects", "schedules"],
+  // The configuration of a project's orbit.
+  orbit: [],
   // What the sessions of agents do, on the cards of their tasks and of the team.
   sessions: [],
   tasks: ["projects", "sessions"],
