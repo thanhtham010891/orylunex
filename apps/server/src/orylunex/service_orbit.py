@@ -93,7 +93,7 @@ def turn_off(db: Path) -> None:
     except (DatabaseNotReadyError, IncompatibleDatabaseError):
         return
     if Path(WORKSPACES).expanduser().exists():
-        print(f"The teams' copies of your repositories stay in {WORKSPACES}")
+        print(f"The code of the teams stays in {WORKSPACES}: what nobody merged or cloned is nowhere else")
 
 
 def teams_at_work() -> str:

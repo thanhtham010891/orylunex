@@ -99,6 +99,10 @@ it("shows one task by a click, only the errors, and another run", async () => {
   await waitFor(() => expect(asked.at(-1)).toBe("20261231?errors=true"));
   fireEvent.change(screen.getByLabelText("Run"), { target: { value: RUNS[1]?.id } });
   await waitFor(() => expect(asked.at(-1)).toBe("20261230?errors=true"));
+  // From an error to all that led to it.
+  const [only] = await screen.findAllByRole("button", { name: "Only this task" });
+  fireEvent.click(only as HTMLElement);
+  await waitFor(() => expect(asked.at(-1)).toBe("20261230?task=12"));
 });
 
 it("asks only for what is new, and puts earlier lines below", async () => {

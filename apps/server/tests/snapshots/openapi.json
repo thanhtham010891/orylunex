@@ -1939,7 +1939,7 @@
       },
       "MilestoneOut": {
         "additionalProperties": false,
-        "description": "A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of\na CI that it changes, which run once it is pushed. `conflicts`: the files that kept orbit from merging it into a\nrepository that it made, for admins; `in_conflict`, whether there are any.",
+        "description": "A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of\na CI that it changes, which run once it is pushed. `held`: why orbit did not merge it once it was approved,\ninto a repository that it made: a `conflict`, in the files `conflicts`, which admins alone get; work of `earlier`\nmilestones, `of`, that nobody approved, or, `behind`, that stay out themselves; `undone`: it was merged and taken\nout again; an admin is `asked`, or `refused` it; `failed`: the log says why.",
         "properties": {
           "base": {
             "title": "Base",
@@ -1967,9 +1967,26 @@
             "title": "Conflicts",
             "type": "array"
           },
-          "in_conflict": {
-            "title": "In Conflict",
-            "type": "boolean"
+          "held": {
+            "enum": [
+              "",
+              "conflict",
+              "earlier",
+              "behind",
+              "undone",
+              "asked",
+              "refused",
+              "failed"
+            ],
+            "title": "Held",
+            "type": "string"
+          },
+          "of": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Of",
+            "type": "array"
           },
           "task": {
             "title": "Task",
@@ -1983,7 +2000,8 @@
           "base",
           "ci",
           "conflicts",
-          "in_conflict"
+          "held",
+          "of"
         ],
         "title": "MilestoneOut",
         "type": "object"

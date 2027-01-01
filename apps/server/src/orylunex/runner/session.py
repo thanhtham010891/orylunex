@@ -393,6 +393,7 @@ def extra_text(team: Team, kind: str, facts: dict[str, str]) -> str:
         " `$?` or a loop, is refused whole: that does not mean that all commands are. Write files with your tools."
     )
     reach = f"only {', '.join(team.network)}" if team.network else "nothing outside this machine"
+    reach = reach if team.sandbox else "what this machine reaches"
     lines.append(
         f"- No session of the team can open a web page or a browser, or search the web. Its commands reach {reach}."
         + " When something asked for needs more, say that first, before you ask about its details." * (not works)

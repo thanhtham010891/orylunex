@@ -43,7 +43,10 @@ export function ProposalCard({
   const untried = notTried(proposal);
   const { title, rest } = plain ? { title: "", rest: proposal.why } : titled(proposal);
   const Box = plain ? "li" : "article";
-  const [only] = proposal.milestones;
+  // On the page of a milestone, its tasks are there already.
+  const milestones = open === null ? [] : proposal.milestones.filter((m) => m !== task);
+  const [read, setRead] = useState<number[]>([]);
+  const tasksRead = milestones.every((m) => read.includes(m));
   return (
     <Box className="min-w-0" aria-labelledby={labelId}>
       <p className={`${plain ? "text-xs" : "text-[13px]"} break-words text-muted`}>
@@ -61,7 +64,14 @@ export function ProposalCard({
           <Markdown text={rest} plugin={allShown} byAgent />
         </div>
       )}
-      {!plain && proposal.milestones.length === 1 && only && <MilestoneTasks of={only} />}
+      {milestones.map((m) => (
+        <MilestoneTasks
+          key={m}
+          of={m}
+          onRead={() => setRead((all) => (all.includes(m) ? all : [...all, m]))}
+          name={proposal.milestones.length > 1 ? (proposal.tasks.find((t) => t.id === m)?.title ?? "") : undefined}
+        />
+      ))}
       {untried && (
         <div className="my-4 border-l-[3px] border-warning py-0.5 pl-3.5 text-[13px]">
           <p className="font-semibold text-warning">Not tried yet</p>
@@ -106,7 +116,7 @@ export function ProposalCard({
         gone={gone}
         now={now}
         // Nothing is approved unseen, nor when it could not be done.
-        ready={!!now && now === shown && !problem && !project?.agents_paused_at}
+        ready={!!now && now === shown && !problem && !project?.agents_paused_at && tasksRead}
       />
     </Box>
   );

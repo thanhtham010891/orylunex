@@ -17,6 +17,8 @@ from orylunex.runner.processes import signal_group, whole_paths
 
 PREFIX = "orylunex"
 JOINED = f"refs/{PREFIX}/base"
+_NAMED = 500
+_TASK_MERGED = re.compile(rf"(\w+) Merge {PREFIX}/task-\d+ into {PREFIX}/m-(\d+)")
 OLDEST = (2, 38)
 LONGEST = 600
 """Seconds for one command of git: one thread decides everything, and would wait with it."""
@@ -213,21 +215,52 @@ class Commits:
         except GitError:
             return None
 
+    def merge_bases(self, one: str, other: str) -> list[str]:
+        """All the last commits that both have: several, once each took in the same one by itself."""
+        try:
+            return self.git("merge-base", "--all", one, other).split()
+        except GitError:
+            return []
+
+    def merged_tasks(self, commit: str, without: str) -> list[tuple[int, str]]:
+        """Each merge of a task that `commit` has in its history and `without` lacks: into which milestone, and the
+        commit. As `Code` writes them."""
+        said = self.git("log", "--merges", "--format=%H %s", commit, f"^{without}").splitlines()
+        return [(int(found[2]), found[1]) for line in said if (found := _TASK_MERGED.fullmatch(line))]
+
+    def new_commits(self, commit: str, *without: str) -> list[str]:
+        """The oldest first."""
+        return self.git("rev-list", "--reverse", "--topo-order", commit, *(f"^{w}" for w in without)).split()
+
     def count(self, commit: str, without: str) -> int:
         """How many commits the history of `commit` has that `without` lacks."""
         return int(self.git("rev-list", "--count", commit, f"^{without}"))
 
-    def on_the_way(self, since: str, commit: str, most: int) -> list[str]:
-        """The commits a branch went through from `since` to `commit`, the last ones, without those it merged."""
-        return self.git("rev-list", "--first-parent", f"--max-count={most}", commit, f"^{since}").split()
+    def changed_files(self, old: str, new: str) -> list[str]:
+        return [f for f in self.git("diff-tree", "-r", "-z", "--name-only", "--no-renames", old, new).split("\0") if f]
+
+    def on_the_way(self, since: str, commit: str, most: int, files: list[str] | None = None) -> list[str]:
+        """The commits a branch went through from `since` to `commit`, the last ones, without those it merged. `files`:
+        only those that change one of them, while they are few enough to be named."""
+        named = ["--", *files] if files and len(files) <= _NAMED else []
+        first = ("--literal-pathspecs", "rev-list", "--first-parent", f"--max-count={most}")
+        return self.git(*first, commit, f"^{since}", *named).split()
 
     # ---------------- merging, without a checkout ----------------
 
-    def merge(self, ours: str, theirs: str, message: str, who: dict[str, str]) -> str:
+    def merge(self, ours: str, theirs: str, message: str, who: dict[str, str], *, parent: str = "") -> str:
         """The commit that merges `theirs` into `ours`, on no branch yet; ConflictError when they do not go together.
+        `parent`: the commit to go on from in place of `ours`, which has the same files.
         No file is written outside git's own store: no hook, filter or program of the repository runs."""
         tree = self._merged(ours, theirs)
-        return self.git("commit-tree", tree, "-p", ours, "-p", theirs, "-m", message, env=who)
+        return self.git("commit-tree", tree, "-p", parent or ours, "-p", theirs, "-m", message, env=who)
+
+    def is_merge_of(self, commit: str, ours: str, theirs: str) -> bool:
+        """Whether a commit holds the very files that merging `theirs` into `ours` gives."""
+        try:
+            return self.tree_of(commit) == self._merged(ours, theirs)
+        except (ConflictError, GitError):  # or they have no history in common
+            return False
 
     def same_when_merged(self, ours: str, theirs: str) -> bool:
         """Whether merging `theirs` changes no file of `ours`; ConflictError as `merge`."""

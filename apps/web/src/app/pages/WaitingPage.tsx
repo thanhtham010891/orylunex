@@ -35,7 +35,8 @@ function Waiting({ project, crumbs }: { project: number | "none"; crumbs: Scope[
   const fresh = all.filter((i) => !order.includes(i.key)).sort((a, b) => a.at.localeCompare(b.at));
   if (fresh.length) setOrder([...order, ...fresh.map((i) => i.key)]);
   const items = [...order.flatMap((key) => all.find((i) => i.key === key) ?? []), ...fresh];
-  const waiting = items.filter((i) => !i.gone).length;
+  const more = sources.reduce((n, s) => n + (s.more ?? 0), 0);
+  const waiting = items.filter((i) => !i.gone).length + more;
   const failed = sources.filter((s) => !!s.error);
   return (
     <>
@@ -51,14 +52,14 @@ function Waiting({ project, crumbs }: { project: number | "none"; crumbs: Scope[
         }
         actions={<NotifyButton />}
       />
-      <div className="grid gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
         {failed.map(({ what, error }) => (
           <QueryError key={what} error={error} what={what} compact />
         ))}
         {reading ? (
           <SkeletonList count={2} />
         ) : items.length ? (
-          <Inbox items={items} below={sources.map((s) => s.below && <div key={s.what}>{s.below}</div>)} />
+          <Inbox items={items} more={more} below={sources.map((s) => s.below && <div key={s.what}>{s.below}</div>)} />
         ) : (
           !failed.length && (
             <EmptyState

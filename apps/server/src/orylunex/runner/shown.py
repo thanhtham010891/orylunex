@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from orylunex.core.files import write_private
+from orylunex.runner.approved import Held
 from orylunex.runner.commits import PREFIX, milestone_branch, task_branch
 from orylunex.runner.copy import Follower
 from orylunex.runner.loop import Runner
@@ -38,8 +39,8 @@ class Shown:
             self._there = {int(n) for n in numbers if n.isdecimal()}
         finished = [m for m in sorted(self._there | set(state.order)) if m not in open_ones]
         begun = sorted(i for i, task in state.tasks.items() if task.base)
-        conflicts = dict(runner.runs.places.base.conflicts)
-        of = (finished, dict(state.tips), state.base, self._follower.read_at, begun, conflicts)
+        held = dict(runner.runs.places.base.held)
+        of = (finished, dict(state.tips), state.base, self._follower.read_at, begun, held)
         if of == self._of:
             return
         base = repo.commit_of(branch) or ""
@@ -51,7 +52,7 @@ class Shown:
             "copy": str(self._copy),
             "made": runner.team.made,
             "repository": str(runner.team.repository),
-            "milestones": [self._milestone(runner, m, base) | {"conflicts": conflicts.get(m, [])} for m in left],
+            "milestones": [self._milestone(runner, m, base) | _held(held.get(m, Held(""))) for m in left],
             "merged": [m for m in finished if m not in left and repo.commit_of(milestone_branch(m))],
             "tasks": [i for i in begun if repo.commit_of(task_branch(i))],
         }
@@ -71,17 +72,24 @@ class Shown:
         return {"task": milestone, "branch": branch, "commit": tip, "base": start, "ci": ci[:MOST]}
 
 
+def _held(held: Held) -> dict[str, Any]:
+    return {"held": held.why, "conflicts": held.files, "of": held.of}
+
+
 def read(folder: Path) -> dict[str, Any] | None:
     """None when no team worked there yet, or the file is not one of `Shown`."""
     try:
         said = json.loads((folder / FILE).read_text())
         texts = [said["branch"], said["commit"], said["copy"]]
+        numbers = list[Any]()
         for m in said["milestones"]:
             texts += [m["branch"], m["commit"], m["base"], *m["ci"]]
-            texts += m.setdefault("conflicts", [])
+            files = m.setdefault("conflicts", [])
+            texts += [m.setdefault("held", "conflict" if files else ""), *files]
+            numbers += [m["task"], *m.setdefault("of", [])]
         said = {"made": False, "repository": "", "merged": [], "tasks": []} | said  # of an orbit before 0.3.0 was done
         texts.append(said["repository"])
-        numbers = [said["at"], *said["merged"], *said["tasks"], *(m["task"] for m in said["milestones"])]
+        numbers += [said["at"], *said["merged"], *said["tasks"]]
     except (OSError, ValueError, TypeError, KeyError):
         return None
     right = (

@@ -95,6 +95,50 @@ describe("the questions on Waiting for you", () => {
     expect(screen.getAllByRole("button", { name: "Answer" })).toHaveLength(1); // that of the other one
   });
 
+  it("no longer says that an agent goes on once it is answered, when it went without an answer", async () => {
+    let waiting = [question(1)];
+    fakeApi({
+      "GET /api/questions": () => ({ total: waiting.length, body: waiting }),
+      "GET /api/questions/1": () => question(1),
+    });
+    const { client } = renderApp(<Asked />);
+    expect(await screen.findByText("dev-bot goes on once you answer.")).toBeTruthy();
+    waiting = [];
+    await act(() => client.invalidateQueries({ queryKey: keys.questions }));
+    expect(await screen.findByText("It no longer waits here.")).toBeTruthy();
+    expect(screen.queryByText(/goes on once/)).toBeNull();
+  });
+
+  it("can no longer be answered once its task is in the trash, and keeps what was written", async () => {
+    let waiting = [question(1)];
+    fakeApi({
+      "GET /api/questions": () => ({ total: waiting.length, body: waiting }),
+      "GET /api/questions/1": () => ({ status: 404, body: { detail: "Not found" } }),
+    });
+    const { client } = renderApp(<Asked />);
+    const box = await screen.findByLabelText<HTMLTextAreaElement>("Answer to question 1");
+    fireEvent.change(box, { target: { value: "SQL" } });
+    waiting = [];
+    await act(() => client.invalidateQueries({ queryKey: keys.questions }));
+    expect(await screen.findByText("It no longer waits: its task is in the trash.")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Answer" }).disabled).toBe(true);
+    expect(box.value).toBe("SQL");
+  });
+
+  it("has the code of a milestone, and sends who is no admin to one", async () => {
+    let code = makeOrbitCode({ merged: [7] });
+    fakeApi({
+      "GET /api/questions": () => ({ total: 1, body: [question(1)] }),
+      "GET /api/projects/3/orbit": () => makeOrbit({ code }),
+    });
+    const { client } = renderApp(<Asked project={3} />);
+    expect(await screen.findByText("See the code of this milestone")).toBeTruthy();
+    expect(screen.getByText(/^git clone --branch orylunex\/m-7 .* milestone-7 && cd milestone-7$/)).toBeTruthy();
+    code = { ...code, copy_path: "" };
+    await act(() => client.invalidateQueries());
+    expect(await screen.findByText("An admin can get the code of this milestone.")).toBeTruthy();
+  });
+
   it("links to the files of the task, such as the plan to approve, when it has some", async () => {
     const task = { id: 8, title: "Plan approval", attachments: 2 };
     fakeApi({ "GET /api/questions": () => ({ total: 2, body: [question(1), question(2, { task })] }) });

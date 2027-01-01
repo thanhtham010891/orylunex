@@ -1,9 +1,11 @@
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 import { describeError } from "../../shared/api/errors";
+import { ApiError } from "../../shared/api/http";
 import { LIMITS, tooLong } from "../../shared/api/limits";
 import { formatDateTime, plural } from "../../shared/lib/format";
 import { blockingError } from "../../shared/api/refresh";
+import { focusIfLost } from "../../shared/lib/focus";
 import { headline } from "../../shared/lib/headline";
 import { useKept } from "../../shared/lib/useKept";
 import { QueryError, Section } from "../../shared/ui/Feedback";
@@ -52,6 +54,7 @@ export function useQuestionItems(project: number | "none"): InboxSource {
       gone,
       pane: <QuestionCard question={item} left={gone} project={project === "none" ? undefined : project} />,
     })),
+    more: questions.total - questions.items.length,
     below: <ShowMore list={questions} shown={questions.items.length} what="questions" className="p-4" />,
   };
 }
@@ -92,9 +95,10 @@ function QuestionCard({
   const send = useAnswer();
   const over = tooLong(answer, LIMITS.answer);
   // On the task, sending one's own answer takes the question away.
-  const { data: now } = useQuestion(question.id, left && !(onTask && (send.isPending || send.isSuccess)));
+  const { data: now, error: lost } = useQuestion(question.id, left && !(onTask && (send.isPending || send.isSuccess)));
   const answered = left && now?.answer != null ? now : null;
-  const disabled = !answer.trim() || !!over || send.isPending || send.isSuccess;
+  const inTrash = left && lost instanceof ApiError && lost.status === 404;
+  const disabled = inTrash || !answer.trim() || !!over || send.isPending || send.isSuccess;
   const labelId = `question-${question.id}`;
   const own = question.task.id;
   const { title, rest } = (!onTask && headline(question.question)) || { title: "", rest: question.question };
@@ -102,7 +106,10 @@ function QuestionCard({
   const asker = question.asked_by?.name ?? "an assistant";
   const named = useNamedTasks(question.question.includes("#") ? [`#${own}`, question.question] : []);
   // Once answered, the card only waits to go.
-  const guard = useUnsavedGuard(!!answer.trim() && !send.isSuccess && !answered);
+  const guard = useUnsavedGuard(
+    !!answer.trim() && !send.isSuccess && !answered,
+    "Your answer to a question is not sent, and will be lost.",
+  );
 
   function write(text: string) {
     setAnswer(text);
@@ -162,7 +169,9 @@ function QuestionCard({
         <div role="status" className="text-[13px] text-fg-2 empty:hidden">
           {answered && (
             <>
-              <p className="font-medium">Answered by {answered.answered_by?.name ?? "someone else"}</p>
+              <p ref={send.isSuccess ? focusIfLost : undefined} tabIndex={-1} className="font-medium outline-none">
+                Answered by {answered.answered_by?.name ?? "someone else"}
+              </p>
               <Markdown text={answered.answer ?? ""} />
             </>
           )}
@@ -173,7 +182,11 @@ function QuestionCard({
         <div className="flex flex-wrap items-center justify-end gap-3">
           {!onTask && !answered && (
             <span className="mr-auto text-[13px] text-muted">
-              {question.asked_by ? asker : "It"} goes on once you answer.
+              {inTrash
+                ? "It no longer waits: its task is in the trash."
+                : left && now
+                  ? "It no longer waits here."
+                  : `${question.asked_by ? asker : "It"} goes on once you answer.`}
             </span>
           )}
           {answered ? (

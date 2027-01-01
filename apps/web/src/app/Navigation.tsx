@@ -121,12 +121,7 @@ function ScopeViews({ project, folded }: { project: ProjectScope; folded: boolea
           dot={folded && path === "/waiting" && waiting > 0}
         />
       ))}
-      {own(
-        "/orbit",
-        "play",
-        "Orbit",
-        <Suspense fallback={null}>{project !== "none" && <OrbitMark project={project} />}</Suspense>,
-      )}
+      {own("/orbit", "play", "Orbit", <Suspense>{project !== "none" && <OrbitMark project={project} />}</Suspense>)}
       {own("/edit", "settings", "Settings", undefined, "Project settings")}
     </div>
   );

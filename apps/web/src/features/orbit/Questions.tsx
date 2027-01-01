@@ -48,6 +48,11 @@ const KINDS: Record<string, Kind> = {
     no: "Refuse",
     then: "If you refuse, the task is not merged. It goes back, and the work of the later milestone has to come out of its branch.",
   },
+  merge: {
+    yes: "Merge it",
+    no: "Refuse",
+    then: "If you refuse, it is not merged. You are asked again when it changes, or after Fetch now on the Orbit page.",
+  },
   tip: BRANCH,
   lost: BRANCH,
   branch: BRANCH,

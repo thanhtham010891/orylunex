@@ -20,8 +20,10 @@ _READ = 4000
 _MARGIN = 1000
 _COMMAND = 200_000
 """Characters of a command that are shown at most, and looked at beyond: masked first, then cut."""
-_IN_LINES = re.compile(r"(<<-?\s{0,9}(['\"]?)(\w{1,40})\2[^\n]*\n).*?(?:\n[ \t]*\3(?=\s|$)|\Z)", re.DOTALL)
-"""What a command writes into a file by itself, from `<<'EOF'` to `EOF`."""
+WRITTEN = "(what it writes)"
+_INTO = re.compile(r"(?<!<)<<(?!<)(-?)[ \t]*((?:\\.|'[^']*'|\"[^\"]*\"|[^\s;&|<>()'\"\\])*)")
+"""`<<'EOF'`: what follows, up to a line that is `EOF`, is no command, but what one reads."""
+_QUOTING = re.compile(r"\$(?=['\"])|['\"]|\\(?=.)")
 # Bounded, and without what comes before the word unless it is needed: an agent writes the text, and a pattern that
 # tries every split of a long one would stop the whole runner.
 _HIDDEN = "***"
@@ -59,6 +61,19 @@ def how_it_failed(content: Any) -> str:
 def _in_a_line(text: str) -> str:
     text = " ".join(text.split())
     return text if len(text) <= MAX_TEXT else f"{text[: MAX_TEXT - 1]}…"
+
+
+def _without_contents(command: str) -> str:
+    """Without what a command writes into a file by itself. When nobody can tell where that ends, all of the rest."""
+    shown, ends = list[str](), list[tuple[str, str]]()
+    for line in command.split("\n"):
+        if not ends:
+            ends = [(tabs, _QUOTING.sub("", word)) for tabs, word in _INTO.findall(line)]
+            shown += [line, WRITTEN] if ends else [line]
+        elif (line.lstrip("\t") if ends[0][0] else line) == ends[0][1] != "":
+            word = ends.pop(0)[1]
+            shown += [word, WRITTEN] if ends else [word]
+    return "\n".join(shown)
 
 
 class Steps:
@@ -121,7 +136,7 @@ class Steps:
             return ""
         if tool == "Bash":
             command = str(given.get("command", ""))[:_COMMAND]
-            return self._clean("$ " + _IN_LINES.sub(r"\1(what it writes)\n\3", command))
+            return self._clean("$ " + _without_contents(command))
         if tool in _FILES:
             return self._clean(f"{_FILES[tool]} {given.get('file_path') or given.get('notebook_path') or ''}")
         if tool in ("Glob", "Grep"):

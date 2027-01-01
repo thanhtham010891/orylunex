@@ -75,7 +75,17 @@ const REASONS: Record<string, Reason> = {
 };
 const UNKNOWN: Reason = { title: "Orbit ended by itself several times", todo: "Start again.", said: true };
 
-export const reasonOf = (code: string): Reason => REASONS[code] ?? UNKNOWN;
+const EMPTY: Reason = {
+  title: "The repository has no commit yet",
+  todo: "Then start again. Or delete the line repository under Configuration, and orbit makes a repository itself.",
+  said: true,
+};
+
+const reasonOf = (code: string): Reason => REASONS[code] ?? UNKNOWN;
+
+/** Why one stopped. */
+export const whyOf = ({ reason, about }: Pick<Orbit, "reason" | "about">): Reason =>
+  reason === "base" && about.reason === "empty" ? EMPTY : reasonOf(reason);
 
 /** `text` of what orbit sent, or nothing when it is no text. */
 export const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -136,7 +146,7 @@ export function wordsOf(orbit: Orbit): Words {
     case "forcing":
       return { look: "busy", title: "Force stopping", more: "Ending everything it started…" };
     case "off":
-      if (orbit.reason) return { look: "bad", title: "Stopped", more: reasonOf(orbit.reason).title };
+      if (orbit.reason) return { look: "bad", title: "Stopped", more: whyOf(orbit).title };
       return orbit.missing
         ? {
             look: "quiet",

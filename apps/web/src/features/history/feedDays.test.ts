@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayHeading, feedDays } from "./feedDays";
+import { dayHeading, feedDays, timeOf } from "./feedDays";
 import type { ActivityEvent } from "./types";
 
 const dev = { id: 2, name: "dev-bot", kind: "agent" as const };
@@ -54,6 +54,20 @@ describe("feedDays", () => {
     expect(folded(said(5), said(4), said(3), said(2), said(1))).toEqual([[7, "5x1 4x1 3x1", "2x1 1x1"]]);
     expect(folded(said(4), said(3), said(2), said(1))).toEqual([[7, "4x1 3x1 2x1 1x1", ""]]);
     expect(folded(said(3, "b", true), said(2), said(1, "c", true))).toEqual([[7, "2x1", "3x1 1x1"]]);
+  });
+
+  it("puts the tasks of a day in the order of the times that are shown", () => {
+    const at = (id: number, hour: string, task: number, note = false) =>
+      event(id, `2026-12-18T${hour}:00:00Z`, {
+        type: "commented",
+        changes: note ? { body: "a", note } : { body: "a" },
+        task: { id: task, title: "T" },
+      });
+    const [day] = feedDays([at(3, "12", 7, true), at(2, "11", 8), at(1, "09", 7)], "UTC");
+    expect(day?.groups.map((g) => [g.task.id, timeOf(g).slice(11, 13)])).toEqual([
+      [8, "11"],
+      [7, "09"],
+    ]);
   });
 
   it("never counts as one the changes of different values", () => {

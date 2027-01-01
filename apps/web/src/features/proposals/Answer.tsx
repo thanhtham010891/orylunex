@@ -42,7 +42,7 @@ export function Answer({
   const ended = mine ?? (now && !waits(now) ? now : gone ? proposal : undefined);
   const { error, isPending } = noting ? approve : sendBack;
   const cannot = !text.trim() || !!over || busy || (noting && !ready);
-  const guard = useUnsavedGuard(!!text.trim() && !ended);
+  const guard = useUnsavedGuard(!!text.trim() && !ended, "What you wrote to a proposal is not sent, and will be lost.");
 
   const agreed = (done: Proposal) => {
     if (done.state === "applied") toast("Approved: the changes are made");

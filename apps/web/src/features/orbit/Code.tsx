@@ -1,15 +1,18 @@
 import { type ReactNode, useState } from "react";
+import { Link } from "react-router";
 import { describeError } from "../../shared/api/errors";
 import { plural } from "../../shared/lib/format";
+import { scoped } from "../../shared/lib/projectParam";
 import { formatWhen } from "../../shared/lib/when";
 import { useNamedTasks } from "../tasks";
 import { useOrbit, useOrbitCommand } from "./api";
 import { Command } from "./Command";
+import { clone, whyHeld } from "./codeWords";
 import type { OrbitCode, OrbitMilestone } from "./types";
 import { quoted } from "./words";
 
 /** The base branch as orbit last read it, and the finished milestones that are not in it. `fetch`: looks at it now. */
-export function Code({ code, fetch }: { code: OrbitCode; fetch: ReactNode }) {
+export function Code({ project, code, fetch }: { project: number; code: OrbitCode; fetch: ReactNode }) {
   const named = useNamedTasks(code.milestones.map((m) => `#${m.task}`));
   const merged = code.merged.length;
   return (
@@ -39,24 +42,25 @@ export function Code({ code, fetch }: { code: OrbitCode; fetch: ReactNode }) {
       {code.milestones.length > 0 && (
         <section
           aria-label="Finished, not merged yet"
-          className="grid gap-3 border-t border-line px-5 py-4 max-sm:px-4"
+          className="grid grid-cols-[minmax(0,1fr)] gap-3 border-t border-line px-5 py-4 max-sm:px-4"
         >
           <div>
             <h3 className="font-semibold">Finished, not merged yet</h3>
             <p className="text-fg-2">
               {code.made
-                ? `Once it is approved, orbit merges it into ${code.branch} while it runs.`
+                ? `Orbit merges what is approved into ${code.branch} while it runs.`
                 : code.copy_path
                   ? `This code is only in orbit's own copy until you merge it into ${code.branch}.`
                   : "Ask an admin for its code."}
             </p>
           </div>
-          <ul className="grid gap-3">
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-3">
             {code.milestones.map((m) => (
-              <li key={m.task} className="grid min-w-0 gap-2">
+              <li key={m.task} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
                 <span className="min-w-0 break-words">{named(m.task)}</span>
-                {m.in_conflict && !code.copy_path && <Blocked />}
-                {code.copy_path && (!code.made || m.in_conflict) && (
+                {code.made && m.held && <p className="[overflow-wrap:anywhere] text-fg-2">{whyHeld(code, m)}</p>}
+                {m.held === "asked" && !!code.copy_path && <AnswerIt project={project} />}
+                {code.copy_path && (!code.made || byHand(m)) && (
                   <details open={code.milestones.length === 1}>
                     <summary className="mb-2 w-fit cursor-pointer font-medium text-primary">How to merge it</summary>
                     <Merging code={code} milestone={m} />
@@ -71,30 +75,28 @@ export function Code({ code, fetch }: { code: OrbitCode; fetch: ReactNode }) {
   );
 }
 
-const Mono = ({ children }: { children: string }) => (
+export const Mono = ({ children }: { children: string }) => (
   <code className="font-mono text-xs break-all text-fg">{children}</code>
 );
 
-/** A new folder with the code. Each part only after the one before: the folder may be there, with older code. */
-const clone = ({ copy_path, branch }: OrbitCode, of = branch, folder = "orbit-code") =>
-  `git clone --branch ${quoted(of)} ${quoted(copy_path)} ${folder} && cd ${folder}`;
-
 /** The commands for a milestone, by its commit: a name can move. */
 function Merging({ code, milestone }: { code: OrbitCode; milestone: OrbitMilestone }) {
-  const { task, branch, commit, base, ci, conflicts } = milestone;
+  const { task, branch, commit, base, ci, held, of } = milestone;
   if (code.made)
     return (
-      <div className="grid gap-2 text-fg-2">
-        <p className="break-words">
-          Orbit could not merge it into {code.branch}: both changed {conflicts.join(", ")}. Get the code, and merge it:
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-fg-2">
+        <p>
+          Get the code, and merge it
+          {of.length > 0 && `, which brings in the work of ${of.map((m) => `#${m}`).join(", ")} too`}:
         </p>
         <Command>{`${clone(code, code.branch, `merge-${task}`)} && git merge origin/${branch}`}</Command>
-        <p>Correct the files that git names, commit them, and give the code back:</p>
+        {held === "conflict" && <p>Correct the files that git names, and commit them.</p>}
+        <p>Then give the code back:</p>
         <Command>{`git push origin ${quoted(code.branch)}`}</Command>
       </div>
     );
   return (
-    <div className="grid gap-2 text-fg-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-fg-2">
       <p>Get it into your repository, and look at it:</p>
       <Command>
         {[
@@ -114,8 +116,13 @@ function Merging({ code, milestone }: { code: OrbitCode; milestone: OrbitMilesto
   );
 }
 
-/** For who may not see the commands. */
-const Blocked = () => <p className="text-muted">Orbit could not merge it. An admin sees how to.</p>;
+const byHand = ({ held }: OrbitMilestone) => !!held && held !== "asked";
+
+const AnswerIt = ({ project }: { project: number }) => (
+  <Link className="w-fit font-medium text-primary hover:underline" to={scoped("/waiting", project)}>
+    Answer it
+  </Link>
+);
 
 /** The commands for the code of a milestone, where it is spoken of elsewhere; nothing when orbit does not know
  * it. */
@@ -131,20 +138,24 @@ export function MilestoneCode({ project, task }: { project: number; task: number
   if (data?.away) return <p className="text-muted">The orbit service does not answer, so its code is not shown.</p>;
   if (code?.merged.includes(task)) return <p className="font-medium text-success">Merged into {code.branch}.</p>;
   if (!code || !milestone) return null;
-  if (code.made && !milestone.in_conflict)
-    return <p className="text-fg-2">Once it is approved, orbit merges its code into {code.branch} while it runs.</p>;
-  if (code.made && !code.copy_path) return <Blocked />;
+  if (code.made && !(byHand(milestone) && code.copy_path))
+    return (
+      <p className="[overflow-wrap:anywhere] text-fg-2">
+        {whyHeld(code, milestone) || `Once it is approved, orbit merges its code into ${code.branch} while it runs.`}
+      </p>
+    );
   if (!code.copy_path) return <p className="text-muted">Ask an admin for its code.</p>;
   const works = data.doing === "running" || data.doing === "waiting";
   const looking = command.isPending || (asked === code.at && !data.unread.since);
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
       {!code.made && (
         <p className="text-fg-2">
           Approve says that the milestone is done. It changes nothing in your repository: you merge the code yourself,
           before or after.
         </p>
       )}
+      {code.made && <p className="[overflow-wrap:anywhere] text-fg-2">{whyHeld(code, milestone)}</p>}
       <Merging code={code} milestone={milestone} />
       {!works && <p className="text-muted">Start orbit to have it look whether the code is merged.</p>}
       {works && (
@@ -169,34 +180,5 @@ export function MilestoneCode({ project, task }: { project: number; task: number
         </div>
       )}
     </div>
-  );
-}
-
-/** Under what an agent asks about a task: how to get its code, for an admin. */
-export function TaskCode({ project, task }: { project: number; task: number }) {
-  const code = useOrbit(project, { watched: false }).data?.code;
-  if (!code?.copy_path || !code.tasks.includes(task)) return null;
-  return (
-    <details className="mb-2 text-[13px]">
-      <summary className="w-fit cursor-pointer font-medium text-primary">See the code of this task</summary>
-      <div className="mt-2 grid gap-2 text-fg-2">
-        <p>In a terminal on the machine of Orylunex, this makes a folder with the code as the team left it:</p>
-        <Command>{clone(code, `orylunex/task-${task}`, `task-${task}`)}</Command>
-      </div>
-    </details>
-  );
-}
-
-/** For who deletes a project: what orbit leaves on the machine, and what is nowhere else. */
-export function LeftBehind({ project }: { project: number }) {
-  const code = useOrbit(project, { watched: false }).data?.code;
-  if (!code?.copy_path) return null;
-  const only = code.milestones.map((m) => `#${m.task}`).join(", ");
-  return (
-    <p className="mb-5 text-[13px] break-words text-fg-2">
-      Orbit&apos;s copy of its code stays in <Mono>{code.copy_path.replace(/\/repository$/, "")}</Mono> until you delete
-      that folder.
-      {only && ` The code of ${only} is only there: merge it first if you need it.`}
-    </p>
   );
 }

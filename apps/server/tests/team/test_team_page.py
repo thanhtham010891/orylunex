@@ -327,8 +327,8 @@ def test_the_tasks_of_a_deleted_project_are_not_home_s(services, agent_of):
 
 
 def test_an_agent_of_another_project_is_not_listed(services, agent_of):
-    agent_of("doors-pm")
+    agent_of("shop-pm")
     project = services.projects.add("Site")
-    assert "doors-pm" in by_name(services.team.members())
-    assert "doors-pm" not in by_name(services.team.members(project.id))
-    assert "doors-pm" not in by_name(services.team.members(None))
+    assert "shop-pm" in by_name(services.team.members())
+    assert "shop-pm" not in by_name(services.team.members(project.id))
+    assert "shop-pm" not in by_name(services.team.members(None))

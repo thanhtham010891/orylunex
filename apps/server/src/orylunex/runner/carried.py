@@ -34,7 +34,7 @@ class Carried:
         state, unreadable = self._store.load(keeps_no=True)
         if old and set(old.tips) - set(state.tips):
             raise TeamEndsError(
-                f"a team worked for this project in a terminal too, and its branches are in {self._team.repository}."
+                f"a team worked for this project in a terminal too, and its branches are in {old.repository}."
                 f" Merge what you want to keep, move {self._file} away, then start again",
                 "state",
             )

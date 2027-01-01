@@ -58,9 +58,13 @@ def clean_branch(value: str) -> str:
         or value.startswith(("/", ".", "-"))
         or value.endswith(("/", ".", ".lock"))
         or "/." in value
+        or f"{value}/".startswith("orylunex/")  # the branches of the team
     )
     if wrong:
-        raise InvalidError(f"The base branch is 1-{MAX_BRANCH} letters, digits, '.', '_', '/' or '-', as git allows")
+        raise InvalidError(
+            f"The base branch is 1-{MAX_BRANCH} letters, digits, '.', '_', '/' or '-', as git allows,"
+            " and is not orylunex, nor begins with orylunex/"
+        )
     return value
 
 

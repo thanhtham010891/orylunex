@@ -43,7 +43,7 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
   const stopped = orbit.doing === "off" && orbit.reason !== "";
   const on = orbit.doing !== "off";
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <section aria-label="State" className="card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3.5 px-5 py-4.5 max-sm:px-4">
           <div
@@ -99,6 +99,7 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
       <AtWork project={project} orbit={orbit} />
       {orbit.code && (
         <Code
+          project={project}
           code={orbit.code}
           fetch={
             admin &&

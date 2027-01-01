@@ -16,7 +16,10 @@ export interface FeedGroup {
   rest: RepeatedEvent[];
 }
 
-/** The tasks of one day (YYYY-MM-DD in the browser's time zone, like the times shown), the last changed first. */
+/** When it is shown to have happened: its last event, but for notes, which are folded. */
+export const timeOf = ({ shown, rest }: FeedGroup): string => (shown[0] ?? rest[0])?.event.created_at ?? "";
+
+/** The tasks of one day (YYYY-MM-DD in the browser's time zone, like the times shown), by `timeOf`, the last first. */
 export interface FeedDay {
   day: string;
   groups: FeedGroup[];
@@ -50,7 +53,7 @@ function grouped(all: ActivityEvent[]): RepeatedEvent[] {
 }
 
 /** The feed, newest first, by day, and in a day by task: what older pages bring of it goes below what is shown, or is
- * only counted, so nothing moves. */
+ * only counted. */
 export function feedDays(events: ActivityEvent[], timeZone = browserTimeZone()): FeedDay[] {
   const days = new Map<string, Map<number, ActivityEvent[]>>();
   // One formatter for every event ("en-CA" writes YYYY-MM-DD): making one is far dearer than using it.
@@ -62,15 +65,17 @@ export function feedDays(events: ActivityEvent[], timeZone = browserTimeZone()):
   }
   return [...days].map(([day, tasks]) => ({
     day,
-    groups: [...tasks.values()].flatMap((of) => {
-      const [first] = of;
-      if (!first) return [];
-      const all = grouped(of);
-      const said = all.filter(({ event }) => !isNote(event));
-      // One line to open in place of one line saves nothing.
-      const shown = said.slice(0, all.length === AT_ONCE + 1 && said.length === all.length ? AT_ONCE + 1 : AT_ONCE);
-      return [{ task: first.task, shown, rest: all.filter((e) => !shown.includes(e)) }];
-    }),
+    groups: [...tasks.values()]
+      .flatMap((of) => {
+        const [first] = of;
+        if (!first) return [];
+        const all = grouped(of);
+        const said = all.filter(({ event }) => !isNote(event));
+        // One line to open in place of one line saves nothing.
+        const shown = said.slice(0, all.length === AT_ONCE + 1 && said.length === all.length ? AT_ONCE + 1 : AT_ONCE);
+        return [{ task: first.task, shown, rest: all.filter((e) => !shown.includes(e)) }];
+      })
+      .sort((a, b) => timeOf(b).localeCompare(timeOf(a))),
   }));
 }
 

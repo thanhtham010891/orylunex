@@ -1,14 +1,13 @@
-import { Fragment, memo, type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import { plural } from "../../shared/lib/format";
 import { Icon } from "../../shared/ui/Icon";
 import { useNamedTasks } from "../tasks";
 import { type LogEntry, logEntries, type LogSession, sessionKeys } from "./logEntries";
 import { clock, iso, newDay, shortClock } from "./logText";
+import { Failed, OnlyTask, Step } from "./LogStep";
 import type { LogLine, LogPage, LogRun } from "./types";
 import { type LogFilter, useEarlierLines } from "./useOrbitLog";
 
-/** Characters of a step that two lines hold, about: more of them are folded. */
-const TWO_LINES = 160;
 const STEPS_FIRST = 5;
 
 interface LinesProps {
@@ -62,7 +61,7 @@ export function LogLines({ part, run, page, live, following, onTask }: LinesProp
             <Fragment key={`${entry.kind} ${keysNow.get(entry.place) ?? entry.place}`}>
               {date && <li className="border-t border-line pt-3 pb-1 text-xs font-medium text-muted">{date}</li>}
               {entry.kind === "line" ? (
-                <Alone line={entry.line} name={name} by={run.by} />
+                <Alone line={entry.line} name={name} by={run.by} onTask={filter.errors ? onTask : undefined} />
               ) : (
                 <Session
                   session={entry}
@@ -101,8 +100,19 @@ const Time = ({ at }: { at: number }) => (
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What orbit says of itself, or what somebody did with it. */
-function Alone({ line, name, by }: { line: LogLine; name: ReactNode; by: string }) {
-  const { at, who, text, then, bad, step, failed, how } = line;
+function Alone({
+  line,
+  name,
+  by,
+  onTask,
+}: {
+  line: LogLine;
+  name: ReactNode;
+  by: string;
+  /** Opens all of its task: for an error, which shows alone. */
+  onTask?: (task: number) => void;
+}) {
+  const { at, who, task, text, then, bad, step, failed, how } = line;
   return (
     <li
       data-place={line.place}
@@ -120,6 +130,7 @@ function Alone({ line, name, by }: { line: LogLine; name: ReactNode; by: string 
         {who && name && <span className="text-fg-2"> · {name}</span>}
         {failed && <Failed how={how} />}
         {then && <span className="block text-[13px] text-fg-2">{then}</span>}
+        {onTask && typeof task === "number" && <OnlyTask task={task} onTask={onTask} />}
       </div>
     </li>
   );
@@ -201,62 +212,10 @@ function Session({ session, name, begun, live, onTask, onRead }: SessionProps) {
                 {plural(inside.length - shown.length, "earlier step")}
               </button>
             )}
-            {task !== undefined && (
-              <button
-                type="button"
-                className="cursor-pointer font-medium text-primary hover:underline"
-                onClick={() => onTask(task)}
-              >
-                Only this task
-              </button>
-            )}
+            {task !== undefined && <OnlyTask task={task} onTask={onTask} />}
           </p>
         </div>
       )}
     </li>
-  );
-}
-
-const Failed = ({ how }: { how: string }) => (
-  <span className="block font-sans text-[13px] text-muted">Did not work{how && `: ${how}`}</span>
-);
-
-const Step = /* @__PURE__ */ memo(function Step({ line }: { line: LogLine }) {
-  const { at, text, then, bad, step, failed, how } = line;
-  return (
-    <li
-      data-place={line.place}
-      className="grid grid-cols-[4rem_minmax(0,1fr)] items-baseline gap-x-2.5 py-0.5 text-[13px] max-sm:grid-cols-1"
-    >
-      <time dateTime={iso(at)} className="font-mono text-xs text-muted tabular-nums">
-        {clock(at)}
-      </time>
-      <div
-        className={`min-w-0 break-words whitespace-pre-wrap ${bad ? "text-danger" : "text-fg-2"} ${step ? "font-mono text-xs" : ""}`}
-      >
-        {bad && <span className="sr-only">Error: </span>}
-        {step && (text.length > TWO_LINES || text.includes("\n")) ? <Folded text={text} /> : text}
-        {failed && <Failed how={how} />}
-        {then && <span className="block text-xs text-fg-2">{then}</span>}
-      </div>
-    </li>
-  );
-});
-
-/** A long step: two lines of it, and all once it is clicked. */
-function Folded({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <button
-      type="button"
-      aria-expanded={open}
-      title={open ? undefined : "Show all of it"}
-      className={`w-full cursor-pointer text-left break-words whitespace-pre-wrap hover:text-fg select-text ${open ? "" : "line-clamp-2"}`}
-      onClick={() => {
-        if (!getSelection()?.toString()) setOpen(!open); // else a part of it was marked, to be copied
-      }}
-    >
-      {text}
-    </button>
   );
 }

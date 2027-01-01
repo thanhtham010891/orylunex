@@ -2635,8 +2635,10 @@ export interface components {
     /**
      * MilestoneOut
      * @description A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of
-     *     a CI that it changes, which run once it is pushed. `conflicts`: the files that kept orbit from merging it into a
-     *     repository that it made, for admins; `in_conflict`, whether there are any.
+     *     a CI that it changes, which run once it is pushed. `held`: why orbit did not merge it once it was approved,
+     *     into a repository that it made: a `conflict`, in the files `conflicts`, which admins alone get; work of `earlier`
+     *     milestones, `of`, that nobody approved, or, `behind`, that stay out themselves; `undone`: it was merged and taken
+     *     out again; an admin is `asked`, or `refused` it; `failed`: the log says why.
      */
     MilestoneOut: {
       /** Base */
@@ -2649,8 +2651,13 @@ export interface components {
       commit: string;
       /** Conflicts */
       conflicts: string[];
-      /** In Conflict */
-      in_conflict: boolean;
+      /**
+       * Held
+       * @enum {string}
+       */
+      held: "" | "conflict" | "earlier" | "behind" | "undone" | "asked" | "refused" | "failed";
+      /** Of */
+      of: number[];
       /** Task */
       task: number;
     };

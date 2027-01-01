@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Command } from "./Command";
 import type { Decided, Orbit } from "./types";
-import { quoted, reasonOf, textOf } from "./words";
+import { quoted, textOf, whyOf } from "./words";
 
 interface Props {
   orbit: Orbit;
@@ -16,7 +16,7 @@ export function Stopped({ orbit, busy, onStart }: Props) {
     return <OwnRepository orbit={orbit} busy={busy} onStart={onStart} />;
   if (orbit.reason === "folder") return <AnotherFolder orbit={orbit} busy={busy} onStart={onStart} />;
   if (orbit.reason === "branches") return <MissingBranches orbit={orbit} busy={busy} onStart={onStart} />;
-  const { todo, said } = reasonOf(orbit.reason);
+  const { todo, said } = whyOf(orbit);
   const why = said ? textOf(orbit.about.why) : "";
   if (!why && !todo) return null;
   return (
@@ -40,6 +40,19 @@ const Path = ({ children }: { children: string }) => (
 /** Orbit made the repository, or is to go on without the one that was named; `gone`: what it made is not there. */
 function OwnRepository({ orbit, busy, onStart }: Props) {
   const gone = orbit.about.gone === true;
+  const was = textOf(orbit.about.was);
+  if (gone && was !== textOf(orbit.about.now))
+    return (
+      <Box>
+        <p>
+          The team worked on <Path>{was}</Path> before, and orbit has no copy of it. The configuration names no
+          repository now. Name that one under Configuration to go on with it, or begin anew with an empty one.
+        </p>
+        <button type="button" className="btn w-fit" disabled={busy} onClick={() => onStart({ folder: "new" })}>
+          Begin anew
+        </button>
+      </Box>
+    );
   return (
     <Box>
       {gone ? (

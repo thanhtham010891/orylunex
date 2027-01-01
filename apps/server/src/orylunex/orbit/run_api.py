@@ -39,8 +39,10 @@ class UsageOut(ResponseModel):
 
 class MilestoneOut(ResponseModel):
     """A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of
-    a CI that it changes, which run once it is pushed. `conflicts`: the files that kept orbit from merging it into a
-    repository that it made, for admins; `in_conflict`, whether there are any."""
+    a CI that it changes, which run once it is pushed. `held`: why orbit did not merge it once it was approved,
+    into a repository that it made: a `conflict`, in the files `conflicts`, which admins alone get; work of `earlier`
+    milestones, `of`, that nobody approved, or, `behind`, that stay out themselves; `undone`: it was merged and taken
+    out again; an admin is `asked`, or `refused` it; `failed`: the log says why."""
 
     task: int
     branch: str
@@ -48,7 +50,8 @@ class MilestoneOut(ResponseModel):
     base: str
     ci: list[str]
     conflicts: list[str]
-    in_conflict: bool
+    held: Literal["", "conflict", "earlier", "behind", "undone", "asked", "refused", "failed"]
+    of: list[int]
 
 
 class CodeOut(ResponseModel):
@@ -107,7 +110,7 @@ class StartIn(StrictBody):
 def _code(said: dict[str, Any] | None, *, admin: bool) -> dict[str, Any] | None:
     if said is None:
         return None
-    milestones = [m | {"in_conflict": bool(m["conflicts"])} for m in said["milestones"]]
+    milestones = said["milestones"]
     if not admin:
         milestones = [m | {"commit": "", "base": "", "ci": [], "conflicts": []} for m in milestones]
     base = {k: said[k] for k in ("branch", "commit", "at", "made", "merged", "tasks")}

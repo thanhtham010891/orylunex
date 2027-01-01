@@ -89,6 +89,8 @@ class Workspace:
         said = self._decided.get("folder")
         if gone and said != NEW:  # its code was nowhere else
             words = f"the repository that orbit made is not there any more: {now}"
+            if Path(was).resolve() != now.resolve():
+                words = f"the team worked on {was} before, and orbit has no copy of it"
             raise TeamEndsError(words, "folder", was=was, now=str(now), made=True, gone=True)
         if said == SAME:
             return state

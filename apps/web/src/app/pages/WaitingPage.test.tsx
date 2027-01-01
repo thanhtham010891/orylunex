@@ -247,6 +247,25 @@ describe("the proposals on Waiting for you", () => {
     expect(within(all ?? document.body).getByText("To do")).toBeTruthy();
   });
 
+  it("approve no milestone before its tasks are on screen", async () => {
+    const of = makeProposal({ tool: "update_tasks", milestones: [7], tasks: [{ id: 7, title: "M1" }] });
+    let read = () => {};
+    const led = new Promise<void>((resolve) => (read = resolve));
+    open(() => [of], {
+      "GET /api/proposals/1": () => makeDetail(of),
+      "GET /api/tasks/7/dependencies": async () => {
+        await led;
+        return { blocked_by: [makeTask({ id: 9, title: "Filter" })], blocking: [] };
+      },
+    });
+    expect(await screen.findByText("Loading its tasks")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Loading what would change")).toBeNull());
+    expect((await button("Approve")).disabled).toBe(true);
+    read();
+    expect(await screen.findByText("Filter")).toBeTruthy();
+    expect((await button("Approve")).disabled).toBe(false);
+  });
+
   it("show another description of the project beside the one it has", async () => {
     const of = makeProposal({ tool: "set_brief" });
     const fields = [{ name: "description", before: "A list", after: "A list with **colours**" }];

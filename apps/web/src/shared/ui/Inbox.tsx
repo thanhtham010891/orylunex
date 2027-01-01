@@ -21,14 +21,17 @@ export interface InboxSource {
   isLoading: boolean;
   error: unknown;
   items: InboxItem[];
+  /** How many more wait that are not loaded. */
+  more?: number;
   below?: ReactNode;
 }
 
 /**
  * What waits, as a list beside the one that is open; on a phone, one or the other. One that was opened stays as it was
- * left, with what was written in it, while others are looked at. `below`: at the end of the list.
+ * left, with what was written in it, while others are looked at. `more`: how many
+ * wait that are not loaded. `below`: at the end of the list.
  */
-export function Inbox({ items, below }: { items: InboxItem[]; below?: ReactNode }) {
+export function Inbox({ items, more = 0, below }: { items: InboxItem[]; more?: number; below?: ReactNode }) {
   // Never another one by itself: it would come under a pointer that was about to answer this one.
   const [first] = useState(() => (items.find((i) => !i.gone) ?? items[0])?.key);
   const [picked, setPicked] = useState<string>();
@@ -52,7 +55,7 @@ export function Inbox({ items, below }: { items: InboxItem[]; below?: ReactNode 
     setPicked(key);
   }
 
-  const waiting = items.filter((i) => !i.gone).length;
+  const waiting = items.filter((i) => !i.gone).length + more;
   return (
     <div className="lg:grid lg:rounded-xl lg:border lg:border-line lg:bg-surface lg:shadow-xs lg:min-h-[560px] lg:grid-cols-[320px_minmax(0,1fr)] lg:overflow-hidden">
       <div

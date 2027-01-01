@@ -78,7 +78,8 @@ def test_a_long_command_is_cut(steps):
 
 
 @pytest.mark.parametrize(
-    "text", ["token" * 800, "a" * 4000, "-" * 4000, "--token-" * 500, "token " * 700, "://:" * 1000]
+    "text",
+    ["token" * 800, "a" * 4000, "-" * 4000, "--token-" * 500, "token " * 700, "://:" * 1000, ("<<" + "a" * 40) * 4000],
 )
 def test_no_command_keeps_the_masking_busy(steps, text):
     """It holds every thread of the runner while it works."""
@@ -166,9 +167,14 @@ def test_a_secret_at_the_cut_and_what_a_command_writes_into_a_file_are_not_shown
             "x" * 3970 + ' password="hunter2 is my long pass ' + "y" * 3000 + '"',
             "cat > key.pem <<'EOF' && ls\n-----BEGIN KEY-----\nhunter2\nEOF\nls key.pem",
             "cat > key.pem <<EOF\nhunter2, and no end",
+            'cat <<-A <<"B"\nhunter2\n\tA\nA hunter2\nB\ngrep x <<< yes\nls',
+            "cat <<\\EOF\nhunter2\nEOF\ncat <<'END-KEY'\nhunter2\nEND-KEY\ncat <<$'E.F'\nE.F hunter2\nE.F\nls",
+            "cat <<\nhunter2",
         )
     ):
         steps.read(used("Bash", str(n), command=command))
         steps.read(ended(str(n)))
     assert not any("oryl_" in text or "hunter2" in text for text in told) and len(told[0]) <= 4001
     assert told[2] == "$ cat > key.pem <<'EOF' && ls\n(what it writes)\nEOF\nls key.pem"
+    assert told[5].endswith("E.F\nls")
+    assert told[4] == '$ cat <<-A <<"B"\n(what it writes)\nA\n(what it writes)\nB\ngrep x <<< yes\nls'

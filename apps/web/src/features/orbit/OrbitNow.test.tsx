@@ -4,6 +4,7 @@ import { keys } from "../../shared/api/keys";
 import { nowMs } from "../../shared/lib/orgDate";
 import { fakeApi, renderApp } from "../../shared/test/render";
 import { useOrbit } from "./api";
+import { LeftBehind } from "./CodeElsewhere";
 import { OrbitNow } from "./OrbitNow";
 import { makeOrbit, makeOrbitCode } from "./testing";
 import type { Orbit } from "./types";
@@ -166,6 +167,12 @@ describe("what orbit does now", () => {
     expect(screen.queryByText(/then start again/) !== null).toBe(admin);
   });
 
+  it("tells a repository without a commit from one without the branch", () => {
+    show({ reason: "base", about: { reason: "empty", why: "the repository has no commit yet" } });
+    expect(screen.getByText("The repository has no commit yet")).toBeTruthy();
+    expect(screen.queryByText(/base branch/)).toBeNull();
+  });
+
   it("knows no reason it was not told of, and still says something", () => {
     show({ reason: "something new" });
     expect(screen.getByText("Orbit ended by itself several times")).toBeTruthy();
@@ -183,9 +190,11 @@ describe("what orbit does now", () => {
     const sent = show({ reason: "folder", about });
     press("Go on with this code");
     await waitFor(() => expect(sent()).toEqual([["start", { folder: "same" }]]));
-    show({ reason: "folder", about: { ...about, gone: true } });
+    show({ reason: "folder", about: { ...about, was: "/mine", gone: true } });
     expect(screen.getByText(/is not in/).textContent).toContain("/mine");
     expect(screen.getByRole("button", { name: "It is back, go on" })).toBeTruthy();
+    show({ reason: "folder", about: { ...about, gone: true } });
+    expect(screen.getByText(/orbit has no copy of it/).textContent).toContain("/old/shop");
   });
 
   it("goes on without branches, with their commits and what was decided before", async () => {
@@ -212,18 +221,33 @@ describe("what orbit does now", () => {
     show({ code: { ...CODE, made: true } });
     expect(await screen.findByText("Pay by card")).toBeTruthy();
     expect(screen.getByText(/^git clone --branch main \/home\/me/)).toBeTruthy();
-    expect(screen.getByText("Once it is approved, orbit merges it into main while it runs.")).toBeTruthy();
+    expect(screen.getByText("Orbit merges what is approved into main while it runs.")).toBeTruthy();
     expect(screen.queryByText("How to merge it")).toBeNull();
     const [milestone] = CODE.milestones;
     show({
       code: {
         ...CODE,
         made: true,
-        milestones: milestone ? [{ ...milestone, conflicts: ["a.ts"], in_conflict: true }] : [],
+        milestones: milestone ? [{ ...milestone, conflicts: ["a.ts"], held: "conflict" }] : [],
       },
     });
     expect(await screen.findByText(/both changed a\.ts/)).toBeTruthy();
     expect(screen.getByText("git push origin main")).toBeTruthy();
+  });
+
+  it.each([
+    ["earlier", /holds work of #11, which nobody approved/, true],
+    ["behind", /which is not merged either/, true],
+    ["failed", /The log says why/, true],
+    ["undone", /taken out again/, true],
+    ["refused", /An admin refused/, true],
+    ["asked", /an admin has to answer/, false],
+  ] as const)("says why orbit does not merge an approved milestone: %s", async (held, words, byHand) => {
+    const milestones = CODE.milestones.map((m) => ({ ...m, held, of: [11] }));
+    show({ code: { ...CODE, made: true, milestones } });
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.queryByText("How to merge it") !== null).toBe(byHand);
+    expect(screen.queryByRole("link", { name: "Answer it" }) !== null).toBe(!byHand);
   });
 
   it("names a member the milestone, and sends them to an admin for its code", () => {
@@ -257,6 +281,24 @@ describe("what orbit does now", () => {
     press("Start");
     expect((await screen.findByRole("alert")).textContent).toContain("The project has no PM agent.");
   });
+});
+
+it("says before a project is deleted that the code is nowhere else, when orbit made the repository", async () => {
+  let made = true;
+  fakeApi({ "GET /api/projects/3/orbit": () => makeOrbit({ code: makeOrbitCode({ made }) }) });
+  const { client } = renderApp(<LeftBehind project={3} />);
+  expect((await screen.findByText(/its code is only in/)).textContent).toContain("/home/me/.orylunex-workspaces/3.");
+  expect(screen.getByText(/^git clone --branch main /)).toBeTruthy();
+  expect(screen.getByText(/The code of #12 is not in main/).textContent).toContain("origin/orylunex/m-12");
+  made = false;
+  await act(() => client.invalidateQueries());
+  expect((await screen.findByText(/copy of its code stays in/)).textContent).toContain("The code of #12 is only there");
+});
+
+it("says before a project is deleted that orbit may have its code, when it does not answer", async () => {
+  fakeApi({ "GET /api/projects/3/orbit": () => makeOrbit({ away: "away" }) });
+  renderApp(<LeftBehind project={3} />);
+  expect((await screen.findByText(/Orbit does not answer/)).textContent).toContain("~/.orylunex-workspaces/3");
 });
 
 it("quotes a path for a terminal", () => {
