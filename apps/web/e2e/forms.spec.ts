@@ -92,11 +92,9 @@ test("ticking a step of the description saves it", async ({ page, request }) => 
   const draft = page.getByRole("checkbox", { name: "Draft" });
   await draft.click(); // not check(): the box changes once the server has saved the text
   await expect(draft).toBeChecked();
-  await page.getByRole("tab", { name: /^Activity/ }).click(); // the history is a tab next to the description
-  await expect(page).toHaveURL(new RegExp(`/tasks/${id}#activity$`));
-  await expect(page.getByText("Updated the description")).toBeVisible();
-  await page.reload(); // the hash opens the same tab
-  await expect(page.getByRole("tab", { name: /^Activity/ })).toHaveAttribute("aria-selected", "true");
+  await page.goto(`/tasks/${id}#activity`); // as the Activity page links to a change
+  await expect(page.getByRole("button", { name: "All changes" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("changed the description")).toBeVisible();
   const saved = (await (await request.get(`/api/tasks/${id}`)).json()) as { description: string; version: number };
   expect(saved).toMatchObject({ description: "## Plan\n\n- [x] Outline\n- [x] Draft", version: 2 });
 
@@ -129,27 +127,30 @@ test("a description mentions a task typed after #, and that task lists it", asyn
   ).toBeVisible();
 });
 
-test("a comment goes under the tabs, and the Activity tab keeps the changes only", async ({ page, request }) => {
+test("a comment goes into the history, which shows each change only when asked", async ({ page, request }) => {
   const { id } = (await (await request.post("/api/tasks", { data: { title: `Talk ${Date.now()}` } })).json()) as {
     id: number;
   };
   await page.goto(`/tasks/${id}`);
-  const comments = page.getByRole("region", { name: "Comments" });
+  const comments = page.getByRole("region", { name: "History" });
   await comments.getByLabel("Comment").fill("Ship it **today**");
   await comments.getByRole("button", { name: "Comment" }).click();
   // In the list: the text leaves the field a moment after the comment shows.
   await expect(comments.getByRole("listitem").getByText("today")).toBeVisible();
 
-  await page.getByRole("tab", { name: /^Activity/ }).click();
-  const activity = page.getByRole("tabpanel", { name: /^Activity/ });
-  await expect(activity.getByText("Created the task")).toBeVisible();
-  await expect(activity.getByText("Commented")).toHaveCount(0);
+  await request.post(`/api/tasks/${id}/comments`, { data: { body: "Later" } });
+  await request.patch(`/api/tasks/${id}`, { data: { priority: "high", version: 1 } });
+  await page.reload();
+  await expect(comments.getByText("created the task")).toBeVisible();
+  await expect(comments.getByText(/^changed the priority/)).toHaveCount(0);
+  await comments.getByRole("button", { name: "All changes" }).click();
+  await expect(comments.getByText(/^changed the priority/)).toBeVisible();
   await page.getByRole("tab", { name: /^Attachments/ }).click();
   await expect(page).toHaveURL(new RegExp(`/tasks/${id}#attachments$`));
 });
 
-// A link to a comment scrolls to the Comments, also when the task is cached and its page shows at once.
-test("a link to a comment scrolls to the Comments of a task already seen", async ({ page, request }) => {
+// A link to a comment scrolls to the history, also when the task is cached and its page shows at once.
+test("a link to a comment scrolls to the history of a task already seen", async ({ page, request }) => {
   const title = `Long ${Date.now()}`;
   const description = Array.from({ length: 80 }, (_, i) => `Line ${i + 1}`).join("\n\n");
   const { id } = (await (await request.post("/api/tasks", { data: { title, description } })).json()) as {
@@ -162,7 +163,7 @@ test("a link to a comment scrolls to the Comments of a task already seen", async
   await page.getByRole("navigation", { name: "Home" }).getByRole("link", { name: "Activity" }).click();
   await page.locator(`a[href="/tasks/${id}#comments"]`).first().click();
   await expect(page).toHaveURL(new RegExp(`/tasks/${id}#comments$`));
-  await expect(page.getByRole("region", { name: "Comments" })).toBeInViewport();
+  await expect(page.getByRole("region", { name: "History" })).toBeInViewport();
 });
 
 test("a comment mentions a task typed after #, and shows it by its title", async ({ page, request }) => {
@@ -174,7 +175,7 @@ test("a comment mentions a task typed after #, and shows it by its title", async
     id: number;
   };
   await page.goto(`/tasks/${id}`);
-  const comments = page.getByRole("region", { name: "Comments" });
+  const comments = page.getByRole("region", { name: "History" });
   const box = comments.getByLabel("Comment");
   await box.fill("Blocked by #");
   await box.pressSequentially(`Named ${stamp}`.slice(0, 5));

@@ -35,6 +35,7 @@ UI_ROUTES = (
     "/projects/{project_id}/tasks",
     "/projects/{project_id}/edit",
     "/projects/{project_id}/orbit",
+    "/proposals/{proposal_id}",
     "/schedules",
     "/schedules/new",
     "/schedules/{schedule_id}",

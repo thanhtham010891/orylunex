@@ -48,6 +48,9 @@ class ReleaseTaskInput(StrictBody):
 class AddCommentInput(StrictBody):
     id: Annotated[TaskRef, Field(description="The task")]
     body: Annotated[StrictStr, Field(min_length=1, max_length=MAX_COMMENT_LENGTH, description="Markdown")]
+    note: Annotated[
+        StrictBool, Field(description="True for what only your own next session has to know: people see it folded")
+    ] = False
 
 
 class MyWorkInput(StrictBody):
@@ -252,7 +255,7 @@ class Team:
 
     def add_comment(self, data: AddCommentInput) -> dict[str, Any]:
         with about(f"task {data.id}"):
-            self._a.writes.comment(data.id, data.body)
+            self._a.writes.comment(data.id, data.body, note=data.note)
         return {"commented": True}
 
     def reading_tools(self) -> list[Tool[Any]]:

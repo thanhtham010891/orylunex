@@ -29,7 +29,6 @@ describe("TaskDetailPage", () => {
       "/api/tasks/3",
       "/api/tasks/3/attachments",
       "/api/tasks/3/history",
-      "/api/tasks/3/history",
       "/api/tasks/3/mentions",
     ]);
   });
@@ -508,20 +507,18 @@ describe("TaskDetailPage", () => {
     expect(calls.some((c) => c.path.endsWith("/dependencies"))).toBe(false);
   });
 
-  it("shows its tabs in order, and opens the one the URL's hash names", async () => {
+  it("shows its tabs in order, opens the one the URL's hash names, and its history under them", async () => {
     fakeApi({ ...quiet, "GET /api/tasks/3": () => ({ body: makeTask({ id: 3, title: "Write the report" }) }) });
-    renderApp(<TaskDetailPage />, { route: "/tasks/3#activity", path: "/tasks/:taskId" });
+    renderApp(<TaskDetailPage />, { route: "/tasks/3#attachments", path: "/tasks/:taskId" });
     await screen.findByRole("tablist", { name: "Task details" });
     const selected = pageTabs().getByRole("tab", { selected: true });
-    expect(selected.textContent).toMatch(/^Activity/);
+    expect(selected.textContent).toMatch(/^Attachments/);
     expect(
       pageTabs()
         .getAllByRole("tab")
         .map((t) => t.textContent?.replace(/\d+$/, "")),
-    ).toEqual(["Description", "Links", "Attachments", "Activity"]);
-    // The conversation is under the tabs, not in one of them.
-    const comments = screen.getByRole("heading", { name: "Comments" });
-    expect(comments.closest("[role=tabpanel]")).toBeNull();
+    ).toEqual(["Description", "Links", "Attachments"]);
+    expect(screen.getByRole("heading", { name: "History" }).closest("[role=tabpanel]")).toBeNull();
   });
 
   it("opens the Attachments tab when a file is dragged over the page, and ignores one dropped elsewhere", async () => {

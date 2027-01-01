@@ -246,8 +246,7 @@ test("a task's page fits a phone with a long project name, and its shown tab is 
   // Loaded again, so the counts of the tabs come after the tab the address names is shown.
   await expect(page.getByRole("tab", { name: "Attachments 1" })).toBeVisible();
   await page.goto("about:blank");
-  await page.goto(`/tasks/${task.id}#activity`);
-  await expect(page.getByRole("tab", { name: "Attachments 1" })).toBeAttached();
-  await expect(page.getByRole("tab", { name: /^Activity \d/ })).toBeInViewport({ ratio: 0.99 });
+  await page.goto(`/tasks/${task.id}#attachments`);
+  await expect(page.getByRole("tab", { name: "Attachments 1" })).toBeInViewport({ ratio: 0.99 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 });

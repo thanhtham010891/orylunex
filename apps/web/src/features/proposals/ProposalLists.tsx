@@ -3,44 +3,42 @@ import { Link, useLocation } from "react-router";
 import { blockingError } from "../../shared/api/refresh";
 import { type Kept, useKept } from "../../shared/lib/useKept";
 import { QueryError, Section } from "../../shared/ui/Feedback";
+import type { InboxSource } from "../../shared/ui/Inbox";
 import { useProjectProposals, useProposalsForPeople, useTaskProposals } from "./api";
-import { proposes, waits } from "./describe";
+import { ofMilestone, proposes, titled, waits } from "./describe";
 import { ProposalCard } from "./ProposalCard";
 import type { ProjectOfProposals, Proposal } from "./types";
 
-/** How many show at once what they would change, where they are the matter: the server tries each one to say it. */
-const OPENED = 3;
+const Paused = () => (
+  <p className="mb-3 text-[13px] text-warning">
+    The agents are paused: to approve, resume them in the settings of the project.
+  </p>
+);
 
-/** `of`: the project they are in, once it is read. `task`: the task whose page they are on. */
+/** `of`: the project they are in, once it is read. `task`: the task whose page they are on. `opened`: whether they show
+ * at once what they would change: the server tries each one to say it. */
 function Cards({
   kept,
   of,
   task,
-  opened = OPENED,
-  plain = false,
+  opened,
 }: {
   kept: Kept<Proposal>[];
   of?: ProjectOfProposals;
   task?: number;
-  opened?: number;
-  plain?: boolean;
+  opened: number;
 }) {
-  const paused = !!of?.agents_paused_at;
   return (
     <>
-      {paused && kept.some((k) => !k.gone && k.item.state === "waits_person") && (
-        <p className="text-[13px] text-warning">
-          The agents are paused: to approve, resume them in the settings of the project.
-        </p>
-      )}
-      <ol className={plain ? "grid gap-5" : "grid gap-3"}>
+      {!!of?.agents_paused_at && kept.some((k) => !k.gone && k.item.state === "waits_person") && <Paused />}
+      <ol className="grid gap-5">
         {kept.map(({ item: proposal, gone }, i) => (
           <ProposalCard
             key={proposal.id}
             proposal={proposal}
             gone={gone}
             opened={i < opened}
-            plain={plain}
+            plain
             project={of}
             task={task}
           />
@@ -50,13 +48,32 @@ function Cards({
   );
 }
 
-/** On Waiting for you: the proposals of a project that wait for a person, and those that did since the page was opened.
- * Nothing while there is none. */
-export function WaitingProposals({ project, of }: { project: number | "none"; of?: ProjectOfProposals }) {
-  const { data, error } = useProposalsForPeople(project);
-  const kept = useKept(data);
-  if (blockingError(error, data)) return <QueryError error={error} what="Proposals" />;
-  return kept.length ? <Cards kept={kept} of={of} /> : null;
+/** One that is what the page, or its open half, is about. */
+function Alone({ kept: { item, gone }, of }: { kept: Kept<Proposal>; of?: ProjectOfProposals }) {
+  return (
+    <>
+      {!!of?.agents_paused_at && !gone && item.state === "waits_person" && <Paused />}
+      <ProposalCard proposal={item} gone={gone} opened plain={false} project={of} />
+    </>
+  );
+}
+
+/** On Waiting for you: the proposals of a project that wait for a person, and those that did since the page was opened. */
+export function useProposalItems(project: number | "none", of?: ProjectOfProposals): InboxSource {
+  const { data, error, isLoading } = useProposalsForPeople(project);
+  return {
+    what: "Proposals",
+    isLoading,
+    error: blockingError(error, data),
+    items: useKept(data).map((kept) => ({
+      key: `proposal-${kept.item.id}`,
+      kind: ofMilestone(kept.item) ? "Milestone" : "Proposal",
+      at: kept.item.created_at,
+      title: titled(kept.item).title,
+      gone: kept.gone,
+      pane: <Alone kept={kept} of={of} />,
+    })),
+  };
 }
 
 /** In a project's settings: all that wait, whoever for, each opened by its button. Nothing while there is none. */
@@ -70,7 +87,7 @@ export function ProjectProposals({ project, of }: { project: number; of?: Projec
       <h3 id="project-proposals" className="label">
         Waiting proposals
       </h3>
-      <Cards kept={kept} of={of} opened={0} plain />
+      <Cards kept={kept} of={of} opened={0} />
     </section>
   );
 }
@@ -78,9 +95,15 @@ export function ProjectProposals({ project, of }: { project: number; of?: Projec
 /** On a page of its own, also once it was answered. */
 export function OneProposal({ proposal, of }: { proposal: Proposal; of?: ProjectOfProposals }) {
   const [kept] = useKept(waits(proposal) ? [proposal] : []);
-  return <Cards kept={[{ item: proposal, gone: !waits(proposal) || !!kept?.gone }]} of={of} />;
+  return (
+    <div className="card px-7 py-6 max-sm:px-4 max-sm:py-5">
+      <Alone kept={{ item: proposal, gone: !waits(proposal) || !!kept?.gone }} of={of} />
+    </div>
+  );
 }
 
+/** How many show at once what they would change, where they are the matter. */
+const OPENED = 3;
 const ON_TASK = "task-proposals";
 
 /** On a task's page: the proposals that name the task, whoever they wait for. Nothing while there is none. */
@@ -105,7 +128,7 @@ export function TaskProposals({ task, of }: { task: number; of?: ProjectOfPropos
         count={data?.length || null}
         bodyClassName="grid gap-3 px-4 py-3.5"
       >
-        <Cards kept={kept} of={of} task={task} plain />
+        <Cards kept={kept} of={of} task={task} opened={OPENED} />
       </Section>
     </div>
   );

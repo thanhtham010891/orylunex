@@ -1,4 +1,5 @@
 import { formatTime } from "../../shared/lib/format";
+import { formatWhen } from "../../shared/lib/when";
 import { nowMs } from "../../shared/lib/orgDate";
 import type { Orbit } from "./types";
 
@@ -93,17 +94,22 @@ function starting({ step, waits, until }: Orbit): string {
 }
 
 /** The usage of the Claude account, as far as it is known: of a window that is over, nothing is. */
-export function usageOf({ usage }: Orbit): string {
+export function usageOf({ usage }: Orbit): { name: string; used: number; until: string }[] {
   const parts = [
     ["5 hours", usage.five_hour],
-    ["week", usage.seven_day],
+    ["Week", usage.seven_day],
   ] as const;
-  const known = parts.flatMap(([name, w]) =>
+  return parts.flatMap(([name, w]) =>
     typeof w?.used === "number" && !(w.until !== null && w.until * 1000 <= nowMs())
-      ? [`${name} ${Math.round(w.used)}%`]
+      ? [
+          {
+            name,
+            used: Math.round(w.used),
+            until: w.until === null ? "" : formatWhen(new Date(w.until * 1000).toISOString()),
+          },
+        ]
       : [],
   );
-  return known.length ? `Claude used: ${known.join(", ")}` : "";
 }
 
 /** The state in words, the same for everybody. */
@@ -112,12 +118,12 @@ export function wordsOf(orbit: Orbit): Words {
     case "starting":
       return { look: "busy", title: "Starting", more: starting(orbit) };
     case "running":
-      return { look: "good", title: "Running", more: usageOf(orbit) };
+      return { look: "good", title: "Working" };
     case "waiting":
       return {
         look: "held",
         title: "Waiting",
-        more: [capital(orbit.waits), usageOf(orbit)].filter(Boolean).join(". "),
+        more: capital(orbit.waits),
       };
     case "restarting":
       return {

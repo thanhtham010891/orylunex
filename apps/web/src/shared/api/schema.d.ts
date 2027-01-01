@@ -3187,6 +3187,8 @@ export interface components {
       earlier: components["schemas"]["ProposalOut"][];
       /** Id */
       id: number;
+      /** Milestones */
+      milestones: number[];
       /** Not Tried */
       not_tried: string | null;
       plan: components["schemas"]["PlanOutcomeOut"] | null;
@@ -3214,7 +3216,7 @@ export interface components {
      * @description A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
      *     its call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if
      *     any, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran
-     *     or looked at, if anything.
+     *     or looked at, if anything. `milestones`: those it finishes.
      */
     ProposalOut: {
       /**
@@ -3227,6 +3229,8 @@ export interface components {
       decided_by: components["schemas"]["ProposalActorOut"] | null;
       /** Id */
       id: number;
+      /** Milestones */
+      milestones: number[];
       /** Not Tried */
       not_tried: string | null;
       /** Project Id */
@@ -7357,8 +7361,8 @@ export interface operations {
       query?: {
         limit?: number;
         offset?: number;
-        /** @description Only the comments, questions and answers; or only the other events */
-        part?: ("conversation" | "changes") | null;
+        /** @description Only the comments, questions and answers; or only the other events; or `story`: the first, and when it was made, and changed its status or its assignee */
+        part?: ("conversation" | "changes" | "story") | null;
       };
       header?: never;
       path: {

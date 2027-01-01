@@ -3435,6 +3435,13 @@
             "title": "Id",
             "type": "integer"
           },
+          "milestones": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Milestones",
+            "type": "array"
+          },
           "not_tried": {
             "anyOf": [
               {
@@ -3525,6 +3532,7 @@
           "state",
           "waits_for",
           "tasks",
+          "milestones",
           "created_at",
           "decided_by",
           "decided_at",
@@ -3540,7 +3548,7 @@
       },
       "ProposalOut": {
         "additionalProperties": false,
-        "description": "A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once\nits call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if\nany, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran\nor looked at, if anything.",
+        "description": "A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once\nits call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if\nany, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran\nor looked at, if anything. `milestones`: those it finishes.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -3572,6 +3580,13 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "milestones": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Milestones",
+            "type": "array"
           },
           "not_tried": {
             "anyOf": [
@@ -3635,6 +3650,7 @@
           "state",
           "waits_for",
           "tasks",
+          "milestones",
           "created_at",
           "decided_by",
           "decided_at",
@@ -11706,7 +11722,7 @@
             }
           },
           {
-            "description": "Only the comments, questions and answers; or only the other events",
+            "description": "Only the comments, questions and answers; or only the other events; or `story`: the first, and when it was made, and changed its status or its assignee",
             "in": "query",
             "name": "part",
             "required": false,
@@ -11715,7 +11731,8 @@
                 {
                   "enum": [
                     "conversation",
-                    "changes"
+                    "changes",
+                    "story"
                   ],
                   "type": "string"
                 },
@@ -11723,7 +11740,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Only the comments, questions and answers; or only the other events",
+              "description": "Only the comments, questions and answers; or only the other events; or `story`: the first, and when it was made, and changed its status or its assignee",
               "title": "Part"
             }
           }

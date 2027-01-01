@@ -28,7 +28,9 @@ export function Stopped({ orbit, busy, onStart }: Props) {
 }
 
 const Box = ({ children }: { children: ReactNode }) => (
-  <div className="grid gap-2.5 border-t border-line bg-surface-2 px-4 py-3 text-[13px] text-fg-2">{children}</div>
+  <div className="grid gap-2.5 border-t border-line bg-surface-2 px-5 py-3 max-sm:px-4 text-[13px] text-fg-2">
+    {children}
+  </div>
 );
 
 const Path = ({ children }: { children: string }) => (

@@ -193,9 +193,9 @@ class MemberWrites:
         """The timeline of a member project, as `create_plan` reads it within its call."""
         return self._f.timeline.build(project_id)
 
-    def comment(self, task_id: int, body: str) -> TaskEvent:
+    def comment(self, task_id: int, body: str, *, note: bool = False) -> TaskEvent:
         self.effects.said(self._open(task_id).project_id)
-        return self._f.comments.add(task_id, body)
+        return self._f.comments.add(task_id, body, note=note)
 
     def ask(self, task_id: int, question: str) -> tuple[Question, bool]:
         """Asks the PM of the task's project, or the people when it has no active PM or the asker is it. The

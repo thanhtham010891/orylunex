@@ -1,6 +1,7 @@
 /** The words of a proposal and of what it would change. */
 import { formatDay, plural } from "../../shared/lib/format";
 import { visible } from "../../shared/lib/allShown";
+import { headline } from "../../shared/lib/headline";
 import type { Change, Proposal, ProjectOfProposals } from "./types";
 
 /** By the agents' tool that was called. */
@@ -30,6 +31,26 @@ export function about({ tool, state, tasks }: Proposal, page?: number): string {
   if (!first || first.id === page || state === "waits_merge" || tool === "create_plan" || tool === "create_tasks")
     return "";
   return `: #${first.id} ${visible(first.title)}${more.length ? ` and ${more.length} more` : ""}`;
+}
+
+/** What one is called in a list, and above it: the first line of its reasons when that is a title, and what is left of
+ * them to read below. */
+export function titled(proposal: Proposal): { title: string; rest: string } {
+  const own = headline(proposal.why);
+  if (own) return { ...own, title: visible(own.title) };
+  const { title } = proposal.tasks[0] ?? {};
+  const short = proposal.tasks.length === 1 && title ? visible(title) : `${proposes(proposal)}${about(proposal)}`;
+  return { title: short, rest: proposal.why };
+}
+
+/** Whether it finishes a milestone. */
+export const ofMilestone = ({ milestones }: Pick<Proposal, "milestones">) => milestones.length > 0;
+
+/** "pm asks you to approve a milestone: #9 Payments": always with its number, as its PM may call it anything. */
+export function asksFor({ proposer, milestones, tasks }: Proposal): string {
+  const named = milestones.map((id) => `#${id} ${visible(tasks.find((t) => t.id === id)?.title ?? "")}`.trim());
+  const what = named.length === 1 ? "a milestone" : plural(named.length, "milestone");
+  return `${proposer.name} asks you to approve ${what}: ${named.join(", ")}`;
 }
 
 /** What nobody ran or looked at of the work it finishes, as its PM says, in markdown; else nothing. */

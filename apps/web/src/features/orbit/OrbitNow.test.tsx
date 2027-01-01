@@ -38,6 +38,10 @@ function show(
 }
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const buttons = () => screen.queryAllByRole("button").map((b) => b.textContent);
+const used = () =>
+  within(screen.getByRole("region", { name: "Claude account" }))
+    .getAllByRole("listitem")
+    .map((li) => li.textContent);
 const inSeconds = (n: number) => Math.floor(nowMs() / 1000) + n;
 
 describe("what orbit does now", () => {
@@ -45,7 +49,7 @@ describe("what orbit does now", () => {
     ["Off", {}, ["Start"]],
     ["Not set up", { missing: "pm" }, ["Start"]],
     ["Starting", { doing: "starting", step: "login" }, ["Cancel"]],
-    ["Running", { doing: "running", sessions: WORKING }, ["Stop", "Force stop…"]],
+    ["Working", { doing: "running", sessions: WORKING }, ["Stop", "Force stop…"]],
     ["Waiting", { doing: "waiting", waits: "Claude does not answer" }, ["Stop", "Force stop…"]],
     ["Starts again by itself", { doing: "restarting", waits: "server" }, ["Stop"]],
     ["Stopping", { doing: "stopping", until: inSeconds(20), sessions: WORKING }, ["Force stop"]],
@@ -108,14 +112,14 @@ describe("what orbit does now", () => {
     now(makeOrbit());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     now(running);
-    expect(await screen.findByText("Running")).toBeTruthy();
+    expect(await screen.findByText("Working")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("says nothing of a window of Claude that is over", () => {
     const usage = { five_hour: { used: 100, until: inSeconds(-5) }, seven_day: { used: 30, until: inSeconds(99) } };
     show({ doing: "waiting", usage });
-    expect(screen.getByText("Claude used: week 30%")).toBeTruthy();
+    expect(used()).toEqual([expect.stringMatching(/^Week30%, until /)]);
   });
 
   it.each([
@@ -138,7 +142,7 @@ describe("what orbit does now", () => {
     const working = within(screen.getByRole("list", { name: "Working now" }));
     expect(await working.findByText("Pay by card")).toBeTruthy();
     expect(working.getByText("Leads the team")).toBeTruthy();
-    expect(screen.getByText("Claude used: 5 hours 42%")).toBeTruthy();
+    expect(used()).toEqual(["5 hours42%"]);
   });
 
   it("asks before it stops by force, and does nothing when that is refused", async () => {

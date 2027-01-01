@@ -1,6 +1,6 @@
 import { dayNumber } from "../../shared/lib/dates";
 import { browserTimeZone, knownTimeZone } from "../../shared/lib/orgDate";
-import type { ActivityEvent } from "./types";
+import { type ActivityEvent, isNote, isSaid } from "./types";
 
 /** An event, and how many identical ones came right before it (`times` 1: none). */
 export interface RepeatedEvent {
@@ -8,66 +8,70 @@ export interface RepeatedEvent {
   times: number;
 }
 
-/** Events in a row on one task by one actor, shown under one heading; or one comment, question or answer. */
-export interface FeedRun {
-  key: number;
+/** What happened to one task in a day, newest first. `shown`: at once. `rest`: the older ones, and the notes agents wrote
+ * for themselves. */
+export interface FeedGroup {
   task: ActivityEvent["task"];
-  events: RepeatedEvent[];
+  shown: RepeatedEvent[];
+  rest: RepeatedEvent[];
 }
 
-/** The runs of one day (YYYY-MM-DD in the browser's time zone, like the times shown). */
+/** The tasks of one day (YYYY-MM-DD in the browser's time zone, like the times shown), the last changed first. */
 export interface FeedDay {
   day: string;
-  runs: FeedRun[];
+  groups: FeedGroup[];
 }
+
+const AT_ONCE = 3;
 
 /** Who made an event: a person or an agent, else the scheduler or an assistant without a name. */
 const madeBy = (e: ActivityEvent) => (e.actor ? `actor ${e.actor.id}` : e.via);
 
-const hasText = (e: ActivityEvent) => e.type === "commented" || e.type === "asked" || e.type === "answered";
-
 /**
- * What makes two events identical: the same change, read alike. A description's lengths differ from one edit to the
- * next but read the same ("Updated the description"); a comment, a question or an answer is never the same as another.
+ * What makes two events identical: the same change by the same one, read alike. A description's lengths differ from one
+ * edit to the next but read the same ("changed the description"); what was said is never the same as another.
  */
 function sameness(e: ActivityEvent): string | null {
-  if (hasText(e)) return null;
-  if (e.type !== "updated") return `${e.type} ${JSON.stringify(e.changes)}`;
+  if (isSaid(e)) return null;
+  if (e.type !== "updated") return `${madeBy(e)} ${e.type} ${JSON.stringify(e.changes)}`;
   const { description, ...rest } = e.changes;
-  return `updated ${JSON.stringify(rest)} ${description ? String(description.to > 0) : ""}`;
+  return `${madeBy(e)} updated ${JSON.stringify(rest)} ${description ? String(description.to > 0) : ""}`;
 }
 
-/**
- * The feed, newest first, by day: in a day, the events in a row on one task by one actor are one run, and identical
- * events in a row are one, counted. One with a text is a run of its own: several long texts under one heading read as
- * one.
- */
+function grouped(all: ActivityEvent[]): RepeatedEvent[] {
+  const events: RepeatedEvent[] = [];
+  for (const event of all) {
+    const last = events.at(-1);
+    const same = sameness(event);
+    if (last && same !== null && same === sameness(last.event)) last.times += 1;
+    else events.push({ event, times: 1 });
+  }
+  return events;
+}
+
+/** The feed, newest first, by day, and in a day by task: what older pages bring of it goes below what is shown, or is
+ * only counted, so nothing moves. */
 export function feedDays(events: ActivityEvent[], timeZone = browserTimeZone()): FeedDay[] {
-  const days: FeedDay[] = [];
+  const days = new Map<string, Map<number, ActivityEvent[]>>();
   // One formatter for every event ("en-CA" writes YYYY-MM-DD): making one is far dearer than using it.
   const dayOf = new Intl.DateTimeFormat("en-CA", { timeZone: knownTimeZone(timeZone) });
   for (const event of events) {
     const day = dayOf.format(new Date(event.created_at));
-    let current = days.at(-1);
-    if (current?.day !== day) days.push((current = { day, runs: [] }));
-    let run = current.runs.at(-1);
-    const last = run?.events.at(-1);
-    if (
-      !run ||
-      !last ||
-      run.task.id !== event.task.id ||
-      madeBy(last.event) !== madeBy(event) ||
-      hasText(event) ||
-      hasText(last.event)
-    ) {
-      current.runs.push((run = { key: event.id, task: event.task, events: [] }));
-    }
-    const same = sameness(event);
-    const previous = run.events.at(-1);
-    if (previous && same !== null && same === sameness(previous.event)) previous.times += 1;
-    else run.events.push({ event, times: 1 });
+    const tasks = days.get(day) ?? new Map<number, ActivityEvent[]>();
+    days.set(day, tasks.set(event.task.id, [...(tasks.get(event.task.id) ?? []), event]));
   }
-  return days;
+  return [...days].map(([day, tasks]) => ({
+    day,
+    groups: [...tasks.values()].flatMap((of) => {
+      const [first] = of;
+      if (!first) return [];
+      const all = grouped(of);
+      const said = all.filter(({ event }) => !isNote(event));
+      // One line to open in place of one line saves nothing.
+      const shown = said.slice(0, all.length === AT_ONCE + 1 && said.length === all.length ? AT_ONCE + 1 : AT_ONCE);
+      return [{ task: first.task, shown, rest: all.filter((e) => !shown.includes(e)) }];
+    }),
+  }));
 }
 
 /** How a day of the feed is headed: Today, Yesterday, or its date ("Mon, Dec 14"; the year when not this one). */

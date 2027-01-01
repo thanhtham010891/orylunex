@@ -152,15 +152,17 @@ class TaskQueries:
         offset: int = 0,
         only: tuple[str, ...] = (),
         without: tuple[str, ...] = (),
+        story: bool = False,
     ) -> tuple[list[TaskEvent], int]:
         """Activity of an active task, newest first, and the total number of events; `only` keeps the events of those
-        types, `without` leaves them out (e.g. the comments, read apart)."""
+        types, `without` leaves them out (e.g. the comments, read apart), `story` leaves out the edits that are no
+        change of status or of assignee."""
         if not 1 <= limit <= MAX_HISTORY_PAGE or offset < 0:
             raise InvalidError(f"limit must be 1..{MAX_HISTORY_PAGE} and offset >= 0")
         self.get(task_id)
         return (
-            self._events.list(task_id, limit, offset, only=only, without=without),
-            self._events.count(task_id, only=only, without=without),
+            self._events.list(task_id, limit, offset, only=only, without=without, story=story),
+            self._events.count(task_id, only=only, without=without, story=story),
         )
 
     def recent_activity(

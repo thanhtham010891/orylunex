@@ -2,20 +2,18 @@ import { useMemo, useState } from "react";
 import { describeError } from "../../shared/api/errors";
 import { blockingError } from "../../shared/api/refresh";
 import { visible } from "../../shared/lib/allShown";
-import { focusIfLost, focusOnce } from "../../shared/lib/focus";
+import { focusIfLost } from "../../shared/lib/focus";
 import { formatDateTime, plural } from "../../shared/lib/format";
 import { useKept } from "../../shared/lib/useKept";
 import { DiffLines } from "../../shared/ui/BeforeAfter";
 import { Collapsible } from "../../shared/ui/Collapsible";
 import { QueryError } from "../../shared/ui/Feedback";
+import type { InboxSource } from "../../shared/ui/Inbox";
 import { useNamedTasks } from "../tasks";
 import { useAnswerOrbit, useOrbitQuestion, useOrbitQuestions } from "./api";
 import { Command } from "./Command";
 import { diffRows } from "./diffRows";
 import type { OrbitQuestion, OrbitQuestionDetail } from "./types";
-
-/** How many show at once what they are about. */
-const OPENED = 3;
 
 /** The two answers, and what the second one leads to, by what is asked. */
 interface Kind {
@@ -55,40 +53,39 @@ const KINDS: Record<string, Kind> = {
   branch: BRANCH,
 };
 
-/** On Waiting for you, for admins: what orbit asks about a project, and what it asked since the page was opened. Nothing
- * while there is none. */
-export function WaitingOrbitQuestions({ project, admin }: { project: number | "none"; admin: boolean }) {
-  const { data, error } = useOrbitQuestions(project, admin);
-  const kept = useKept(data);
-  if (blockingError(error, data)) return <QueryError error={error} what="The questions of orbit" />;
-  if (!kept.length) return null;
-  return (
-    <ol className="grid gap-3" aria-label="Questions of orbit">
-      {kept.map(({ item, gone }, i) => (
-        <QuestionCard key={item.id} question={item} gone={gone} opened={i < OPENED} />
-      ))}
-    </ol>
-  );
+/** On Waiting for you, for admins: what orbit asks about a project, and what it asked since the page was opened. */
+export function useOrbitItems(project: number | "none", admin: boolean): InboxSource {
+  const { data, error, isLoading } = useOrbitQuestions(project, admin);
+  return {
+    what: "The questions of orbit",
+    isLoading,
+    error: blockingError(error, data),
+    items: useKept(data).map(({ item, gone }) => ({
+      key: `orbit-${item.id}`,
+      kind: "Orbit",
+      at: item.asked_at,
+      title: visible(item.title),
+      gone,
+      pane: <QuestionPane question={item} gone={gone} />,
+    })),
+  };
 }
 
-function QuestionCard({ question, gone, opened }: { question: OrbitQuestion; gone: boolean; opened: boolean }) {
-  const [open, setOpen] = useState<boolean | "asked">(opened);
-  const { data: now, error } = useOrbitQuestion(question.id, !!open, gone);
+function QuestionPane({ question, gone }: { question: OrbitQuestion; gone: boolean }) {
+  const { data: now, error } = useOrbitQuestion(question.id, true, gone);
   // Its text goes once it is answered: what was shown stays, or the page would move.
   const [shown, setShown] = useState<OrbitQuestionDetail>();
   if (now && now !== shown && now.state === "open") setShown(now);
   const named = useNamedTasks(question.tasks.map((id) => `#${id}`));
   const labelId = `orbit-question-${question.id}`;
   return (
-    <li className="card min-w-0 px-4 py-3.5" aria-labelledby={labelId}>
-      <p className="text-xs break-words text-muted">
-        <span className="font-medium text-fg-2">Orbit asks</span>, {formatDateTime(question.asked_at)}
-      </p>
-      <p id={labelId} className="my-2 text-[13px] font-medium break-words">
+    <article className="min-w-0" aria-labelledby={labelId}>
+      <p className="text-[13px] text-muted">Orbit asks an admin, {formatDateTime(question.asked_at)}</p>
+      <h2 id={labelId} className="mt-1 mb-3.5 text-lg leading-snug font-semibold tracking-tight break-words">
         {visible(question.title)}
-      </p>
+      </h2>
       {question.tasks.length > 0 && (
-        <p className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] text-fg-2">
+        <p className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] text-fg-2">
           {question.tasks.length === 1 ? "This task waits for it:" : "These tasks wait for it:"}
           {question.tasks.map((id) => (
             <span key={id} className="min-w-0 break-words">
@@ -97,29 +94,20 @@ function QuestionCard({ question, gone, opened }: { question: OrbitQuestion; gon
           ))}
         </p>
       )}
-      {!open ? (
-        <button type="button" className="btn btn-sm" disabled={gone} onClick={() => setOpen("asked")}>
-          Show what it is about
-        </button>
+      {blockingError(error, now) ? (
+        <QueryError error={error} what="The question" compact />
+      ) : shown ? (
+        <About about={shown} />
       ) : (
-        // The button that asked for it is gone: the focus goes on from what it opened.
-        <div ref={open === "asked" ? focusOnce : undefined} tabIndex={-1} className="outline-none">
-          {blockingError(error, now) ? (
-            <QueryError error={error} what="The question" compact />
-          ) : shown ? (
-            <About about={shown} />
-          ) : (
-            !gone && (
-              <div role="status">
-                <span className="sr-only">Loading what it is about</span>
-                <div className="skeleton" />
-              </div>
-            )
-          )}
-        </div>
+        !gone && (
+          <div role="status">
+            <span className="sr-only">Loading what it is about</span>
+            <div className="skeleton" />
+          </div>
+        )
       )}
       <Answer question={question} labelId={labelId} gone={gone} now={now} ready={!!shown && !error} />
-    </li>
+    </article>
   );
 }
 
@@ -206,7 +194,7 @@ function Answer({ question, labelId, gone, now, ready }: AnswerProps) {
   const button = (text: string, allow: boolean, look: string) => (
     <button
       type="button"
-      className={`btn btn-sm ${look}`}
+      className={`btn ${look}`}
       aria-describedby={labelId}
       disabled={gone || send.isPending || (allow && !ready)}
       onClick={() => send.mutate({ id: question.id, allow })}

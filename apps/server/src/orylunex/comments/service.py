@@ -41,11 +41,12 @@ class CommentService:
         self._clock = clock
 
     @unit_of_work
-    def add(self, task_id: int, body: str) -> TaskEvent:
-        """A comment on an active task, by whoever the services were built for (`actor` of build_services)."""
+    def add(self, task_id: int, body: str, *, note: bool = False) -> TaskEvent:
+        """A comment on an active task, by whoever the services were built for (`actor` of build_services). `note`:
+        an agent wrote it for its own next session."""
         body = clean_required(body, "A comment", MAX_COMMENT_LENGTH)
         active_task(self._tasks, task_id)
-        event = self._events.add(task_id, COMMENTED, {"body": body}, self._clock())
+        event = self._events.add(task_id, COMMENTED, {"body": body} | ({"note": True} if note else {}), self._clock())
         mentioned = [int(n) for n in AGENT_MENTION.findall(outside_code(body))]
         if mentioned and event.id is not None:
             self._mentions.add(event.id, task_id, mentioned, self._events.actor_id, MAX_AGENTS_MENTIONED)

@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { describeError } from "../../shared/api/errors";
-import { formatDateTime } from "../../shared/lib/format";
+import { plural } from "../../shared/lib/format";
+import { formatWhen } from "../../shared/lib/when";
 import { useNamedTasks } from "../tasks";
 import { useOrbit, useOrbitCommand } from "./api";
 import { Command } from "./Command";
@@ -10,27 +11,35 @@ import { quoted } from "./words";
 /** The base branch as orbit last read it, and the finished milestones that are not in it. `fetch`: looks at it now. */
 export function Code({ code, fetch }: { code: OrbitCode; fetch: ReactNode }) {
   const named = useNamedTasks(code.milestones.map((m) => `#${m.task}`));
+  const merged = code.merged.length;
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line px-4 py-2.5 text-[13px] text-fg-2">
-        <p className="min-w-0 break-words">
-          Base branch <Mono>{code.branch}</Mono> at <Mono>{code.commit.slice(0, 7)}</Mono>
-          {code.at > 0 && (
-            <span className="text-muted">, read {formatDateTime(new Date(code.at * 1000).toISOString())}</span>
-          )}
-        </p>
-        {fetch}
-      </div>
-      {code.made && code.copy_path && (
-        <div className="grid gap-2 border-t border-line px-4 py-3 text-[13px] text-fg-2">
-          <p>Orbit made this repository. To get the code, run this in a folder of yours:</p>
-          <Command>{clone(code)}</Command>
+    <section aria-labelledby="code" className="card overflow-hidden text-[13px]">
+      <div className="px-5 py-4 max-sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 text-muted">
+          <p className="min-w-0 break-words">
+            <span id="code" role="heading" aria-level={2} className="mr-2.5 text-sm font-semibold text-fg">
+              Code
+            </span>
+            {merged > 0 && `${plural(merged, "milestone")} ${merged === 1 ? "is" : "are"} in ${code.branch}. `}
+            <Mono>{code.branch}</Mono> is at <Mono>{code.commit.slice(0, 7)}</Mono>
+            {code.at > 0 && `, read ${formatWhen(new Date(code.at * 1000).toISOString())}`}
+          </p>
+          {fetch}
         </div>
-      )}
+        {code.made && code.copy_path && (
+          <details className="mt-2">
+            <summary className="w-fit cursor-pointer font-medium text-fg-2 hover:text-fg">Get the code</summary>
+            <div className="mt-2 grid gap-2 text-fg-2">
+              <p>Orbit made this repository. To get the code, run this in a folder of yours:</p>
+              <Command>{clone(code)}</Command>
+            </div>
+          </details>
+        )}
+      </div>
       {code.milestones.length > 0 && (
         <section
           aria-label="Finished, not merged yet"
-          className="grid gap-3 border-t border-line px-4 py-3 text-[13px]"
+          className="grid gap-3 border-t border-line px-5 py-4 max-sm:px-4"
         >
           <div>
             <h3 className="font-semibold">Finished, not merged yet</h3>
@@ -58,7 +67,7 @@ export function Code({ code, fetch }: { code: OrbitCode; fetch: ReactNode }) {
           </ul>
         </section>
       )}
-    </>
+    </section>
   );
 }
 

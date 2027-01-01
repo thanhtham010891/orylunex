@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { AttachmentPanel, filesOf, useTextFiles } from "../../features/attachments";
 import { useAgentsToCall, useTeamAgents } from "../../features/agents";
 import { LinksPanel, ShiftFollowers } from "../../features/dependencies";
-import { ActivityList, Comments } from "../../features/history";
+import { TaskHistory } from "../../features/history";
 import { useProjects } from "../../features/projects";
 import { TaskProposalLine, TaskProposals } from "../../features/proposals";
 import { TaskQuestions } from "../../features/questions";
@@ -87,12 +87,6 @@ function TaskDetail({ id }: { id: number }) {
                 title: "Attachments",
                 content: <AttachmentPanel taskId={task.id} />,
               },
-              {
-                id: "activity",
-                icon: "rotate",
-                title: "Activity",
-                content: <ActivityList task={task} filesOf={filesOf} />,
-              },
             ]}
           />
           {isMilestone(task) && <MilestoneProgress task={task} />}
@@ -101,7 +95,7 @@ function TaskDetail({ id }: { id: number }) {
           )}
           <TaskProposals task={task.id} of={project} />
           <TaskQuestions task={task.id} project={task.project?.id} />
-          <Comments task={task} files={commenting} agents={called} />
+          <TaskHistory key={task.id} task={task} files={commenting} filesOf={filesOf} agents={called} />
         </div>
         {/* Below the large screen, one column: the properties come first, not under every comment. */}
         <TaskProperties

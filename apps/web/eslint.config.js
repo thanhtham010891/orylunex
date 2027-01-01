@@ -17,8 +17,8 @@ const FEATURE_USES = {
   agents: [],
   // The org settings set the statuses of new projects (with the projects' editor) and move schedules to a new zone.
   settings: ["projects", "schedules"],
-  // A project's orbit names the tasks its team works on.
-  orbit: ["tasks"],
+  // A project's orbit names the tasks its team works on, and what each session does.
+  orbit: ["tasks", "sessions"],
   // What the sessions of agents do, on the cards of their tasks and of the team.
   sessions: [],
   tasks: ["projects", "sessions"],
@@ -31,8 +31,8 @@ const FEATURE_USES = {
   // A question names tasks, and says where the code of its own is.
   questions: ["tasks", "orbit"],
   // The decisions of the agents' PMs that wait, on Waiting for you, a task's page and a project's settings. One that
-  // finishes a milestone says where its code is.
-  proposals: ["orbit"],
+  // finishes a milestone says where its code is, and which tasks led to it.
+  proposals: ["orbit", "tasks", "dependencies"],
   reports: [],
   // The Activity page links an actor's last event to where the task page shows it, and says which card is yours.
   team: ["history", "account", "sessions"],

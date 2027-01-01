@@ -71,7 +71,7 @@ def test_setup_runs_again_when_a_runner_was_killed_as_it_made_the_worktree(stage
     assert "task-1" in s.state.setups
     s.runner.runs.stop(live, "cut")
     s.quiet()
-    shutil.rmtree(live.place.tree.path)
+    shutil.rmtree(live.place.tree.path, ignore_errors=True)  # on a busy machine the task may be done, and it is gone
     places = s.runner.runs.places
 
     def killed(*_):

@@ -16,7 +16,8 @@ MAX_HISTORY_PAGE = 100
 #   trashed / restored    {} (trashed may carry {"reason": "project_deleted", "project": {"id", "name"}})
 #   dependency_added / dependency_removed   {"task": {"id", "title"}}  (the blocking task)
 #   attachment_added / attachment_deleted   {"filename": str, "size": int}
-#   commented             {"body": str}  (markdown, see comments/)
+#   commented             {"body": str}  (markdown, see comments/), {"note": true} too when an agent
+#                         wrote it for its own next session
 #   asked                 {"question_id": int, "question": str}  (an agent asked the people, see questions/)
 #   answered              {"question_id": int, "question": str, "answer": str}
 EVENT_TYPES = Literal[

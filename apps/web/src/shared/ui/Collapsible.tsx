@@ -63,7 +63,7 @@ export function Collapsible({
         className={
           open
             ? undefined
-            : `overflow-hidden data-[folded]:[mask-image:linear-gradient(to_bottom,black_85%,transparent)] ${lines ? "max-h-10" : compact ? "max-h-36" : "max-h-[40rem]"}`
+            : `overflow-hidden data-[folded]:[mask-image:linear-gradient(to_bottom,black_85%,transparent)] ${lines ? "max-h-[47px]" : compact ? "max-h-36" : "max-h-[40rem]"}`
         }
         onFocus={reveal}
       >

@@ -104,7 +104,7 @@ export function Answer({
             {proposal.state !== "waits_merge" && (
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className="btn btn-ghost"
                 aria-describedby={labelId}
                 ref={cancelled === "approve" ? focusIfLost : undefined}
                 disabled={busy || !ready}
@@ -115,7 +115,7 @@ export function Answer({
             )}
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn"
               aria-describedby={labelId}
               ref={cancelled === "send_back" || (cancelled && !ready) ? focusIfLost : undefined}
               disabled={busy}
@@ -127,7 +127,7 @@ export function Answer({
             {proposal.state !== "waits_merge" && (
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary"
                 aria-describedby={labelId}
                 disabled={busy || !ready}
                 onClick={agree}
@@ -145,8 +145,8 @@ export function Answer({
         aria-label={noting ? `Note for approving proposal ${proposal.id}` : `Why proposal ${proposal.id} is sent back`}
         aria-describedby={noting && !ended ? hintId : undefined}
         placeholder={`${noting ? "What should it keep in mind?" : "What should change?"} ${proposal.proposer.name} reads it.`}
-        className="input min-h-16 resize-y py-2 text-[13px]"
-        rows={2}
+        className="input min-h-16 resize-y py-2 text-[15px]"
+        rows={3}
         // Opened by its button: the next thing to do is to write.
         ref={focusOnce}
         value={text}
@@ -171,10 +171,10 @@ export function Answer({
       {became}
       {!ended && (
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={stop}>
+          <button type="button" className="btn" disabled={busy} onClick={stop}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary btn-sm" aria-describedby={labelId} disabled={cannot}>
+          <button type="submit" className="btn btn-primary" aria-describedby={labelId} disabled={cannot}>
             {noting ? (isPending ? "Approving…" : "Approve") : isPending ? "Sending back…" : "Send back"}
           </button>
         </div>

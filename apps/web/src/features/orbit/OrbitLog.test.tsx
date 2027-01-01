@@ -53,12 +53,22 @@ function open(answer: (asked: URLSearchParams, run: string) => unknown, runs = R
   return asked;
 }
 
-const log = () => screen.findByRole("log");
+const log = () => screen.findByRole("list", { name: "Log of orbit" });
+/** Opens the session of an agent. */
+const session = async (who: string) => {
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^Session of ${who}`) }));
+};
+const errors = () => screen.findByRole("button", { name: "Errors only" });
 
 it("shows the newest run, and says what is an error and what to do", async () => {
   open(() => page(LINES));
   const box = await log();
-  expect(within(box).getByText("$ npm test").textContent).toBe("Error: $ npm test");
+  expect(within(box).getByText("started orbit")).toBeTruthy();
+  expect(within(box).queryByText("$ npm test", { ignore: ".text-danger" })).toBeNull(); // only as what went wrong
+  await session("dev");
+  expect(within(screen.getByRole("list", { name: "Steps of dev" })).getByText("$ npm test").textContent).toBe(
+    "Error: $ npm test",
+  );
   expect(within(box).getByText("Comment on it")).toBeTruthy();
   expect(screen.getByLabelText<HTMLSelectElement>("Run").value).toBe(RUNS[0]?.id);
   expect(screen.getByRole("option", { name: /by Lan$/ })).toBeTruthy();
@@ -67,7 +77,8 @@ it("shows the newest run, and says what is an error and what to do", async () =>
 
 it("folds a long step, and marks one that did not work without an error", async () => {
   const long = `$ ${"mkdir src && ".repeat(30)}true`;
-  open(() => page([line(10, long, { step: true, failed: true, how: "not allowed for this teammate" })]));
+  open(() => page([line(10, long, { who: "dev", step: true, failed: true, how: "not allowed for this teammate" })]));
+  await session("dev");
   const step = within(await log()).getByRole("button", { name: long });
   expect(step.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(step);
@@ -78,10 +89,11 @@ it("folds a long step, and marks one that did not work without an error", async 
 
 it("shows one task by a click, only the errors, and another run", async () => {
   const asked = open((q) => page(LINES.filter((l) => !q.get("task") || l.task === 12)));
-  fireEvent.click((await screen.findAllByTitle("Show only this task"))[0] as HTMLElement);
-  expect(await screen.findByText("Pay by card")).toBeTruthy();
-  await waitFor(() => expect(screen.queryByText("starts")).toBeNull());
-  fireEvent.click(screen.getByLabelText("Errors only"));
+  await session("dev");
+  fireEvent.click(screen.getByRole("button", { name: "Only this task" }));
+  await waitFor(() => expect(screen.queryByText("started orbit")).toBeNull());
+  expect(screen.getAllByText("Pay by card").length).toBeGreaterThan(0);
+  fireEvent.click(await errors());
   await waitFor(() => expect(asked.at(-1)).toBe("20261231?task=12&errors=true"));
   fireEvent.click(screen.getByRole("button", { name: "Show all tasks" }));
   await waitFor(() => expect(asked.at(-1)).toBe("20261231?errors=true"));
@@ -89,7 +101,7 @@ it("shows one task by a click, only the errors, and another run", async () => {
   await waitFor(() => expect(asked.at(-1)).toBe("20261230?errors=true"));
 });
 
-it("asks only for what is new, and puts earlier lines before", async () => {
+it("asks only for what is new, and puts earlier lines below", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     const asked = open(
@@ -104,16 +116,17 @@ it("asks only for what is new, and puts earlier lines before", async () => {
     );
     await log();
     fireEvent.click(await screen.findByRole("button", { name: "Show earlier lines" }));
-    expect(await screen.findByText("the first")).toBeTruthy();
+    expect(await screen.findByText("The first")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Show earlier lines" })).toBeNull();
     await vi.advanceTimersByTimeAsync(2_100);
-    expect(await screen.findByText("came later")).toBeTruthy();
+    expect(await screen.findByText("Came later")).toBeTruthy();
     await vi.advanceTimersByTimeAsync(2_100);
     await waitFor(() => expect(asked).toContain("20261231?after=1100"));
     expect(asked.filter((a) => a === "20261231")).toHaveLength(1);
-    expect(screen.getAllByText("came later")).toHaveLength(1);
+    expect(screen.getAllByText("Came later")).toHaveLength(1);
     const shown = (await log()).textContent ?? "";
-    expect(shown.indexOf("the first")).toBeLessThan(shown.indexOf("starts"));
+    expect(shown.indexOf("started orbit")).toBeLessThan(shown.indexOf("The first"));
+    expect(shown.indexOf("Came later")).toBeLessThan(shown.indexOf("started orbit"));
   } finally {
     vi.useRealTimers();
   }
@@ -137,16 +150,24 @@ it("copies the lines that are shown", async () => {
   }
 });
 
-it("shows all of the task of a red line, and keeps the keyboard in the log", async () => {
+it("shows the errors alone as a list, and keeps the button that did it", async () => {
   const asked = open((q) => page(LINES.filter((l) => !q.get("errors") || l.bad)));
-  await log();
-  fireEvent.click(screen.getByLabelText("Errors only"));
+  const only = await errors();
+  fireEvent.click(only);
   await waitFor(() => expect(asked.at(-1)).toBe("20261231?errors=true"));
-  const box = screen.getByLabelText("Errors only");
-  expect(box.isConnected && (box as HTMLInputElement).checked).toBe(true);
-  fireEvent.click((await screen.findAllByTitle("Show only this task"))[0] as HTMLElement);
-  await waitFor(() => expect(asked.at(-1)).toBe("20261231?task=12"));
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("log")));
+  await waitFor(() => expect(screen.queryByText("started orbit")).toBeNull());
+  expect([only.isConnected, only.getAttribute("aria-pressed")]).toEqual([true, "true"]);
+  expect(within(await log()).getByText("$ npm test")).toBeTruthy();
+});
+
+it("opens the newest session while it goes on, with its last steps", async () => {
+  const steps = [1, 2, 3, 4, 5, 6, 7].map((n) => line(20 + n, `step ${n}`, { who: "dev", task: 12, step: true }));
+  open((q) => (q.get("after") ? page([]) : page([line(20, "starts", { who: "dev", task: 12 }), ...steps])), RUNS, true);
+  const list = await screen.findByRole("list", { name: "Steps of dev" });
+  const texts = () => [...list.querySelectorAll("li")].map((li) => li.lastElementChild?.textContent);
+  expect(texts()).toEqual(["step 7", "step 6", "step 5", "step 4", "step 3"]);
+  fireEvent.click(screen.getByRole("button", { name: "2 earlier steps" }));
+  expect(texts()).toHaveLength(7);
 });
 
 it("stays in the run that is read when another one begins", async () => {
@@ -164,9 +185,9 @@ it("stays in the run that is read when another one begins", async () => {
     runs.unshift(later);
     await vi.advanceTimersByTimeAsync(2_100);
     const show = await screen.findByRole("button", { name: "Show the new run" });
-    expect(screen.getByText("$ npm test")).toBeTruthy();
+    expect(screen.getByText("started orbit")).toBeTruthy();
     fireEvent.click(show);
-    expect(await screen.findByText("the new one")).toBeTruthy();
+    expect(await screen.findByText("The new one")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Show the new run" })).toBeNull();
   } finally {
     vi.useRealTimers();
@@ -176,7 +197,7 @@ it("stays in the run that is read when another one begins", async () => {
 it("names the day where another one begins", async () => {
   open(() => page([line(1, "today"), line(90_000, "tomorrow"), line(90_001, "tomorrow too")]));
   const texts = (await log()).textContent ?? "";
-  expect(texts.match(/20\d\d/g)).toHaveLength(1);
+  expect(texts.match(/20\d\d/g)).toHaveLength(2); // the newest day, and the one before it
 });
 
 it("leaves no hole when lines leave the page while earlier ones are read", async () => {
@@ -199,10 +220,12 @@ it("leaves no hole when lines leave the page while earlier ones are read", async
     await log();
     fireEvent.click(await screen.findByRole("button", { name: "Show earlier lines" }));
     await vi.advanceTimersByTimeAsync(2_100);
-    await screen.findByText("line 3049");
+    await screen.findByText("Line 3049");
     answerFirst();
-    await screen.findByText("line 950");
-    const places = [...(await log()).querySelectorAll("[data-place]")].map((e) => Number(e.getAttribute("data-place")));
+    await screen.findByText("Line 950");
+    const places = [...(await log()).querySelectorAll("[data-place]")]
+      .map((e) => Number(e.getAttribute("data-place")))
+      .reverse();
     expect(places).toEqual(places.map((_, i) => (places[0] ?? 0) + i));
   } finally {
     vi.useRealTimers();
@@ -217,6 +240,6 @@ it("says that there is nothing", async () => {
 it("says that there are no errors", async () => {
   open(() => page([]));
   await log();
-  fireEvent.click(screen.getByLabelText("Errors only"));
+  fireEvent.click(await errors());
   expect(await screen.findByText("No errors.")).toBeTruthy();
 });

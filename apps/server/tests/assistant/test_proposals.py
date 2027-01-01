@@ -349,6 +349,7 @@ def test_the_end_of_a_milestone_says_what_nobody_tried(goal, do, people):
     assert do("get_proposal", id=held)["not_tried"] == "The page was never opened: open index.html"
     tried = do("update_tasks", **finish(goal))["proposal"]
     assert "not_tried" not in do("get_proposal", id=tried)
+    assert {p.id: p.basis.milestones for p in people.proposals.waiting()}[tried] == {goal.id}
 
 
 def test_another_brief_waits_for_a_person(services, work, do, approve, stored):

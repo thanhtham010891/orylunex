@@ -271,8 +271,11 @@ def router(
         limit: Annotated[int, Query(ge=1, le=MAX_HISTORY_PAGE)] = 50,
         offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
         part: Annotated[
-            Literal["conversation", "changes"] | None,
-            Query(description="Only the comments, questions and answers; or only the other events"),
+            Literal["conversation", "changes", "story"] | None,
+            Query(
+                description="Only the comments, questions and answers; or only the other events; or `story`: the first,"
+                " and when it was made, and changed its status or its assignee"
+            ),
         ] = None,
     ) -> list[dict[str, Any]]:
         """Activity of a task, newest first. The total number of events (of the part asked) is in `X-Total-Count`."""
@@ -280,7 +283,7 @@ def router(
         def run() -> list[dict[str, Any]]:
             only = CONVERSATION if part == "conversation" else ()
             without = CONVERSATION if part == "changes" else ()
-            events, total = queries.history(task_id, limit, offset, only=only, without=without)
+            events, total = queries.history(task_id, limit, offset, only=only, without=without, story=part == "story")
             response.headers["X-Total-Count"] = str(total)
             return [e.to_dict() for e in events]
 

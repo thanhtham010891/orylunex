@@ -40,6 +40,9 @@ FEED_KINDS: dict[str, str] = {
     "assigned": "e.type = 'updated' AND json_type(e.changes, '$.assignee') IS NOT NULL",
 }
 
+# What a task's history shows first: its conversation, where it came from and went to, and who had it. Not each edit.
+STORY = f"(e.type IN ('created', 'trashed', 'restored') OR {' OR '.join(f'({kind})' for kind in FEED_KINDS.values())})"
+
 
 def actor_of(row: sqlite3.Row) -> EventActor | None:
     return (
@@ -161,9 +164,12 @@ class EventRepository(Repository):
         offset: int = 0,
         only: tuple[str, ...] = (),
         without: tuple[str, ...] = (),
+        story: bool = False,
     ) -> list[TaskEvent]:
-        """Newest first; with `only`, the events of those types only; with `without`, all but those of those types."""
+        """Newest first; with `only`, the events of those types only; with `without`, all but those of those types;
+        with `story`, those of STORY."""
         where, params = types_filter(only, without)
+        where += f" AND {STORY}" if story else ""
         rows = self._db.query(
             f"SELECT {EVENT_COLUMNS}, e.task_id FROM events {WITH_ACTOR} WHERE e.task_id = ?{where}"
             " ORDER BY e.id DESC LIMIT ? OFFSET ?",
@@ -298,9 +304,13 @@ class EventRepository(Repository):
         """The id of the newest event of any kind (0: none yet): it changes whenever something is recorded."""
         return scalar_int(self._db.query("SELECT COALESCE(MAX(id), 0) FROM events"))
 
-    def count(self, task_id: int, only: tuple[str, ...] = (), without: tuple[str, ...] = ()) -> int:
-        where, params = types_filter(only, without, column="type")
-        return scalar_int(self._db.query(f"SELECT COUNT(*) FROM events WHERE task_id = ?{where}", (task_id, *params)))
+    def count(
+        self, task_id: int, only: tuple[str, ...] = (), without: tuple[str, ...] = (), story: bool = False
+    ) -> int:
+        where, params = types_filter(only, without)
+        where += f" AND {STORY}" if story else ""
+        rows = self._db.query(f"SELECT COUNT(*) FROM events e WHERE e.task_id = ?{where}", (task_id, *params))
+        return scalar_int(rows)
 
     def add_for_schedule(
         self, schedule_id: int, type: str, changes: dict[str, Any], created_at: datetime
