@@ -290,7 +290,7 @@ def lead_that_leaves_its_work(s, monkeypatch):
     monkeypatch.setattr(s.world, "pm_works", lambda: None)
 
 
-LEFT = "1 for the lead, whose session ended: mention it in a comment to start it again"
+LEFT = "1 for the PM, whose session ended: mention it in a comment to start it again"
 
 
 def test_what_the_lead_left_is_said_until_it_starts_again(stage, monkeypatch):
@@ -313,7 +313,7 @@ def test_a_lead_that_starts_again_by_itself_has_left_nothing(stage, monkeypatch,
     s.until(lambda: len(s.calls()) == 2 and not s.runner.runs.live)
     s.runner.tick()
     assert s.state.lead.held_again and "nothing runs" in s.said[-1]
-    assert not any("the lead, whose session" in line for line in s.said)
+    assert not any("the PM, whose session" in line for line in s.said)
 
 
 def test_the_limit_and_the_service_count_against_nothing(stage):

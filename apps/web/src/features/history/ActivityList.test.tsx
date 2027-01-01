@@ -114,7 +114,7 @@ describe("ActivityList of a team", () => {
             via: null,
             actor: null,
             type: "answered",
-            changes: { question_id: 1, question: "Which?", answer: "The *first*" },
+            changes: { question_id: 1, question: "`Which`?", answer: "The *first*" },
           },
           { ...at, id: 1, actor: bot, type: "asked", changes: { question_id: 1, question: "Which?" } },
         ],
@@ -123,6 +123,7 @@ describe("ActivityList of a team", () => {
     renderApp(<ActivityList task={{ id: 1 }} />);
     const answered = (await screen.findByText(/^Answered/)).closest("li");
     expect(answered?.querySelector("em")?.textContent).toBe("first");
+    expect(answered?.querySelector("code")?.textContent).toBe("Which");
     expect(screen.getByText("Asked a question").closest("li")?.textContent).toContain("by dev-bot");
   });
 

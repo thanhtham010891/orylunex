@@ -36,7 +36,7 @@ def test_a_run_from_its_start_to_its_end(stage):
     stage.ask("stop")
     stage.until("off")
     log = said(stage)
-    order = ["Me||starts", "||checks the login of Claude Code", "lead||starts", "dev|1|starts", "dev|1|ended"]
+    order = ["Me||starts", "||checks the login of Claude Code", "pm.web||starts", "dev|1|starts", "dev|1|ended"]
     order += ["Me||asks for new commits", "Me||stops it", "||stopped"]
     assert [log.index(words) for words in order] == sorted(log.index(words) for words in order), log
     assert "oryl_" not in log and not lines(stage, errors=True)

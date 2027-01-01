@@ -2176,8 +2176,10 @@ export interface components {
     };
     /**
      * CodeOut
-     * @description The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy of the
-     *     repository is, and the milestones that are only there; others get their tasks alone.
+     * @description The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy is, where
+     *     the `repository` of the user is, and the milestones that are only there; others get their tasks alone. `made`:
+     *     orbit made the repository, which is at `copy_path`, and merges an approved milestone itself. `merged`: the finished
+     *     milestones that are in the base branch. `tasks`: those whose branch, `orylunex/task-<id>`, is in the copy.
      */
     CodeOut: {
       /** At */
@@ -2188,8 +2190,16 @@ export interface components {
       commit: string;
       /** Copy Path */
       copy_path: string;
+      /** Made */
+      made: boolean;
+      /** Merged */
+      merged: number[];
       /** Milestones */
       milestones: components["schemas"]["MilestoneOut"][];
+      /** Repository */
+      repository: string;
+      /** Tasks */
+      tasks: number[];
     };
     /** CommentCreate */
     CommentCreate: {
@@ -2476,7 +2486,8 @@ export interface components {
     /**
      * LogLineOut
      * @description `place`: where it is in the log of its run. `who`: a teammate or a person, empty for orbit itself. `bad`: an
-     *     error, and `then` what to do about it. `step`: what a session did, never what that printed.
+     *     error, and `then` what to do about it. `step`: what a session did, never what that printed. `failed`: a step that
+     *     did not work, which the session may have done another way; and `how` it failed, in words of orbit.
      */
     LogLineOut: {
       /** At */
@@ -2486,6 +2497,16 @@ export interface components {
        * @default false
        */
       bad: boolean;
+      /**
+       * Failed
+       * @default false
+       */
+      failed: boolean;
+      /**
+       * How
+       * @default
+       */
+      how: string;
       /** Place */
       place: number;
       /**
@@ -2614,7 +2635,8 @@ export interface components {
     /**
      * MilestoneOut
      * @description A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of
-     *     a CI that it changes, which run once it is pushed.
+     *     a CI that it changes, which run once it is pushed. `conflicts`: the files that kept orbit from merging it into a
+     *     repository that it made, for admins; `in_conflict`, whether there are any.
      */
     MilestoneOut: {
       /** Base */
@@ -2625,6 +2647,10 @@ export interface components {
       ci: string[];
       /** Commit */
       commit: string;
+      /** Conflicts */
+      conflicts: string[];
+      /** In Conflict */
+      in_conflict: boolean;
       /** Task */
       task: number;
     };

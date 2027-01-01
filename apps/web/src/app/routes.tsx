@@ -19,6 +19,7 @@ import {
   OrbitPage,
   PeoplePage,
   ProjectOverviewPage,
+  ProposalPage,
   SchedulePage,
   SchedulesPage,
   SettingsPage,
@@ -87,6 +88,7 @@ export function AppRoutes() {
           <Route path="projects/:projectId" element={<ProjectOverviewPage />} />
           <Route path="projects/:projectId/edit" element={<EditProjectPage />} />
           <Route path="projects/:projectId/orbit" element={<OrbitPage />} />
+          <Route path="proposals/:proposalId" element={<ProposalPage />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Route>

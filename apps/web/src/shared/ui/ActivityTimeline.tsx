@@ -24,6 +24,8 @@ export function byWhom(event: TimelineEvent): string | null {
 export interface DescribedEvent {
   icon: IconName;
   lines: ReactNode[];
+  /** What the body is about, such as the question it answers; folded by itself. */
+  above?: ReactNode;
   body?: ReactNode;
   /** What can be opened below the lines, with no box around it. Not shown in a `boxed` history. */
   more?: ReactNode;
@@ -115,7 +117,7 @@ export function ActivityTimeline<E extends TimelineEvent>({
           className={`relative grid grid-cols-[minmax(0,1fr)] gap-3.5 ${boxed ? "" : "before:absolute before:top-2 before:bottom-2 before:left-[11px] before:w-px before:bg-line"}`}
         >
           {events.map((event) => {
-            const { icon, lines, body, more: opens } = describe(event);
+            const { icon, lines, above, body, more: opens } = describe(event);
             const by = byWhom(event);
             if (boxed)
               return (
@@ -129,6 +131,7 @@ export function ActivityTimeline<E extends TimelineEvent>({
                     at={event.created_at}
                     time={formatDateTime(event.created_at)}
                   >
+                    {above}
                     {body}
                   </EntryBox>
                 </li>
@@ -145,7 +148,12 @@ export function ActivityTimeline<E extends TimelineEvent>({
                       {line}
                     </p>
                   ))}
-                  {body && <div className="my-1 rounded-md border border-line bg-surface-2/50 px-3 py-2">{body}</div>}
+                  {body && (
+                    <div className="my-1 rounded-md border border-line bg-surface-2/50 px-3 py-2">
+                      {above}
+                      {body}
+                    </div>
+                  )}
                   <time dateTime={event.created_at} className="text-xs text-muted">
                     {formatDateTime(event.created_at)}
                   </time>

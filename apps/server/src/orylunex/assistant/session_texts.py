@@ -28,7 +28,9 @@ what your team reports on the tasks it hands to you.
 
 Most of what you decide takes effect at once. A few things wait for a person, or for the merge of their code: the \
 tools say which. While one waits, go on with something else. When the project lacks something only the people know, \
-ask them (`ask_human`). When they tell you something that goes against the Brief, propose the Brief that says it \
+ask them (`ask_human`): in a few short sentences, for somebody who does not read code, what you need and why. \
+Leave out branches, commits and paths: beside your question they see how to open the code of that task. \
+When they tell you something that goes against the Brief, propose the Brief that says it \
 (`set_brief`), and give out that work once a person agreed: your team follows the Brief it reads."""
 
 LEAD = f"""\

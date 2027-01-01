@@ -824,7 +824,7 @@
       },
       "CodeOut": {
         "additionalProperties": false,
-        "description": "The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy of the\nrepository is, and the milestones that are only there; others get their tasks alone.",
+        "description": "The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy is, where\nthe `repository` of the user is, and the milestones that are only there; others get their tasks alone. `made`:\norbit made the repository, which is at `copy_path`, and merges an approved milestone itself. `merged`: the finished\nmilestones that are in the base branch. `tasks`: those whose branch, `orylunex/task-<id>`, is in the copy.",
         "properties": {
           "at": {
             "title": "At",
@@ -842,11 +842,33 @@
             "title": "Copy Path",
             "type": "string"
           },
+          "made": {
+            "title": "Made",
+            "type": "boolean"
+          },
+          "merged": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Merged",
+            "type": "array"
+          },
           "milestones": {
             "items": {
               "$ref": "#/components/schemas/MilestoneOut"
             },
             "title": "Milestones",
+            "type": "array"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tasks",
             "type": "array"
           }
         },
@@ -855,7 +877,11 @@
           "commit",
           "at",
           "copy_path",
-          "milestones"
+          "repository",
+          "made",
+          "milestones",
+          "merged",
+          "tasks"
         ],
         "title": "CodeOut",
         "type": "object"
@@ -1576,7 +1602,7 @@
       },
       "LogLineOut": {
         "additionalProperties": false,
-        "description": "`place`: where it is in the log of its run. `who`: a teammate or a person, empty for orbit itself. `bad`: an\nerror, and `then` what to do about it. `step`: what a session did, never what that printed.",
+        "description": "`place`: where it is in the log of its run. `who`: a teammate or a person, empty for orbit itself. `bad`: an\nerror, and `then` what to do about it. `step`: what a session did, never what that printed. `failed`: a step that\ndid not work, which the session may have done another way; and `how` it failed, in words of orbit.",
         "properties": {
           "at": {
             "title": "At",
@@ -1586,6 +1612,16 @@
             "default": false,
             "title": "Bad",
             "type": "boolean"
+          },
+          "failed": {
+            "default": false,
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "how": {
+            "default": "",
+            "title": "How",
+            "type": "string"
           },
           "place": {
             "title": "Place",
@@ -1903,7 +1939,7 @@
       },
       "MilestoneOut": {
         "additionalProperties": false,
-        "description": "A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of\na CI that it changes, which run once it is pushed.",
+        "description": "A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of\na CI that it changes, which run once it is pushed. `conflicts`: the files that kept orbit from merging it into a\nrepository that it made, for admins; `in_conflict`, whether there are any.",
         "properties": {
           "base": {
             "title": "Base",
@@ -1924,6 +1960,17 @@
             "title": "Commit",
             "type": "string"
           },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "in_conflict": {
+            "title": "In Conflict",
+            "type": "boolean"
+          },
           "task": {
             "title": "Task",
             "type": "integer"
@@ -1934,7 +1981,9 @@
           "branch",
           "commit",
           "base",
-          "ci"
+          "ci",
+          "conflicts",
+          "in_conflict"
         ],
         "title": "MilestoneOut",
         "type": "object"

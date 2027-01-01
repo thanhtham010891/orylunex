@@ -322,5 +322,13 @@ def test_the_tasks_of_a_deleted_project_are_not_home_s(services, agent_of):
 
     assert {title for _, title in services.team.activity(50, project_id="none")} == {"At home"}
     members = by_name(services.team.members(None))
-    assert members["dev-bot"].last_activity is None
+    assert "dev-bot" not in members
     assert members["Me"].last_activity[1] == "At home"
+
+
+def test_an_agent_of_another_project_is_not_listed(services, agent_of):
+    agent_of("doors-pm")
+    project = services.projects.add("Site")
+    assert "doors-pm" in by_name(services.team.members())
+    assert "doors-pm" not in by_name(services.team.members(project.id))
+    assert "doors-pm" not in by_name(services.team.members(None))

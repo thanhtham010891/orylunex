@@ -8,17 +8,21 @@ const LINE = 20;
  * A long text shown up to a height (about 30 lines), faded out at the bottom, with "Show all" below it. A shorter text
  * shows as it is, without the button. Moving the focus to something hidden, such as a link or a box of a task list,
  * opens it, so the keyboard never lands out of sight. `compact`: about 6 lines and a plain button, for a text among
- * others. `counted`: the button says about how much is hidden.
+ * others. `lines`: about 2 lines, for a text that is only there to remind. `counted`: the button says about how much is
+ * hidden.
  */
 export function Collapsible({
   children,
-  compact = false,
+  compact: some = false,
+  lines,
   counted = false,
 }: {
   children: ReactNode;
   compact?: boolean;
+  lines?: 2;
   counted?: boolean;
 }) {
+  const compact = some || lines === 2;
   const box = useRef<HTMLDivElement>(null);
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -59,7 +63,7 @@ export function Collapsible({
         className={
           open
             ? undefined
-            : `overflow-hidden data-[folded]:[mask-image:linear-gradient(to_bottom,black_85%,transparent)] ${compact ? "max-h-36" : "max-h-[40rem]"}`
+            : `overflow-hidden data-[folded]:[mask-image:linear-gradient(to_bottom,black_85%,transparent)] ${lines ? "max-h-10" : compact ? "max-h-36" : "max-h-[40rem]"}`
         }
         onFocus={reveal}
       >

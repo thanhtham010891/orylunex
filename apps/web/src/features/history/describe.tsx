@@ -3,6 +3,7 @@ import type { ShownFiles } from "../../shared/lib/fileLinks";
 import { formatBytes, formatDay } from "../../shared/lib/format";
 import { Quoted as Q, type DescribedEvent } from "../../shared/ui/ActivityTimeline";
 import { PRIORITY_LABEL, STATUS_LABEL } from "../tasks";
+import { Collapsible } from "../../shared/ui/Collapsible";
 import { Markdown } from "../../shared/ui/Markdown";
 import type { AgentOf, MentionOf } from "./describeWithTasks";
 import type { TaskChanges, TaskEvent } from "./types";
@@ -119,6 +120,15 @@ function describeChanges(c: TaskChanges): ReactNode[] {
 
 /** What an event of a task was, as the timelines read it. */
 export function describe(event: TaskEvent, mention?: MentionOf, agent?: AgentOf, files?: ShownFiles): DescribedEvent {
+  const text = (written: string, byAgent: boolean) => (
+    <Markdown
+      text={written}
+      mention={mention && byAgent ? (id) => mention(id, event.task_id) : mention}
+      agent={agent}
+      file={files?.show}
+      byAgent={byAgent}
+    />
+  );
   switch (event.type) {
     case "created":
       return { icon: "plus", lines: ["Created the task"] };
@@ -171,23 +181,24 @@ export function describe(event: TaskEvent, mention?: MentionOf, agent?: AgentOf,
       return {
         icon: "message",
         lines: ["Commented"],
-        body: <Markdown text={event.changes.body} mention={mention} agent={agent} file={files?.show} />,
+        body: text(event.changes.body, event.actor?.kind === "agent"),
       };
     case "asked":
       return {
         icon: "message",
         lines: ["Asked a question"],
-        body: <Markdown text={event.changes.question} mention={mention} agent={agent} file={files?.show} />,
+        body: text(event.changes.question, true),
       };
     case "answered":
       return {
         icon: "check",
-        lines: [
-          <>
-            Answered <Q>{event.changes.question}</Q>
-          </>,
-        ],
-        body: <Markdown text={event.changes.answer} mention={mention} agent={agent} file={files?.show} />,
+        lines: ["Answered"],
+        above: (
+          <div className="mb-2 border-l-2 border-line pl-3 text-fg-2">
+            <Collapsible lines={2}>{text(event.changes.question, true)}</Collapsible>
+          </div>
+        ),
+        body: text(event.changes.answer, event.actor?.kind === "agent"),
       };
     case "attachment_deleted":
       return {

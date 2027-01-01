@@ -1,3 +1,3 @@
 /** What other features and pages may use from proposals. */
-export { taskProposalsQuery, useProposalsForPeople } from "./api";
-export { ProjectProposals, TaskProposalLine, TaskProposals, WaitingProposals } from "./ProposalLists";
+export { taskProposalsQuery, useProposal, useProposalsForPeople } from "./api";
+export { OneProposal, ProjectProposals, TaskProposalLine, TaskProposals, WaitingProposals } from "./ProposalLists";

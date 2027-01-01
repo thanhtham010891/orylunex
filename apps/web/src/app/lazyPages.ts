@@ -31,6 +31,8 @@ const pages = {
   // Without its code (the server was updated meanwhile) the counts still come with each ring, and the app goes on.
   watch: code(() => import("./WaitingWatch").catch(() => ({ WaitingWatch: () => null }))),
   help: code(() => import("./ShortcutsHelp")),
+  orbitMark: code(() => import("./OrbitMark").catch(() => ({ OrbitMark: () => null }))),
+  proposal: code(() => import("./pages/ProposalPage")),
 };
 
 export const WaitingPage = loadable(pages.waiting, (m) => m.WaitingPage);
@@ -63,6 +65,9 @@ export const TimeZoneBanner = loadable(pages.timeZone, (m) => m.TimeZoneBanner);
 export const WaitingWatch = loadable(pages.watch, (m) => m.WaitingWatch);
 /** Not a page: the list of the keyboard shortcuts, shown by "?". */
 export const ShortcutsHelp = loadable(pages.help, (m) => m.ShortcutsHelp);
+/** Not a page: how orbit stands, beside its link in the sidebar. */
+export const OrbitMark = loadable(pages.orbitMark, (m) => m.OrbitMark);
+export const ProposalPage = loadable(pages.proposal, (m) => m.ProposalPage);
 /** Not a page: the ⌘K finder. Its code starts loading with the app (`usePrefetchFinder`), not as part of the first visit. */
 export const CommandPalette = loadable(pages.palette, (m) => m.CommandPalette);
 
@@ -91,6 +96,7 @@ const BY_PATH: [string, Code<unknown>][] = [
   ["/schedules/new", pages.scheduleForm],
   ["/schedules/:scheduleId/edit", pages.scheduleForm],
   ["/schedules/:scheduleId", pages.schedule],
+  ["/proposals/:proposalId", pages.proposal],
   ["/projects/new", pages.projectForm],
   ["/projects/:projectId/edit", pages.projectForm],
   ["/projects/:projectId/orbit", pages.orbit],

@@ -27,8 +27,9 @@ MAX_TEXT = 50_000
 MAX_NAME = 100
 MAX_ENTRIES = 200
 EXAMPLE = """\
-# The folder of the repository on this machine, and the branch the team starts from.
-repository = "/Users/me/code/shop"
+# The folder of your repository on this machine, and the branch the team starts from.
+# Without code yet, leave it out: orbit then makes an empty repository in a folder of its own.
+# repository = "/Users/me/code/shop"
 base_branch = "main"
 
 # How the team tests its work, and what installs the packages in each new folder.
@@ -88,8 +89,8 @@ class Author:
 
 @dataclass(frozen=True)
 class Configuration:
-    repository: Path
-    base_branch: str
+    repository: Path | None = None  # None: orbit makes one
+    base_branch: str = "main"
     setup: tuple[str, ...] = ()
     setup_runs_scripts: bool = False
     check: str = ""
@@ -207,9 +208,7 @@ class _Reader:
         no_setup: tuple[str, ...] = ()
         made = Configuration(
             repository=self._repository(),
-            base_branch=self._needed(
-                "base_branch", clean_branch, 'the branch the team starts from, such as base_branch = "main"'
-            ),
+            base_branch=self._cleaned("base_branch", clean_branch, Configuration.base_branch),
             setup_runs_scripts=scripts,
             setup=self._cleaned("setup", lambda text: clean_setup(text, scripts), no_setup),
             check=self._cleaned("check", _check_command, ""),
@@ -264,19 +263,15 @@ class _Reader:
             self._wrong(key, str(exc))
             return default
 
-    def _needed(self, key: str, clean: Callable[[str], str], what: str) -> str:
-        if key not in self._table:
-            self._wrong(key, f"This is missing: write {what}")
-            return ""
-        if self._table[key] == "":
-            del self._table[key]
-            self._wrong(key, f"This is empty: write {what}")
-            return ""
-        return self._cleaned(key, clean, "")
-
-    def _repository(self) -> Path:
-        what = 'the folder of the repository, such as repository = "/Users/me/code/shop"'
-        return Path(self._needed("repository", _repository, what))
+    def _repository(self) -> Path | None:
+        """Empty is not left out: a folder was to be named there."""
+        if self._table.get("repository") == "":
+            del self._table["repository"]
+            self._wrong("repository", "This is empty: name a folder, or delete the line and orbit makes a repository")
+        found = self._cleaned("repository", _repository, "")
+        if found and within(places(found), places(WORKSPACES)):
+            self._wrong("repository", "This is orbit's own folder: to work on with the code there, delete the line")
+        return Path(found) if found else None
 
     def _texts(self, key: str) -> tuple[str, ...]:
         found = self._take(key, list, [])
@@ -367,7 +362,7 @@ class _Reader:
     # ---------------- what goes together ----------------
 
     def _opens_nothing_private(self, made: Configuration) -> None:
-        repository = str(made.repository) if made.repository.name else ""
+        repository = str(made.repository or "")
         listed = (*PRIVATE, WORKSPACES, made.claude_config_dir, *self._data, repository)
         always = [places(p) for p in listed if p]
         added = [places(p) for p in made.private_paths]  # a folder inside one of these may be opened by its name
@@ -382,7 +377,7 @@ class _Reader:
 
     def _programs_outside(self, made: Configuration) -> None:
         changed = [places(WORKSPACES)]
-        if made.repository.name:
+        if made.repository is not None:
             changed.append(places(str(made.repository)))
         for name in (f.name for f in fields(Programs)):
             path = getattr(made.programs, name)
@@ -391,6 +386,10 @@ class _Reader:
 
     def _suggest(self, made: Configuration) -> None:
         said = {
+            "repository": (
+                made.repository is None,
+                "Left out, orbit makes an empty repository itself, and merges each milestone you approve into it.",
+            ),
             "check": (not made.check, "Left out, the team cannot run your tests."),
             "setup": (not made.setup, "Left out, no packages are installed for the team."),
             "setup_runs_scripts": (

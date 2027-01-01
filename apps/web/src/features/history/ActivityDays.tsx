@@ -73,7 +73,11 @@ export function ActivityDays({
 }
 
 /** What the header of a text says between who wrote it and the task; the text says the rest. */
-const WROTE: Partial<Record<ActivityEvent["type"], string>> = { commented: "commented on", asked: "asked about" };
+const WROTE: Partial<Record<ActivityEvent["type"], string>> = {
+  commented: "commented on",
+  asked: "asked about",
+  answered: "answered on",
+};
 
 function Run({ run, describe }: { run: FeedRun; describe: (event: ActivityEvent) => DescribedEvent }) {
   const first = run.events[0]?.event;
@@ -100,7 +104,7 @@ function Run({ run, describe }: { run: FeedRun; describe: (event: ActivityEvent)
       >
         <ul className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
           {run.events.map(({ event, times }, index) => {
-            const { lines, body } = describe(event);
+            const { lines, above, body } = describe(event);
             return (
               <li key={event.id} data-event-type={event.type}>
                 {!wrote && (
@@ -124,6 +128,7 @@ function Run({ run, describe }: { run: FeedRun; describe: (event: ActivityEvent)
                 )}
                 {body && (
                   <div className={`md-quiet ${wrote ? "" : "mt-1"}`}>
+                    {above}
                     <Collapsible compact>{body}</Collapsible>
                   </div>
                 )}

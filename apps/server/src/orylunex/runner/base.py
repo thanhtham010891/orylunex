@@ -1,11 +1,13 @@
 """The base branch, as the team starts from it: which of its commits the owner agreed to, and which milestones are in
 it, however they came there."""
 
+from functools import partial
+
 from orylunex.runner.commits import ConflictError, GitError, milestone_branch
 from orylunex.runner.ending import TeamEndsError
 from orylunex.runner.git import Repo
 from orylunex.runner.material import between, compared
-from orylunex.runner.owner import Owner
+from orylunex.runner.owner import Owner, SaidNoError
 from orylunex.runner.state import State
 from orylunex.runner.team import Team
 
@@ -18,10 +20,15 @@ class Base:
         self.repo, self.team, self.state, self.owner, self.identity = repo, team, state, owner, identity
         self._compared: dict[tuple[str, str], bool | None] = {}  # by commits of a milestone and the base (_is_in)
         self._closed: set[int] = set()  # the milestones looked at since they were finished
+        self._unsaid: set[int] = set()  # those of them that were not said to lack a merge, if they do
+        self.conflicts: dict[int, list[str]] = {}  # by approved milestone that orbit cannot merge itself: the files
+        self._looked: object = None  # what was so when the approved milestones were last looked at
+        self._tried: dict[int, tuple[str, str]] = {}  # the commits that were in conflict
 
     def follow(self) -> None:
         """New commits of the base branch are used once the owner agreed; until then, the team goes on without. A merge
         that gives it the very files of a milestone's branch brings nothing new, and is not asked about."""
+        self._looked = None
         tip = self.repo.commit_of(self.team.base_branch)
         if tip is None:
             raise TeamEndsError(f"the branch {self.team.base_branch} is gone from the repository", "base")
@@ -121,17 +128,105 @@ class Base:
             return False
         return not self._is_in(tip, base)
 
-    def say_unmerged(self, unfinished: set[int]) -> bool:
-        """A milestone approved and not merged: said each time it is finished. The team goes on from its branch. Whether
-        one was finished since the last time."""
+    def look(self, approved: set[int], unfinished: set[int], *, wait: bool) -> bool:
+        """At the milestones, each round. Whether one was finished since the last time."""
+        if self.team.made:
+            try:
+                if self.merge_approved(approved, unfinished):
+                    self.owner.over("approved")
+            except (GitError, OSError) as exc:  # tried again once the base branch is read
+                self.owner.once(f"an approved milestone is not merged: {exc}", "approved", bad=True)
+        return self.say_unmerged(unfinished, wait=wait)
+
+    def merge_approved(self, approved: set[int], unfinished: set[int]) -> bool:
+        """Into the base branch of a repository that orbit made, which nobody else merges into. Looked at when one was
+        approved, and each time the base branch is. False when nothing was looked at."""
+        now = (approved.copy(), unfinished.copy(), list(self.state.order), dict(self.state.tips))
+        if now == self._looked:
+            return False
+        self._looked = now  # before it is tried: what fails waits for the next look
+        unknown = [m for m in sorted(approved - set(self.state.order)) if self.repo.commit_of(milestone_branch(m))]
+        for milestone in [*self.state.order, *unknown]:  # those, the state lost
+            tip, base = self.repo.commit_of(milestone_branch(milestone)), self.repo.commit_of(self.team.base_branch)
+            if tip is None or base is None or milestone not in approved:
+                continue
+            if self.repo.has(tip, base):
+                self._is_merged(milestone, tip)
+            elif self._may_merge(milestone, tip, base, approved) and self._tried.get(milestone) != (tip, base):
+                self._merge_approved(milestone, tip, base)
+        return True
+
+    def _may_merge(self, milestone: int, tip: str, base: str, approved: set[int]) -> bool:
+        branch, name, about = milestone_branch(milestone), self.team.base_branch, f"approved:{milestone}"
+        if tip in self.state.merged:
+            words = f"milestone {milestone} was merged into {name} and taken out again: orbit merges it no more"
+            self.owner.once(words, about, task=milestone)
+            return False
+        if tip != self.state.tips.get(branch):
+            title = f"{branch} is at {tip[:10]}, where the team did not leave it: merge that into {name}"
+            digest, shown = f"tip:{branch}:{tip}", f"git log {base[:10]}..{tip[:10]}"
+            self.owner.withdraw(f"tip:{branch}:", digest)
+            try:
+                more = partial(between, self.repo, self.repo.merge_base(base, tip) or base, tip)
+                if not self.owner.agrees(digest, title, shown, waits=False, more=more):
+                    return False
+            except SaidNoError:
+                return False
+            self.state.tips[branch] = tip
+        earlier = self.state.order[: self.state.order.index(milestone)] if milestone in self.state.order else []
+        for other in [m for m in earlier if m not in approved]:
+            theirs = self.repo.commit_of(milestone_branch(other))
+            shared = self.repo.merge_base(theirs, tip) if theirs else None
+            if shared and not self.repo.has(shared, base):
+                words = (
+                    f"milestone {milestone} is not merged into {name} yet: it holds work of milestone {other}, which"
+                    " nobody approved. It is merged once that one is approved too, out of the trash if it is there"
+                )
+                self.owner.once(words, about, task=milestone)
+                return False
+        self.owner.over(about)
+        return True
+
+    def _merge_approved(self, milestone: int, tip: str, base: str) -> None:
+        name, known = self.team.base_branch, self.state.base == base
+        try:
+            new = self.repo.merge(base, tip, f"Merge milestone {milestone}", self.identity)
+        except ConflictError as exc:
+            self._tried[milestone], self.conflicts[milestone] = (tip, base), exc.files
+            words = f"milestone {milestone} is not merged into {name}: it is in conflict with what was pushed there, in"
+            then = "The page of orbit shows how to merge it"
+            self.owner.say(f"{words} {exc}", task=milestone, bad=True, then=then)
+            return
+        self.repo.move_branch(name, new, base)
+        if known:  # else what somebody pushed is asked about first
+            self.state.base = self.state.seen = new
+        self._is_merged(milestone, tip)
+        self.owner.say(f"milestone {milestone} is merged into {name}", task=milestone)
+
+    def _is_merged(self, milestone: int, tip: str) -> None:
+        if tip not in self.state.merged:
+            self.state.merged.append(tip)
+        self.owner.withdraw(f"tip:{milestone_branch(milestone)}:")
+        self._tried.pop(milestone, None)
+        self.conflicts.pop(milestone, None)
+
+    def say_unmerged(self, unfinished: set[int], *, wait: bool = False) -> bool:
+        """A milestone approved and not merged: said each time it is finished, once the base branch was read again: not
+        while it is to `wait`. The team goes on from its branch. Whether one was finished since the last time."""
         closed = set(self.state.order) - unfinished
         new = closed - self._closed
-        for milestone in sorted(new):
-            if self.unmerged(milestone):
+        if not new and not wait:
+            self._say_unmerged()
+        self._unsaid = (self._unsaid | new) & closed
+        self._closed = closed
+        return bool(new)
+
+    def _say_unmerged(self) -> None:
+        for milestone in sorted(self._unsaid):
+            if not self.team.made and self.unmerged(milestone):
                 self.owner.say(
                     f"milestone {milestone} is closed, and {self.team.base_branch} lacks work of"
                     f" {milestone_branch(milestone)}: merge it",
                     task=milestone,
                 )
-        self._closed = closed
-        return bool(new)
+        self._unsaid.clear()

@@ -1,9 +1,11 @@
-import { Fragment, memo, type RefObject, useLayoutEffect, useRef } from "react";
+import { Fragment, memo, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { clock, iso, newDay } from "./logText";
 import type { LogLine, LogPage, LogRun } from "./types";
 import { type LogFilter, useEarlierLines } from "./useOrbitLog";
 
 const NEAR_THE_END = 40;
+/** Characters of a step that two lines hold, about: more of them are folded. */
+const TWO_LINES = 160;
 
 interface LinesProps {
   part: { project: number; run: string; filter: LogFilter };
@@ -81,8 +83,8 @@ export function LogLines({ part, run, page, goTo, following, onTask }: LinesProp
   );
 }
 
-const Line = memo(function Line({ line, onTask }: { line: LogLine; onTask: LinesProps["onTask"] }) {
-  const { at, who, task, text, then, bad, step } = line;
+const Line = /* @__PURE__ */ memo(function Line({ line, onTask }: { line: LogLine; onTask: LinesProps["onTask"] }) {
+  const { at, who, task, text, then, bad, step, failed, how } = line;
   return (
     <div
       data-place={line.place}
@@ -104,13 +106,32 @@ const Line = memo(function Line({ line, onTask }: { line: LogLine; onTask: Lines
           #{task}
         </button>
       )}
-      <p
+      <div
         className={`min-w-0 break-words whitespace-pre-wrap max-sm:col-span-3 ${bad ? "text-danger" : step ? "text-fg-2" : ""} ${step ? "font-mono text-xs" : ""}`}
       >
         {bad && <span className="sr-only">Error: </span>}
-        {text}
+        {step && (text.length > TWO_LINES || text.includes("\n")) ? <Folded text={text} /> : text}
+        {failed && <span className="block font-sans text-muted">Did not work{how && `: ${how}`}</span>}
         {then && <span className="block text-xs text-fg-2">{then}</span>}
-      </p>
+      </div>
     </div>
   );
 });
+
+/** A long step: two lines of it, and all once it is clicked. */
+function Folded({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      title={open ? undefined : "Show all of it"}
+      className={`w-full cursor-pointer text-left break-words whitespace-pre-wrap hover:text-fg select-text ${open ? "" : "line-clamp-2"}`}
+      onClick={() => {
+        if (!getSelection()?.toString()) setOpen(!open); // else a part of it was marked, to be copied
+      }}
+    >
+      {text}
+    </button>
+  );
+}

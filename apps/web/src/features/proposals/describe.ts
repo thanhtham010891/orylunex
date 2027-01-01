@@ -32,8 +32,8 @@ export function about({ tool, state, tasks }: Proposal, page?: number): string {
   return `: #${first.id} ${visible(first.title)}${more.length ? ` and ${more.length} more` : ""}`;
 }
 
-/** What nobody ran or looked at of the work it finishes, as its PM says; else nothing. */
-export const notTried = ({ not_tried }: Pick<Proposal, "not_tried">) => visible(not_tried ?? "").trim();
+/** What nobody ran or looked at of the work it finishes, as its PM says, in markdown; else nothing. */
+export const notTried = ({ not_tried }: Pick<Proposal, "not_tried">) => (not_tried ?? "").trim();
 
 /** What became of one that no longer waits. */
 export function outcome({ state, decided_by, reason }: Proposal): string {

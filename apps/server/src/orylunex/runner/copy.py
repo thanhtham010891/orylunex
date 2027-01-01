@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from shlex import quote
 from typing import IO
 
 from orylunex.core.files import private_folder
@@ -23,6 +24,8 @@ from orylunex.runner.processes import signal_group
 INCOMING = f"refs/{PREFIX}/incoming"
 NOBODYS = f"refs/heads/{PREFIX}/none"
 """What `HEAD` of the copy names, and is never there: else the base branch would count as checked out."""
+HOLDS_THE_CODE = "orylunex.holdsTheCode"
+"""A setting of a repository that orbit made (made.py): what is in it is in no other."""
 FETCH_SECONDS = 1800
 LOOK_SECONDS = 20
 _ALONE = {"GIT_ALLOW_PROTOCOL": "file", "GIT_NO_LAZY_FETCH": "1"}
@@ -34,6 +37,8 @@ REASONS = {
     "permission": "{folder} cannot be read: this user has no permission, or macOS did not allow it",
     "owner": "{folder} belongs to another user of this machine: git does not read it",
     "branch": "the repository has no branch {branch}",
+    "empty": "the repository has no commit yet, and the team starts from one. Commit what is in it, or make an empty"
+    ' first commit: git -C "{folder}" commit --allow-empty -m "First commit"',
     "disk": "the disk is full",
     "slow": "reading the repository took too long",
     "git": "git could not read the repository: {folder}",
@@ -54,7 +59,7 @@ class CopyError(TeamEndsError):
 
     def __init__(self, reason: str, folder: Path, branch: str):
         why = REASONS[reason].format(folder=folder, branch=branch)
-        super().__init__(why, "base" if reason == "branch" else "copy", reason=reason)
+        super().__init__(why, "base" if reason in ("branch", "empty") else "copy", reason=reason)
         self.reason = reason
 
 
@@ -64,12 +69,7 @@ def _temporary() -> IO[bytes]:
     return os.fdopen(number, "w+b")
 
 
-def _reason_of(said: str) -> str:
-    low = said.lower()
-    return next((reason for words, reason in _SAID if words in low), "git")
-
-
-class _Store(Commits):
+class Store(Commits):
     """The copy, before it is known to be whole."""
 
     def __init__(self, at: Path, program: str):
@@ -87,7 +87,7 @@ class Fetch:
     """One fetch of the base branch, in a process of its own: the runner goes on meanwhile, and asks whether it is
     `over`."""
 
-    def __init__(self, copy: "Copy", store: _Store, *, seconds: float = FETCH_SECONDS):
+    def __init__(self, copy: "Copy", store: Store, *, seconds: float = FETCH_SECONDS):
         self._copy, self._store = copy, store
         self._until = time.monotonic() + seconds
         self._said: IO[bytes] = _temporary()  # closed with the fetch
@@ -136,10 +136,11 @@ class Fetch:
         said = self._said.read().decode(errors="replace")
         self._said.close()
         if self._process.returncode != 0:
-            raise self._copy.error(_reason_of(said))
+            raise self._copy.failed(said)
         came = self._store.git("rev-parse", "--verify", f"{INCOMING}^{{commit}}")
         if came != self._store.commit_of(self._copy.branch):
             self._copy.refuse_filters(self._store, came)
+        self._copy.only_what_came(self._store, came)
         for other in self._store.branches(""):  # of another configuration: `release` leaves no room for `release/1`
             if other != self._copy.branch and not other.startswith(f"{PREFIX}/"):
                 self._store.git("update-ref", "-d", f"refs/heads/{other}")
@@ -155,6 +156,36 @@ class Copy:
 
     def error(self, reason: str) -> CopyError:
         return CopyError(reason, self.folder, self.branch)
+
+    def only_what_came(self, store: Commits, came: str) -> None:
+        """Before the copy follows a repository that was named: of one that orbit made, the code is nowhere else."""
+        if not self._holds_the_code(store):
+            return
+        others = {b: c for b, c in store.branches("").items() if not b.startswith(f"{PREFIX}/")}
+        lost = [b for b, c in sorted(others.items()) if not store.has(c, came)]
+        if lost:
+            raise TeamEndsError(
+                f"the repository that orbit made has code that {self.folder} lacks, on {', '.join(lost)}. Merge it into"
+                f" {self.branch} there first: git -C {quote(str(self.folder))} fetch {quote(str(self.path))}"
+                f" {' '.join(map(quote, lost))}",
+                "behind",
+            )
+        store.git("config", "--unset", HOLDS_THE_CODE)
+
+    @staticmethod
+    def _holds_the_code(store: Commits) -> bool:
+        try:
+            return store.git("config", "--get", HOLDS_THE_CODE) == "true"
+        except GitError:
+            return False
+
+    def failed(self, said: str) -> CopyError:
+        """From what git said. Without a commit there is no branch at all, whatever it is called."""
+        reason = next((reason for words, reason in _SAID if words in said.lower()), "git")
+        if reason == "branch":
+            with suppress(CopyError):
+                reason = reason if self._read("rev-list", "--all", "--max-count=1") else "empty"
+        return self.error(reason)
 
     def is_there(self) -> bool:
         return (self.path / "HEAD").is_file()
@@ -183,8 +214,8 @@ class Copy:
         self._look()
         new = self._new
         shutil.rmtree(new, ignore_errors=True)
-        store = _Store(new, self.program)
-        kind = self._object_format()
+        store = Store(new, self.program)
+        kind = self._read("rev-parse", "--show-object-format")
         try:
             store.begin(kind)
             self._wait(Fetch(self, store), wait)
@@ -192,7 +223,7 @@ class Copy:
         except OSError as exc:
             raise self.error("disk" if exc.errno == 28 else "git") from None
         except GitError as exc:
-            raise self.error(_reason_of(str(exc))) from None
+            raise self.failed(str(exc)) from None
         finally:
             shutil.rmtree(new, ignore_errors=True)
 
@@ -207,7 +238,7 @@ class Copy:
     def fetch(self) -> Fetch:
         """Begins to bring what is new on the base branch."""
         self._look()
-        return Fetch(self, _Store(self.path, self.program))
+        return Fetch(self, Store(self.path, self.program))
 
     def _look(self) -> None:
         """What git would say in other words, or not at all: it takes `shop` for `shop.git`."""
@@ -224,10 +255,11 @@ class Copy:
         except OSError:
             raise self.error("folder") from None
 
-    def _object_format(self) -> str:
+    def _read(self, *args: str) -> str:
+        """Of the user's repository."""
         try:
             done = subprocess.run(
-                [self.program, *SAFE, "rev-parse", "--show-object-format"],
+                [self.program, *SAFE, *args],
                 cwd=self.folder,
                 env=git_environment() | dict(OWN) | _ALONE,
                 stdin=subprocess.DEVNULL,
@@ -242,7 +274,7 @@ class Copy:
         except OSError:
             raise self.error("permission") from None
         if done.returncode != 0:
-            raise self.error(_reason_of(done.stderr))
+            raise self.failed(done.stderr)
         return done.stdout.strip()
 
     @staticmethod
@@ -292,12 +324,17 @@ class Follower:
                 self._owner.over("repository")
         except CopyError as exc:
             self._fetch = None
-            if exc.reason == "branch":
+            if exc.kind == "base":
                 raise
             self.cannot(exc)
         except (GitError, OSError) as exc:
             self._fetch = None
             self._owner.once(f"the copy of the repository: {exc}", "repository", bad=True)
+
+    @property
+    def is_reading(self) -> bool:
+        """Whether it is about to know more than it does."""
+        return self.due or self._fetch is not None
 
     def cannot(self, exc: CopyError) -> None:
         self.unread = {"since": self.unread.get("since", int(time.time())), "why": str(exc), "reason": exc.reason}

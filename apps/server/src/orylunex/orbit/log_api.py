@@ -26,7 +26,8 @@ class LogRunOut(ResponseModel):
 
 class LogLineOut(ResponseModel):
     """`place`: where it is in the log of its run. `who`: a teammate or a person, empty for orbit itself. `bad`: an
-    error, and `then` what to do about it. `step`: what a session did, never what that printed."""
+    error, and `then` what to do about it. `step`: what a session did, never what that printed. `failed`: a step that
+    did not work, which the session may have done another way; and `how` it failed, in words of orbit."""
 
     place: int
     at: int
@@ -36,6 +37,8 @@ class LogLineOut(ResponseModel):
     then: str = ""
     bad: bool = False
     step: bool = False
+    failed: bool = False
+    how: str = ""
 
 
 class LogPageOut(ResponseModel):

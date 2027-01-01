@@ -4,8 +4,8 @@ import { useActors, useNamedTasks } from "../tasks";
 import { describe } from "./describe";
 import type { TaskEvent } from "./types";
 
-/** How a mention `#12` is shown: as its task, once loaded. */
-export type MentionOf = (id: number) => ReactNode;
+/** How a mention `#12` is shown: as its task, once loaded. `from`: the task an agent wrote it on. */
+export type MentionOf = (id: number, from?: number) => ReactNode;
 
 /** The name of agent `id`, shown for a mention `@7`; none for an id that is not an agent's. */
 export type AgentOf = (id: number) => string | undefined;
@@ -13,12 +13,13 @@ export type AgentOf = (id: number) => string | undefined;
 /** How the files of a task are shown. */
 export type FilesOf = (taskId: number) => ShownFiles;
 
-/** The text written in an event: a comment, a question or an answer; none for the other events. */
-function textOf(event: TaskEvent): string | null {
-  if (event.type === "commented") return event.changes.body;
-  if (event.type === "asked") return event.changes.question;
-  if (event.type === "answered") return event.changes.answer;
-  return null;
+/** The texts written in an event: a comment, a question or an answer with its question; none for the other events. With
+ * one that an agent wrote comes the task it is on, when it names others: its project says which of them are meant. */
+function textsOf(event: TaskEvent): string[] {
+  const own = event.type === "commented" ? event.changes.body : event.type === "asked" ? event.changes.question : null;
+  const texts = event.type === "answered" ? [event.changes.answer, event.changes.question] : own === null ? [] : [own];
+  const byAgent = event.type !== "commented" || event.actor?.kind === "agent";
+  return byAgent && texts.some((text) => text.includes("#")) ? [`#${event.task_id}`, ...texts] : texts;
 }
 
 /**
@@ -27,7 +28,7 @@ function textOf(event: TaskEvent): string | null {
  * file by `filesOf` its task.
  */
 export function useDescribeWithTasks(events: TaskEvent[], filesOf?: FilesOf) {
-  const mention = useNamedTasks(events.map(textOf).filter((text) => text !== null));
+  const mention = useNamedTasks(events.flatMap(textsOf));
   const { data: actors } = useActors();
   const agent = useCallback<AgentOf>((id) => actors?.find((a) => a.id === id && a.kind === "agent")?.name, [actors]);
   return useCallback(

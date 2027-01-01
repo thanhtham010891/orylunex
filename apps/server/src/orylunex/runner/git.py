@@ -3,6 +3,7 @@ trusts what it finds there: hooks and the file monitor are off, and the folders 
 repository's own list, never from the worktree."""
 
 import shutil
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -354,9 +355,9 @@ class Repo(Commits):
         self.git("update-ref", "-d", self._mark(tree.path))
 
 
-def identity(repo: Repo, author: Author) -> dict[str, str]:
-    """Who the team commits as."""
-    found = {**stores.NOT_THE_OWNERS, **repo.own}
+def identity(own: Mapping[str, str], author: Author) -> dict[str, str]:
+    """Who the team commits as. `own`: what the git of its repository gets."""
+    found = {**stores.NOT_THE_OWNERS, **own}
     for name in ("name", "email"):
         value = getattr(author, name)
         found |= {f"GIT_AUTHOR_{name.upper()}": value, f"GIT_COMMITTER_{name.upper()}": value}

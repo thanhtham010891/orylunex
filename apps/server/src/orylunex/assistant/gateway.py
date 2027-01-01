@@ -54,7 +54,7 @@ ROLE_PARTS = {
 - As a `pm` you may plan, form the team, answer its questions, and finish or reopen tasks. A person agrees first to a \
 milestone made, trashed, finished, reopened or given another date or text, or to another Brief, and a task with code \
 is finished once that is merged: send such a call with `why`, and the end of a task with code alone. It \
-is answered with a `proposal`, and `my_work` says what became of it.
+is answered with a `proposal`, and `my_work` says what became of it. In a text, call it `proposal 4`: `#4` is task 4.
 """,
     "teammate": """\
 - As a `teammate` you may change the status and the assignee of your task, and its description unless a person wrote \

@@ -47,7 +47,7 @@ class Asking:
             return None
         except RefusedError:
             self.view = None
-            self.refused, self.code = "Orylunex refuses the token of the lead: start again", "token"
+            self.refused, self.code = "Orylunex refuses the token of the PM agent: start again", "token"
             return None
         except NotFoundError:
             found = {}

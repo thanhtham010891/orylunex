@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useId, useState } from "react";
+import { Fragment, type ReactNode, Suspense, useId, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { useProjects } from "../features/projects";
 import { useWaitingCounts } from "../features/questions";
@@ -6,6 +6,7 @@ import { useActiveScheduleCount, useScheduleTrashCount } from "../features/sched
 import { ColorDot, useStats, useTrashCount } from "../features/tasks";
 import { parseProject, type ProjectScope, scoped } from "../shared/lib/projectParam";
 import { Icon, type IconName } from "../shared/ui/Icon";
+import { OrbitMark } from "./lazyPages";
 import { useProjectShown, VIEWS } from "./projectShown";
 
 /** On the folded sidebar (large screens only): text that stays the name of its control, but is not shown. */
@@ -23,7 +24,7 @@ function Count({ value, label }: { value: number | undefined; label: string }) {
 }
 
 const navClass =
-  "group flex h-10 lg:h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-fg-2 transition-colors hover:bg-surface-3 hover:text-fg aria-[current=page]:bg-surface aria-[current=page]:text-fg aria-[current=page]:shadow-xs aria-[current=page]:ring-1 aria-[current=page]:ring-line group-data-folded/side:justify-center group-data-folded/side:px-0";
+  "group relative flex h-10 lg:h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-fg-2 transition-colors hover:bg-surface-3 hover:text-fg aria-[current=page]:bg-surface aria-[current=page]:text-fg aria-[current=page]:shadow-xs aria-[current=page]:ring-1 aria-[current=page]:ring-line group-data-folded/side:justify-center group-data-folded/side:px-0";
 
 const waitingText = (count: number) => `${count} waiting`;
 
@@ -53,7 +54,7 @@ function WaitingMark({ scope, name, count }: { scope: ProjectScope; name: string
 /** A link to a view of one scope: current only for that scope. */
 function ViewLink({
   path,
-  project,
+  project = "none",
   icon,
   label,
   count,
@@ -61,7 +62,7 @@ function ViewLink({
   dot,
 }: {
   path: string;
-  project: ProjectScope;
+  project?: ProjectScope;
   icon: IconName;
   label: string;
   count?: ReactNode;
@@ -87,41 +88,27 @@ function ScopeViews({ project, folded }: { project: ProjectScope; folded: boolea
   const { data: stats } = useStats(project);
   const waiting = useWaitingCounts().in(project);
   const { data: active = 0 } = useActiveScheduleCount(project);
-  // A project's overview, tasks and settings are pages of their own, current without a project in their address; Home's
-  // tasks are its own link.
-  const overview = project !== "none" && (
-    <ViewLink
-      path={`/projects/${project}`}
-      project="none"
-      icon="file"
-      label="Overview"
-      tip={folded ? "Overview" : undefined}
-    />
-  );
-  const tasks = project !== "none" && (
-    <ViewLink
-      path={`/projects/${project}/tasks`}
-      project="none"
-      icon="layers"
-      label="Tasks"
-      count={<Count value={stats && stats.open + stats.in_progress + stats.pending} label="open" />}
-      tip={folded ? "Tasks" : undefined}
-    />
-  );
-  const settings = project !== "none" && (
-    <ViewLink
-      path={`/projects/${project}/edit`}
-      project="none"
-      icon="settings"
-      label="Settings"
-      tip={folded ? "Project settings" : undefined}
-    />
-  );
+  // A project's own pages are current without a project in their address; Home has none, its tasks are its own link.
+  const own = (path: string, icon: IconName, label: string, count?: ReactNode, tip = label) =>
+    project !== "none" && (
+      <ViewLink
+        path={`/projects/${project}${path}`}
+        icon={icon}
+        label={label}
+        count={count}
+        tip={folded ? tip : undefined}
+      />
+    );
   const counts = [<Count value={waiting} label="waiting" />, <Count value={active} label="active" />];
   return (
     <div className="ml-[17px] flex flex-col gap-0.5 border-l border-line pl-1.5 group-data-folded/side:ml-0 group-data-folded/side:border-0 group-data-folded/side:pl-0">
-      {overview}
-      {tasks}
+      {own("", "file", "Overview")}
+      {own(
+        "/tasks",
+        "layers",
+        "Tasks",
+        <Count value={stats && stats.open + stats.in_progress + stats.pending} label="open" />,
+      )}
       {VIEWS.map(([label, path, icon], i) => (
         <ViewLink
           key={path}
@@ -134,7 +121,13 @@ function ScopeViews({ project, folded }: { project: ProjectScope; folded: boolea
           dot={folded && path === "/waiting" && waiting > 0}
         />
       ))}
-      {settings}
+      {own(
+        "/orbit",
+        "play",
+        "Orbit",
+        <Suspense fallback={null}>{project !== "none" && <OrbitMark project={project} />}</Suspense>,
+      )}
+      {own("/edit", "settings", "Settings", undefined, "Project settings")}
     </div>
   );
 }
@@ -196,7 +189,7 @@ export function Navigation({ folded = false }: { folded?: boolean }) {
           <Fragment key={p.id}>
             <div className="flex">
               <Link
-                to={`/projects/${p.id}/tasks`}
+                to={`/projects/${p.id}`}
                 className={`${navClass} min-w-0 flex-1`}
                 title={scopeTip(p.name, p.id, !!p.agents_paused_at)}
               >

@@ -5,7 +5,7 @@ import { nowMs } from "../../shared/lib/orgDate";
 import { fakeApi, renderApp } from "../../shared/test/render";
 import { useOrbit } from "./api";
 import { OrbitNow } from "./OrbitNow";
-import { makeOrbit } from "./testing";
+import { makeOrbit, makeOrbitCode } from "./testing";
 import type { Orbit } from "./types";
 import { quoted } from "./words";
 
@@ -174,6 +174,16 @@ describe("what orbit does now", () => {
     await waitFor(() => expect(sent()).toEqual([["start", { folder: "new" }]]));
   });
 
+  it("asks what becomes of the code when no repository is named, or the one it made is gone", async () => {
+    const about = { was: "/old/shop", now: "/mine", made: true };
+    const sent = show({ reason: "folder", about });
+    press("Go on with this code");
+    await waitFor(() => expect(sent()).toEqual([["start", { folder: "same" }]]));
+    show({ reason: "folder", about: { ...about, gone: true } });
+    expect(screen.getByText(/is not in/).textContent).toContain("/mine");
+    expect(screen.getByRole("button", { name: "It is back, go on" })).toBeTruthy();
+  });
+
   it("goes on without branches, with their commits and what was decided before", async () => {
     const branches = { "orylunex/task-12": "abc" };
     const sent = show({ reason: "branches", about: { branches, copy: "/my copy", folder: "same" } });
@@ -182,30 +192,34 @@ describe("what orbit does now", () => {
     await waitFor(() => expect(sent()).toEqual([["start", { without: branches, folder: "same" }]]));
   });
 
-  const CODE = {
-    branch: "main",
-    commit: "1234567890abcdef",
-    at: 1_800_000_000,
-    copy_path: "/home/me/.orylunex-workspaces/3/repository",
-    milestones: [
-      {
-        task: 12,
-        branch: "orylunex/m-12",
-        commit: "a".repeat(40),
-        base: "b".repeat(40),
-        ci: [".github/workflows/ci.yml"],
-      },
-    ],
-  };
+  const CODE = makeOrbitCode();
 
   it("gives an admin the commands for a finished milestone, by its commit", async () => {
     show({ code: CODE });
     expect(await screen.findByText("Pay by card")).toBeTruthy();
-    const commands = `git fetch ${CODE.copy_path} +refs/heads/orylunex/m-12:refs/remotes/orbit/m-12`;
+    const commands = `cd ${CODE.repository} && git fetch ${CODE.copy_path} +refs/heads/orylunex/m-12:refs/remotes/orbit/m-12`;
     expect(screen.getByText((text) => text.startsWith(commands))).toBeTruthy();
     expect(screen.getByText("git switch main && git merge aaaaaaaaaaaa")).toBeTruthy();
     expect(screen.getByText(/ci\.yml/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Fetch now" })).toBeNull(); // nothing runs that could
+  });
+
+  it("says where the repository is that orbit made, and has no commands to merge", async () => {
+    show({ code: { ...CODE, made: true } });
+    expect(await screen.findByText("Pay by card")).toBeTruthy();
+    expect(screen.getByText(/^git clone --branch main \/home\/me/)).toBeTruthy();
+    expect(screen.getByText("Once it is approved, orbit merges it into main while it runs.")).toBeTruthy();
+    expect(screen.queryByText("How to merge it")).toBeNull();
+    const [milestone] = CODE.milestones;
+    show({
+      code: {
+        ...CODE,
+        made: true,
+        milestones: milestone ? [{ ...milestone, conflicts: ["a.ts"], in_conflict: true }] : [],
+      },
+    });
+    expect(await screen.findByText(/both changed a\.ts/)).toBeTruthy();
+    expect(screen.getByText("git push origin main")).toBeTruthy();
   });
 
   it("names a member the milestone, and sends them to an admin for its code", () => {

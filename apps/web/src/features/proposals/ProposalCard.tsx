@@ -46,16 +46,17 @@ export function ProposalCard({
           {proposes(proposal)}
           {about(proposal, task)}
         </span>
-        , {formatDateTime(proposal.created_at)}
+        , {formatDateTime(proposal.created_at)} · proposal {proposal.id}
         {!gone && proposal.waits_for && proposal.state !== "waits_person" && ` · waits for ${proposal.waits_for}`}
       </p>
       <div className="my-2 text-[13px]">
-        <Markdown text={proposal.why} plugin={allShown} />
+        <Markdown text={proposal.why} plugin={allShown} byAgent />
       </div>
       {untried && (
-        <p className="mb-3 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[13px] break-words whitespace-pre-line text-warning">
-          <span className="font-semibold">Not tried yet:</span> {untried}
-        </p>
+        <div className="mb-3 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[13px] text-warning">
+          <p className="font-semibold">Not tried yet:</p>
+          <Markdown text={untried} plugin={allShown} byAgent />
+        </div>
       )}
       {open === null ? (
         <button type="button" className="btn btn-sm" disabled={gone} onClick={() => setOpen("asked")}>

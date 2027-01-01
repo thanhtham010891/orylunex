@@ -100,7 +100,7 @@ function TaskDetail({ id }: { id: number }) {
             <SessionSteps task={task.id} assignee={task.assignee.id} />
           )}
           <TaskProposals task={task.id} of={project} />
-          <TaskQuestions task={task.id} />
+          <TaskQuestions task={task.id} project={task.project?.id} />
           <Comments task={task} files={commenting} agents={called} />
         </div>
         {/* Below the large screen, one column: the properties come first, not under every comment. */}

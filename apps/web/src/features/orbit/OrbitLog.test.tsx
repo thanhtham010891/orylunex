@@ -18,6 +18,8 @@ const line = (place: number, text: string, over: Partial<LogLine> = {}): LogLine
   then: "",
   bad: false,
   step: false,
+  failed: false,
+  how: "",
   ...over,
 });
 const page = (lines: LogLine[], over: Partial<LogPage> = {}): LogPage => ({
@@ -61,6 +63,17 @@ it("shows the newest run, and says what is an error and what to do", async () =>
   expect(screen.getByLabelText<HTMLSelectElement>("Run").value).toBe(RUNS[0]?.id);
   expect(screen.getByRole("option", { name: /by Lan$/ })).toBeTruthy();
   expect(screen.getByRole("option", { name: /by itself$/ })).toBeTruthy();
+});
+
+it("folds a long step, and marks one that did not work without an error", async () => {
+  const long = `$ ${"mkdir src && ".repeat(30)}true`;
+  open(() => page([line(10, long, { step: true, failed: true, how: "not allowed for this teammate" })]));
+  const step = within(await log()).getByRole("button", { name: long });
+  expect(step.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(step);
+  expect(step.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByText("Did not work: not allowed for this teammate").className).not.toContain("danger");
+  expect(screen.queryByText("Error:")).toBeNull();
 });
 
 it("shows one task by a click, only the errors, and another run", async () => {

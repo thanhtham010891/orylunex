@@ -4,7 +4,7 @@ import { blockingError } from "../../shared/api/refresh";
 import { type Kept, useKept } from "../../shared/lib/useKept";
 import { QueryError, Section } from "../../shared/ui/Feedback";
 import { useProjectProposals, useProposalsForPeople, useTaskProposals } from "./api";
-import { proposes } from "./describe";
+import { proposes, waits } from "./describe";
 import { ProposalCard } from "./ProposalCard";
 import type { ProjectOfProposals, Proposal } from "./types";
 
@@ -73,6 +73,12 @@ export function ProjectProposals({ project, of }: { project: number; of?: Projec
       <Cards kept={kept} of={of} opened={0} plain />
     </section>
   );
+}
+
+/** On a page of its own, also once it was answered. */
+export function OneProposal({ proposal, of }: { proposal: Proposal; of?: ProjectOfProposals }) {
+  const [kept] = useKept(waits(proposal) ? [proposal] : []);
+  return <Cards kept={[{ item: proposal, gone: !waits(proposal) || !!kept?.gone }]} of={of} />;
 }
 
 const ON_TASK = "task-proposals";

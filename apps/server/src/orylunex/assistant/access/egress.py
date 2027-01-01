@@ -68,7 +68,9 @@ REFERENCES: dict[str, str] = {
     "tasks[].milestone": "task",
     "pm.handover[]": "task",
     # ready, for the whole team; begin_merge
-    **dict.fromkeys(("team.waits_to_end[]", "team.unreported[]", "team.merges[].milestone", "milestone"), "task"),
+    **dict.fromkeys(
+        ("finished[]", "team.waits_to_end[]", "team.unreported[]", "team.merges[].milestone", "milestone"), "task"
+    ),
     "team.teammates[].tasks[].milestone": "task",
     "team.merges[].proposal": "proposal",
     "team.teammates[].id": "actor",

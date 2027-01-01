@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from orylunex.runner.steps import KEPT, MAX_TEXT, Steps
+from orylunex.runner.steps import KEPT, MAX_TEXT, Steps, how_it_failed
 
 
 @pytest.fixture
@@ -122,11 +122,53 @@ def test_a_line_of_another_shape_is_no_step(steps, line):
 
 def test_each_step_is_told_once_it_ended_and_what_never_did_is_known(make_team, tmp_path):
     told = []
-    steps = Steps(make_team(""), tmp_path, "", lambda text, failed: told.append((text, failed)))
+    steps = Steps(make_team(""), tmp_path, "", lambda *how: told.append(how))
     steps.read(used("Bash", "a", command="npm test"))
     steps.read(used("Read", "b", file_path=f"{tmp_path}/a.py"))
     steps.read(used("Bash", "c", command="sleep 9"))
     steps.read(ended("b"))
-    steps.read(ended("a", is_error=True))
+    steps.read(ended("a", is_error=True, content="Exit code 1\nthe output"))
     steps.read(ended("a"))
-    assert told == [("Read a.py", False), ("$ npm test", True)] and steps.cut_off() == ["$ sleep 9"]
+    assert told == [("Read a.py", False, ""), ("$ npm test", True, "ended with 1")] and steps.cut_off() == ["$ sleep 9"]
+
+
+@pytest.mark.parametrize(
+    ("content", "how"),
+    [
+        ("Permission to use Bash has been denied because Claude Code is running in don't ask mode.", "not allowed"),
+        ([{"type": "text", "text": "Command timed out after 2m 0.0s"}], "ran out of time"),
+        ("Exit code 127\nsh: nope: command not found", "ended with 127"),
+        ("<tool_use_error>File does not exist.</tool_use_error>", "no such file"),
+        ("a secret that it printed\nExit code 1", ""),
+        (None, ""),
+    ],
+)
+def test_how_a_step_failed_is_said_in_our_words(content, how):
+    said = how_it_failed(content)
+    assert how in said and bool(how) == bool(said) and "secret" not in said
+
+
+def test_the_log_gets_the_whole_command_with_its_lines(make_team, tmp_path):
+    told = []
+    steps = Steps(make_team(""), tmp_path, "", lambda *how: told.append(how))
+    command = "git commit -m 'one\n" + "line\n" * 100 + "last'"
+    steps.read(used("Bash", command=command))
+    steps.read(ended())
+    assert told[0][0] == f"$ {command}" and len(steps.last()[0]["text"]) == MAX_TEXT
+
+
+def test_a_secret_at_the_cut_and_what_a_command_writes_into_a_file_are_not_shown(make_team, tmp_path):
+    told = []
+    steps = Steps(make_team(""), tmp_path, "oryl_thesession", lambda *how: told.append(how[0]))
+    for n, command in enumerate(
+        (
+            "x" * 3990 + " oryl_thesession " + "y" * 3000,
+            "x" * 3970 + ' password="hunter2 is my long pass ' + "y" * 3000 + '"',
+            "cat > key.pem <<'EOF' && ls\n-----BEGIN KEY-----\nhunter2\nEOF\nls key.pem",
+            "cat > key.pem <<EOF\nhunter2, and no end",
+        )
+    ):
+        steps.read(used("Bash", str(n), command=command))
+        steps.read(ended(str(n)))
+    assert not any("oryl_" in text or "hunter2" in text for text in told) and len(told[0]) <= 4001
+    assert told[2] == "$ cat > key.pem <<'EOF' && ls\n(what it writes)\nEOF\nls key.pem"

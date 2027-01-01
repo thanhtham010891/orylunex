@@ -84,12 +84,14 @@ class Ready:
         loose, left_out = view.ready.loose(project_id)
         answer: dict[str, Any] = {
             "actor": membership.agent.id,
+            "name": membership.agent.name,
             "paused": project_id in membership.paused,
             "statuses": [s.name for s in view.statuses_of([project_id]) if s.category == TaskStatus.IN_PROGRESS],
             "milestones": [
                 {"id": m.id, "tasks": m.tasks, "open": [_open(t) for t in m.open]}
                 for m in view.ready.milestones(project_id)
             ],
+            "finished": view.ready.finished(project_id),
             "loose": [_open(t) for t in loose],
             "loose_left_out": left_out,
         }

@@ -188,8 +188,8 @@ class Runs:
         self.owner.say("commits what is left" if commits_only else "starts", who=who.name, task=start.task)
         return live
 
-    def _did(self, who: str, task: int | None, text: str, failed: bool) -> None:
-        self.owner.step(text, who, task, bad=failed)
+    def _did(self, who: str, task: int | None, text: str, failed: bool, how: str) -> None:
+        self.owner.step(text, who, task, failed=failed, how=how)
 
     def end_strangers(self, team: Container[str]) -> None:
         """The session of a teammate that was dismissed: every call it makes is refused. Its branch stays."""
@@ -319,7 +319,7 @@ class Runs:
         start, state = live.start, self.state
         say = partial(self.owner.say, who=state.name(start.agent), task=start.task)
         for text in live.steps.cut_off():
-            self.owner.step(f"{text} (cut off)", state.name(start.agent), start.task, bad=False)
+            self.owner.step(f"{text} (cut off)", state.name(start.agent), start.task, failed=False)
         quota.note(state.quota, outcome.windows)
         if live.run.log_lost:
             say(f"the log of this run is not whole: {live.run.log_lost}", bad=True)

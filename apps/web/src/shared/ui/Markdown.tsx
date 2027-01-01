@@ -1,20 +1,25 @@
 import { createContext, useContext, type ReactNode } from "react";
+import { Link } from "react-router";
 import ReactMarkdown, { type Components, type ExtraProps, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { fileIdOf, type ShowFile } from "../lib/fileLinks";
 import { AGENT_MENTION, MENTION } from "../lib/mentions";
 
+/** "proposal 4" in a text of an agent: the decision of a PM with that number. */
+const PROPOSAL_MENTION = /(?<![\p{L}\p{N}_])proposal ([1-9][0-9]{0,8})(?![\p{L}\p{N}_])/giu;
+
 /** A node of the markdown tree, as far as finding mentions needs it. */
 type MdNode = { type: string; value?: string; children?: MdNode[]; data?: object };
 
 /**
- * Splits a text at each `#12` and `@7`, which become spans that carry their number. Both are found in the whole text,
+ * Splits a text at each `#12`, `@7` and `proposal 4`, which become spans that carry their number. Both are found in the whole text,
  * as the server reads it: `#12@7` names task 12 only, since `@7` there follows a digit.
  */
 function split(value: string): MdNode[] {
   const found = [
     ...[...value.matchAll(MENTION)].map((m) => ({ m, property: "dataMention" })),
     ...[...value.matchAll(AGENT_MENTION)].map((m) => ({ m, property: "dataAgent" })),
+    ...[...value.matchAll(PROPOSAL_MENTION)].map((m) => ({ m, property: "dataProposal" })),
   ].sort((a, b) => a.m.index - b.m.index);
   const parts: MdNode[] = [];
   let at = 0;
@@ -85,6 +90,9 @@ const MentionContext = /* @__PURE__ */ createContext<Mention>(undefined);
 type AgentName = ((id: number) => string | undefined) | undefined;
 const AgentContext = /* @__PURE__ */ createContext<AgentName>(undefined);
 
+/** Whether `proposal 4` links to it: in the texts of agents only. */
+const ProposalContext = /* @__PURE__ */ createContext(false);
+
 /** How a file named as `[name](attachment:12)` is shown; without one, only its name is. */
 const FileContext = /* @__PURE__ */ createContext<ShowFile | undefined>(undefined);
 
@@ -102,6 +110,10 @@ function AgentSpan({ id, children }: { id: number; children?: ReactNode }) {
   ) : (
     <span>{children}</span>
   );
+}
+
+function ProposalSpan({ id, children }: { id: number; children?: ReactNode }) {
+  return useContext(ProposalContext) ? <Link to={`/proposals/${id}`}>{children}</Link> : <span>{children}</span>;
 }
 
 function MentionSpan({ id, children }: { id: number; children?: ReactNode }) {
@@ -156,6 +168,8 @@ const COMPONENTS: Components = {
   span: ({ node, children }) => {
     const id = Number(node?.properties.dataMention);
     if (id) return <MentionSpan id={id}>{children}</MentionSpan>;
+    const proposal = Number(node?.properties.dataProposal);
+    if (proposal) return <ProposalSpan id={proposal}>{children}</ProposalSpan>;
     const agent = node?.properties.dataAgent;
     return agent !== undefined ? <AgentSpan id={Number(agent)}>{children}</AgentSpan> : <span>{children}</span>;
   },
@@ -194,7 +208,8 @@ const COMPONENTS: Components = {
  * User text shown as markdown, styled by `.md` in index.css. It renders React
  * elements: raw HTML and images are left out, and only web and mail addresses are links. Task-list checkboxes can be
  * ticked when `onToggle` is given, and are read-only otherwise. A mention of a task (`#12`) is shown by `mention`, one
- * of an agent (`@7`) by its name from `agent`, and a file (`[name](attachment:12)`) by `file`. `plugin`: one more plugin
+ * of an agent (`@7`) by its name from `agent`, and a file (`[name](attachment:12)`) by `file`. `byAgent`: an agent
+ * wrote it, and `proposal 4` links to that decision of a PM. `plugin`: one more plugin
  * of the markdown, run before the mentions are found; the lines of code are then broken, not scrolled.
  */
 export function Markdown({
@@ -204,23 +219,33 @@ export function Markdown({
   mention,
   agent,
   file,
+  byAgent = false,
   plugin,
-}: { text: string; mention?: Mention; agent?: AgentName; file?: ShowFile; plugin?: Plugin } & TaskList) {
+}: {
+  text: string;
+  mention?: Mention;
+  agent?: AgentName;
+  file?: ShowFile;
+  byAgent?: boolean;
+  plugin?: Plugin;
+} & TaskList) {
   return (
     <div className={plugin ? "md md-whole" : "md"}>
       <TaskListContext.Provider value={{ onToggle, busy }}>
         <MentionContext.Provider value={mention}>
           <AgentContext.Provider value={agent}>
-            <FileContext.Provider value={file}>
-              <ReactMarkdown
-                remarkPlugins={plugin ? [remarkGfm, plugin, remarkMentions] : PLUGINS}
-                components={COMPONENTS}
-                urlTransform={urlTransform}
-                skipHtml
-              >
-                {text}
-              </ReactMarkdown>
-            </FileContext.Provider>
+            <ProposalContext.Provider value={byAgent}>
+              <FileContext.Provider value={file}>
+                <ReactMarkdown
+                  remarkPlugins={plugin ? [remarkGfm, plugin, remarkMentions] : PLUGINS}
+                  components={COMPONENTS}
+                  urlTransform={urlTransform}
+                  skipHtml
+                >
+                  {text}
+                </ReactMarkdown>
+              </FileContext.Provider>
+            </ProposalContext.Provider>
           </AgentContext.Provider>
         </MentionContext.Provider>
       </TaskListContext.Provider>

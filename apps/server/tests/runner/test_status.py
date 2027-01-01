@@ -22,7 +22,7 @@ def test_a_milestone_that_waits_for_approval_and_the_work_behind_it(make_team):
     world = World(make_team(), {40: [], 41: [], 42: [1, 2, 3]})
     said = line(world, State(order=[40, 41]))
     assert "3 for an earlier milestone" in said
-    assert "the lead to propose the end of milestone 40, 41" in said
+    assert "the PM to propose the end of milestone 40, 41" in said
     world.closing = {40: [1, None]}  # its end is proposed: it waits for a person, and no longer for the lead
     world.waits_person = 1
     said = line(world, State(order=[40, 41]))

@@ -28,7 +28,8 @@ const FEATURE_USES = {
   calendar: ["tasks"],
   history: ["tasks", "projects"],
   schedules: ["tasks", "projects"],
-  questions: [],
+  // A question names tasks, and says where the code of its own is.
+  questions: ["tasks", "orbit"],
   // The decisions of the agents' PMs that wait, on Waiting for you, a task's page and a project's settings. One that
   // finishes a milestone says where its code is.
   proposals: ["orbit"],

@@ -47,7 +47,7 @@ def place_name(start: Start) -> str:
 class Places:
     def __init__(self, repo: Repo, team: Team, state: State, owner: Owner):
         self.repo, self.team, self.state, self.owner = repo, team, state, owner
-        self.identity = identity(repo, team.author)
+        self.identity = identity(repo.own, team.author)
         self.base = Base(repo, team, state, owner, self.identity)
         self.look = Look(repo, team, state, self.identity)
         self.outputs: Path | None = None  # the folder for what `setup` prints

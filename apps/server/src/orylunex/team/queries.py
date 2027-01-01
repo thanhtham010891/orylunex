@@ -89,9 +89,17 @@ class TeamQueries:
 
     def members(self, project: ProjectFilter = ANY_PROJECT) -> list[TeamMember]:
         """Every actor with its work (in one project, or in Home, if given): the people first, then the agents, the
-        latest active first (those never active last, by name)."""
+        latest active first (those never active last, by name). Of one project, or of Home, only the
+        agents that are in it, or did something there."""
         questions = self._team.waiting_questions(cutoff(self._clock()), project)
-        return self._members(self._actors.list(), project, questions)
+        found = self._members(self._actors.list(), project, questions)
+        if project is ANY_PROJECT:
+            return found
+        return [
+            m
+            for m in found
+            if m.actor.kind != ActorKind.AGENT or project in m.actor.projects or m.last_activity or m.unfinished
+        ]
 
     def of_project(self, project_id: int, actors: list[Actor]) -> list[TeamMember]:
         """The figures of `actors`, the team of one project, counted in that project only (as its cards), but

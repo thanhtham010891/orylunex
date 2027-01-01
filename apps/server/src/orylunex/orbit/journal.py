@@ -69,12 +69,15 @@ class Journal:
         bad: bool = False,
         then: str = "",
         step: bool = False,
+        failed: bool = False,
+        how: str = "",
         own: bool = False,
     ) -> None:
         """`who`: a teammate, a person, or nobody for orbit itself. `bad`: an error, and `then` what to do about it.
-        `step`: what a session did, the first to be left out of a long log. `own`: said by the manager, which still fits
+        `step`: what a session did, the first to be left out of a long log; `failed`, and `how`, when it did not work.
+        `own`: said by the manager, which still fits
         a full file."""
-        if step and not bad and self._size > self._longest * 3 // 4:
+        if step and not failed and self._size > self._longest * 3 // 4:
             if not self._no_steps:
                 self._no_steps = True
                 self._put({"at": int(time.time()), "text": STEPS_FULL})
@@ -85,6 +88,7 @@ class Journal:
                 self._put({"at": int(time.time()), "text": FULL, "bad": True})
             return
         line = {"text": text[:LONGEST_LINE], "who": who, "task": task, "bad": bad, "then": then, "step": step}
+        line |= {"failed": failed, "how": how}
         self._put({"at": int(time.time())} | {k: v for k, v in line.items() if v})
 
     def _put(self, line: Mapping[str, Any]) -> None:

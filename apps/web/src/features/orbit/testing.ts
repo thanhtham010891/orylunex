@@ -1,4 +1,28 @@
-import type { Orbit, OrbitQuestionDetail } from "./types";
+import type { Orbit, OrbitCode, OrbitQuestionDetail } from "./types";
+
+/** The code of a project with a finished milestone, #12, that is not merged yet, for tests. */
+export const makeOrbitCode = (over: Partial<OrbitCode> = {}): OrbitCode => ({
+  branch: "main",
+  commit: "1234567890abcdef",
+  at: 1_800_000_000,
+  copy_path: "/home/me/.orylunex-workspaces/3/repository",
+  repository: "/home/me/shop",
+  made: false,
+  milestones: [
+    {
+      task: 12,
+      branch: "orylunex/m-12",
+      commit: "a".repeat(40),
+      base: "b".repeat(40),
+      ci: [".github/workflows/ci.yml"],
+      conflicts: [],
+      in_conflict: false,
+    },
+  ],
+  merged: [],
+  tasks: [],
+  ...over,
+});
 
 /** An orbit that can be started, for tests. */
 export const makeOrbit = (over: Partial<Orbit> = {}): Orbit => ({

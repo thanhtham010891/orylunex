@@ -32,6 +32,7 @@ class Team:
     path: Path  # where orbit keeps its state
     number: int  # of the project in Orylunex
     workspace: Path  # orbit's own folder of the project, with its copy of the repository
+    made: bool = False  # orbit made the repository: it is the one in its own folder, and holds the only code
     author: Author = field(default_factory=Author)
     programs: Programs = field(default_factory=Programs)
     socket: str = ""  # of the program that manages the orbits, which no session may reach
@@ -69,7 +70,12 @@ def managed(
     workspace = Path(WORKSPACES).expanduser() / str(number)
     taken = {f.name: getattr(made, f.name) for f in fields(Team) if hasattr(made, f.name)}
     return Team(
-        **taken | {"private_paths": tuple(dict.fromkeys((*folders, *made.private_paths)))},
+        **taken
+        | {
+            "private_paths": tuple(dict.fromkeys((*folders, *made.private_paths))),
+            "repository": made.repository or workspace / "repository",
+        },
+        made=made.repository is None,
         project=project,
         server=server,
         lead=lead,

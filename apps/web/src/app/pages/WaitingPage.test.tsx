@@ -1,7 +1,7 @@
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { makeOrbit } from "../../features/orbit/testing";
+import { makeOrbitCode, makeOrbit } from "../../features/orbit/testing";
 import { ALICE, makeChange, makeDetail, makeProposal } from "../../features/proposals/testing";
 import { keys } from "../../shared/api/keys";
 import { fakeApi, renderApp, type Routes } from "../../shared/test/render";
@@ -192,11 +192,11 @@ describe("the proposals on Waiting for you", () => {
   });
 
   it("say first what nobody tried, and nothing once all was", async () => {
-    const of = makeProposal({ tool: "update_tasks", not_tried: "Nobody opened it on a phone" });
+    const of = makeProposal({ tool: "update_tasks", not_tried: "Nobody opened it on `a phone`" });
     const all = [of, makeProposal({ id: 2, tool: "update_tasks", not_tried: "" })];
     open(() => all, Object.fromEntries(all.map((p) => [`GET /api/proposals/${p.id}`, () => makeDetail(p)])));
     const said = await screen.findAllByText("Not tried yet:");
-    expect(said.map((s) => s.parentElement?.textContent)).toEqual(["Not tried yet: Nobody opened it on a phone"]);
+    expect(said.map((s) => s.nextElementSibling?.querySelector("code")?.textContent)).toEqual(["a phone"]);
     const show = screen.getAllByRole("button", { name: "Approve" })[0];
     expect(said[0]?.compareDocumentPosition(show ?? document.body)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
@@ -472,9 +472,19 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
   });
 
   it("say where the code of a milestone they finish is", async () => {
-    const milestones = [{ task: 40, branch: "orylunex/m-40", commit: "a".repeat(40), base: "b".repeat(40), ci: [] }];
-    const code = { branch: "main", commit: "c".repeat(40), at: 1_800_000_000, copy_path: "/copy", milestones };
-    const { now, client } = serve([1], { routes: { "GET /api/projects/3/orbit": () => makeOrbit({ code }) } });
+    const milestones = makeOrbitCode().milestones.map((m) => ({ ...m, task: 40 }));
+    let code = makeOrbitCode({ milestones });
+    const orbit = () => makeOrbit({ doing: "waiting", code });
+    const { now, client } = serve([1], {
+      routes: {
+        "GET /api/projects/3/orbit": orbit,
+        "POST /api/projects/3/orbit/fetch": () => {
+          code = makeOrbitCode({ milestones: code.merged.length ? [] : milestones, at: code.at + 1, merged: merges });
+          return orbit();
+        },
+      },
+    });
+    let merges: number[] = [];
     const status = (after: string) =>
       makeDetail(trash(1), {
         changes: [
@@ -492,6 +502,12 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
     now.set(1, status("Shipped"));
     await refresh(client);
     expect(await screen.findByText("git switch main && git merge aaaaaaaaaaaa")).toBeTruthy();
+    fireEvent.click(await button("I merged it"));
+    expect(await screen.findByText("It is not in main yet.")).toBeTruthy();
+    merges = [40];
+    fireEvent.click(await button("I merged it"));
+    expect(await screen.findByText("Merged into main.")).toBeTruthy();
+    expect(screen.queryByText(/git merge/)).toBeNull();
   });
 
   it("put the milestones first, and say how much there is", async () => {

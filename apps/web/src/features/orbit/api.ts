@@ -13,13 +13,22 @@ import type {
 
 /** How often an open page asks what orbit does. */
 const STATE_EVERY_MS = 2_000;
+/** How often it is asked where it is only marked, or something is waited for that can take minutes. */
+const STATE_SLOWLY_MS = 15_000;
 
-/** What orbit does now. `watched`: asked again and again, by the page that shows it. */
-export const useOrbit = (project: number, { watched }: { watched: boolean }) =>
+type Watched = boolean | "slowly";
+
+/** What orbit does now. `watched`: asked again and again, by the page that shows it; or `slowly`; also by what it does.
+ * Where orbit is not installed, never. */
+export const useOrbit = (project: number, { watched }: { watched: Watched | ((orbit?: Orbit) => Watched) }) =>
   useQuery({
     queryKey: keys.orbit(project),
     queryFn: ({ signal }) => json<Orbit>(`/api/projects/${project}/orbit`, { signal }),
-    refetchInterval: watched && STATE_EVERY_MS,
+    refetchInterval: ({ state: { data } }) => {
+      const now = typeof watched === "function" ? watched(data) : watched;
+      if (now === "slowly") return data?.installed === false ? false : STATE_SLOWLY_MS;
+      return now && STATE_EVERY_MS;
+    },
   });
 
 /** Tells orbit something; the answer is its state after that. */

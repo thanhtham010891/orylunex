@@ -136,8 +136,8 @@ class Reports(Owner):
         task = self.about if task is None else task
         self._out.send("said", text=plain(text), who=plain(who), task=task, bad=bad, then=plain(then))
 
-    def step(self, text: str, who: str, task: int | None, *, bad: bool) -> None:
-        self._out.send("said", text=plain(text), who=plain(who), task=task, bad=bad, then="", step=True)
+    def step(self, text: str, who: str, task: int | None, *, failed: bool, how: str = "") -> None:
+        self._out.send("said", text=plain(text), who=plain(who), task=task, step=True, failed=failed, how=how)
 
     def trace(self, text: str) -> None:
         """To the log of the service."""

@@ -110,6 +110,7 @@ class State:
     tips: dict[str, str] = field(default_factory=dict)  # branch -> its commit as the runner last left it
     base: str = ""  # the commit of the base branch the owner agreed to
     seen: str = ""  # the commit of the base branch `base` was made from, empty: `base` itself
+    merged: list[str] = field(default_factory=list)  # milestones that orbit merged: their commits
     agreed: list[str] = field(default_factory=list)  # digests of what the owner agreed to
     refused: list[str] = field(default_factory=list)  # and of what they refused, while a task is stuck on it
     to_undo: list[str] = field(default_factory=list)  # of those, what a teammate is to be told to do without

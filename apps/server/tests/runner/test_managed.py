@@ -191,7 +191,7 @@ def test_why_it_cannot_start_is_a_fixed_code(orbit, shop, how):
     assert said["code"] == how, o.all()
     assert not o.calls() and "secret-value" not in o.all()
     if how == "configuration":
-        assert {p["key"] for p in said["about"]["problems"]} >= {"base_branch", "repo"}
+        assert {p["key"] for p in said["about"]["problems"]} >= {"repo"}
 
 
 def test_a_team_ends_when_its_pm_is_gone(orbit):
@@ -380,7 +380,7 @@ def test_a_finished_milestone_is_named_until_it_is_in_the_base_branch(orbit):
     tip = git(o.copy, "rev-parse", "orylunex/m-40")
     main = git(o.shop, "rev-parse", "main")
     assert (code["branch"], code["commit"], code["copy"]) == ("main", main, str(o.copy))
-    assert milestone == {"task": 40, "branch": "orylunex/m-40", "commit": tip, "base": main, "ci": []}
+    assert milestone == {"task": 40, "branch": "orylunex/m-40", "commit": tip, "base": main, "ci": [], "conflicts": []}
     o.stop()
     # As the page says it; then squashed, as many repositories want it.
     git(o.shop, "fetch", "-q", code["copy"], f"+refs/heads/{milestone['branch']}:refs/remotes/orbit/m-40")
@@ -439,7 +439,7 @@ def test_another_folder_is_asked_about(orbit, shop):
     o.shop = Path(shutil.copytree(shop, shop.with_name("moved")))
     o.start()
     said = o.ended()
-    assert (said["code"], said["about"]) == ("folder", {"was": str(shop), "now": str(o.shop)})
+    assert (said["code"], said["about"]) == ("folder", {"was": str(shop), "now": str(o.shop), "made": False})
     o.start(decided={"folder": "same"})
     o.until(lambda: o.doing("waiting", "running"))
     o.stop()

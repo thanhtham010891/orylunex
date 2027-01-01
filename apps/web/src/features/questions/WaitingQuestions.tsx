@@ -8,6 +8,8 @@ import { EmptyState, QueryError, Section, SkeletonList } from "../../shared/ui/F
 import { Markdown } from "../../shared/ui/Markdown";
 import { ShowMore } from "../../shared/ui/ShowMore";
 import { useUnsavedGuard } from "../../shared/ui/useUnsavedGuard";
+import { TaskCode } from "../orbit";
+import { useNamedTasks } from "../tasks";
 import { useAnswer, useQuestion, useTaskQuestions, useWaitingQuestions } from "./api";
 import type { Question } from "./types";
 
@@ -50,7 +52,13 @@ export function WaitingQuestions({ project, others = false }: { project?: number
     <>
       <ol className="grid gap-3">
         {shown.map((q) => (
-          <QuestionCard key={q.id} question={q} left={left(q)} onDraft={draft} />
+          <QuestionCard
+            key={q.id}
+            question={q}
+            left={left(q)}
+            onDraft={draft}
+            project={project === "none" ? undefined : project}
+          />
         ))}
       </ol>
       <ShowMore list={questions} shown={questions.items.length} className="mt-4" />
@@ -60,7 +68,7 @@ export function WaitingQuestions({ project, others = false }: { project?: number
 
 /** On a task's page, the questions of the task that still wait, whoever they wait for: a person may answer one
  * that waits for the PM of the project's agents too. Nothing while none waits. */
-export function TaskQuestions({ task }: { task: number }) {
+export function TaskQuestions({ task, project }: { task: number; project?: number }) {
   const { data: questions, error } = useTaskQuestions(task);
   const { shown, left, draft } = useKeptQuestions(questions ?? NONE);
   if (blockingError(error, questions)) return <QueryError error={error} what="Questions" />;
@@ -69,7 +77,7 @@ export function TaskQuestions({ task }: { task: number }) {
     <Section id="task-questions" icon="message" title="Questions" count={shown.length}>
       <ol className="grid gap-3">
         {shown.map((q) => (
-          <QuestionCard key={q.id} question={q} left={left(q)} onDraft={draft} onTask />
+          <QuestionCard key={q.id} question={q} left={left(q)} onDraft={draft} project={project} onTask />
         ))}
       </ol>
     </Section>
@@ -81,11 +89,13 @@ function QuestionCard({
   question,
   left,
   onDraft,
+  project,
   onTask = false,
 }: {
   question: Question;
   left: boolean;
   onDraft: (question: Question, has: boolean) => void;
+  project?: number;
   onTask?: boolean;
 }) {
   const [answer, setAnswer] = useState("");
@@ -96,6 +106,8 @@ function QuestionCard({
   const answered = left && now?.answer != null ? now : null;
   const disabled = !answer.trim() || !!over || send.isPending;
   const labelId = `question-${question.id}`;
+  const own = question.task.id;
+  const named = useNamedTasks(question.question.includes("#") ? [`#${own}`, question.question] : []);
   // Once answered, the card only waits to go.
   const guard = useUnsavedGuard(!!answer.trim() && !send.isSuccess && !answered);
 
@@ -136,8 +148,9 @@ function QuestionCard({
         {question.asked_first && ` ${question.asked_first.name} first`}, {formatDateTime(question.asked_at)}
       </p>
       <div className="my-2 text-[13px]">
-        <Markdown text={question.question} />
+        <Markdown text={question.question} mention={(id) => named(id, own)} byAgent />
       </div>
+      {project !== undefined && <TaskCode project={project} task={own} />}
       <form onSubmit={submit} className="grid gap-2">
         <textarea
           aria-label={`Answer to question ${question.id}`}
