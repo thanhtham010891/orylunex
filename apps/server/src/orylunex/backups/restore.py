@@ -26,7 +26,6 @@ from orylunex.backups.restore_files import (
     BESIDE,
     KEY,
     copy_whole,
-    give_to_owner_of,
     is_in_place,
     is_same_entry,
     logs_of,
@@ -37,7 +36,7 @@ from orylunex.backups.restore_files import (
 )
 from orylunex.backups.service import FILES
 from orylunex.core.db import Database, IncompatibleDatabaseError
-from orylunex.core.files import FOLDER_MODE, opened_elsewhere, private_file, private_folder
+from orylunex.core.files import FOLDER_MODE, give_to_owner_of, opened_elsewhere, private_file, private_folder
 from orylunex.core.migrations import APPLICATION_ID, SCHEMA_VERSION
 
 

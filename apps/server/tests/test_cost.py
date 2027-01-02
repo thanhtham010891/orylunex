@@ -367,7 +367,8 @@ def test_every_get_route_is_measured():
     routes = {re.sub(r"\{\w+\}", "{}", path) for path, ops in snapshot["paths"].items() if "get" in ops}
     measured = {re.sub(r"\{\w+\}", "{}", p.values[0].split("?")[0]) for p in [*FLAT, *AGGREGATE, *WHOLE_ORG]}
     a_file = {"/api/projects/{}/orbit/log/{}"}  # of the database only the project, as in the list of its runs
-    assert routes - measured == a_file
+    speech = {"/api/speech", "/api/speech/files/{}"}  # files too, and nothing of the database
+    assert routes - measured == a_file | speech
 
 
 def test_the_orgs_differ_in_size(orgs):

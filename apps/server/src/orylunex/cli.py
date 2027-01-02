@@ -30,6 +30,7 @@ from orylunex.restore_cli import add_restore_command, run_restore_command
 from orylunex.sample import NotEmptyError, add_sample_data
 from orylunex.service_cli import add_service_command, run_service_command
 from orylunex.services import build_services
+from orylunex.speech_cli import add_speech_command, run_speech_command
 from orylunex.upgrade_cli import add_upgrade_command, run_upgrade_command
 
 # The most changes the agents of a project may be allowed per day (`--max-changes`).
@@ -108,6 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_actor_commands(sub)
     add_account_commands(sub)
     add_orbits_command(sub)
+    add_speech_command(sub)
     return parser
 
 
@@ -431,6 +433,8 @@ def run_command(argv: list[str] | None) -> int:
         return actor(args)
     if args.command == "account":
         return account(args)
+    if args.command == "speech":
+        return run_speech_command(args)
     if args.command == "backup":
         return backup(args)
     try:

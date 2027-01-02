@@ -4,6 +4,7 @@ mode: `orylunex serve` warns about one that others can read (cli.py)."""
 import os
 import stat
 import sys
+from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
 from typing import BinaryIO
@@ -34,6 +35,15 @@ def write_private(path: Path, data: bytes) -> None:
     """A new file with these bytes, for this user only."""
     with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, FILE_MODE), "wb") as file:
         file.write(data)
+
+
+def give_to_owner_of(like: Path, paths: Iterable[Path]) -> None:
+    """What root makes would else be closed to the user Orylunex runs as."""
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        owner = like.stat()
+        for path in paths:
+            with suppress(FileNotFoundError):
+                os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
 
 
 def put_new(written: Path, path: Path) -> None:

@@ -4965,6 +4965,64 @@
         "title": "SignedInOut",
         "type": "object"
       },
+      "SpeechOut": {
+        "additionalProperties": false,
+        "description": "`languages` is empty when speech is off, or none is installed. `detector` finds where somebody speaks, `finder`\nin which language: the names of their files.",
+        "properties": {
+          "detector": {
+            "title": "Detector",
+            "type": "string"
+          },
+          "finder": {
+            "title": "Finder",
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/SpokenLanguageOut"
+            },
+            "title": "Languages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "languages",
+          "detector",
+          "finder"
+        ],
+        "title": "SpeechOut",
+        "type": "object"
+      },
+      "SpokenLanguageOut": {
+        "additionalProperties": false,
+        "description": "`model`: the name of its file. `size`: the bytes a browser loads the first time, without those every\nlanguage needs.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "model",
+          "size"
+        ],
+        "title": "SpokenLanguageOut",
+        "type": "object"
+      },
       "StartIn": {
         "additionalProperties": false,
         "description": "What an admin decided about the reason of the last stop. `folder`: the repository that is named now is the `same`\none, moved, or a `new` one. `without`: branches that are gone, as the reason named them, with their commits.",
@@ -10525,6 +10583,62 @@
           }
         },
         "summary": "Set Holidays"
+      }
+    },
+    "/api/speech": {
+      "get": {
+        "operationId": "get_speech_api_speech_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpeechOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Speech"
+      }
+    },
+    "/api/speech/files/{name}": {
+      "get": {
+        "description": "A file named by `GET /api/speech`, as it is stored: gzip.",
+        "operationId": "get_file_api_speech_files__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get File"
       }
     },
     "/api/stats": {

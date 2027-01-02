@@ -5,7 +5,10 @@ import pytest
 from signing import make_app, signed_in
 
 # Routes that answer with a file, not JSON.
-NOT_JSON = {("get", "/api/tasks/{task_id}/attachments/{attachment_id}/content")}
+NOT_JSON = {
+    ("get", "/api/tasks/{task_id}/attachments/{attachment_id}/content"),
+    ("get", "/api/speech/files/{name}"),
+}
 
 
 @pytest.fixture
