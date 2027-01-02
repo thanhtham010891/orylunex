@@ -55,7 +55,7 @@ function Lead({
   start: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-6">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-5">
       <div className="min-w-0 flex-1 basis-60">
         <h2 id="project-team" className="text-base font-semibold">
           Team

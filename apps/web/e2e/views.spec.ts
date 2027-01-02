@@ -243,7 +243,7 @@ test("Ctrl+K finds a project by a few letters and opens it", async ({ page, requ
   await expect(results.getByRole("option", { name, selected: true })).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}$`));
-  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name })).toBeVisible();
 });
 
 test("several selected tasks change at once, and go to the trash together", async ({ page, request }) => {

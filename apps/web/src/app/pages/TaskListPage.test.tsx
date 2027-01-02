@@ -196,7 +196,8 @@ describe("TaskListPage", () => {
       "GET /api/tasks": () => ({ body: [], total: 0 }),
     });
     renderApp(<ProjectPage />, { route: "/projects/3/tasks", path: "/projects/:projectId/tasks" });
-    expect(await screen.findByRole("heading", { name: "Website", level: 1 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Tasks", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Website" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Add task" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Edit project" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();

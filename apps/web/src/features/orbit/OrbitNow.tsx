@@ -45,7 +45,7 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <section aria-label="State" className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3.5 px-5 py-4.5 max-sm:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-3.5 px-4 py-4.5">
           <div
             ref={status}
             role="status"
@@ -116,12 +116,12 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
 }
 
 const Line = ({ children }: { children: ReactNode }) => (
-  <div className="border-t border-line px-5 py-3 text-[13px] text-muted max-sm:px-4">{children}</div>
+  <div className="border-t border-line px-4 py-3 text-[13px] text-muted">{children}</div>
 );
 
 function NotInstalled({ admin }: { admin: boolean }) {
   return (
-    <div className="card grid gap-2.5 px-5 py-4.5 text-[13px] text-fg-2">
+    <div className="card grid gap-2.5 px-4 py-4.5 text-[13px] text-fg-2">
       <p className="text-sm font-semibold text-fg">Orbit is not installed on the machine of Orylunex</p>
       {admin && (
         <>
@@ -143,7 +143,7 @@ const AWAY = {
 function Away({ orbit, admin }: { orbit: Orbit; admin: boolean }) {
   const [title, todo, run] = AWAY[orbit.away || "away"];
   return (
-    <div role="status" className="card grid gap-2.5 px-5 py-4.5 text-[13px] text-fg-2">
+    <div role="status" className="card grid gap-2.5 px-4 py-4.5 text-[13px] text-fg-2">
       <p className="text-sm font-semibold text-fg">{title}</p>
       {admin && (
         <>
@@ -233,7 +233,7 @@ function Remarks({ orbit, admin, busy, press }: RemarksProps) {
 }
 
 const Remark = ({ children, action }: { children: ReactNode; action?: ReactNode }) => (
-  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line bg-warning-soft px-5 py-2.5 max-sm:px-4 text-[13px] text-warning">
+  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line bg-warning-soft px-4 py-2.5 text-[13px] text-warning">
     <p className="min-w-0 flex-1 basis-60 break-words">{children}</p>
     {action}
   </div>

@@ -13,7 +13,7 @@ export function TeammateList({ team, project, admin }: { team: Team; project: nu
   const { teammates, lead } = team;
   const active = teammates.filter((t) => !t.disabled).length;
   return (
-    <div className="grid gap-3 p-6">
+    <div className="grid gap-3 px-4 py-5">
       <h3 className="label">
         Teammates{" "}
         <span className="font-normal text-muted">

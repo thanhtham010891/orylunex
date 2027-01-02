@@ -28,7 +28,7 @@ export function TaskHeader({ task }: { task: Task }) {
                 label: (
                   <>
                     <ColorDot color={task.project.color} className="size-2" />
-                    {task.project.name}
+                    <span className="truncate">{task.project.name}</span>
                   </>
                 ),
                 to: home,

@@ -137,7 +137,7 @@ export function AttachmentView({ attachment, crumbs }: { attachment: Attachment;
           </>
         }
       />
-      <div className="card px-5 py-5 max-sm:px-4">
+      <div className="card px-4 py-5">
         {isImage(attachment) ? (
           <ImageFile attachment={attachment} />
         ) : (

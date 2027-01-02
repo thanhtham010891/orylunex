@@ -22,6 +22,12 @@ describe("request", () => {
       expect(init.headers).toEqual({ "X-Requested-With": "orylunex" });
     }
   });
+
+  it("says which field the server refused, and why", async () => {
+    const detail = [{ loc: ["body", "due"], msg: "Input should be a valid date" }, { msg: "Too long" }, {}];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail }), { status: 422 })));
+    await expect(request("/api/tasks")).rejects.toThrow("due: Input should be a valid date; Too long; Invalid value");
+  });
 });
 
 describe("a server that does not answer", () => {

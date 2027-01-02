@@ -48,13 +48,17 @@ function Cards({
   );
 }
 
-/** One that is what the page, or its open half, is about. */
+/** One that is what the page, or its open card, is about. */
 function Alone({ kept: { item, gone }, of }: { kept: Kept<Proposal>; of?: ProjectOfProposals }) {
   return (
-    <>
-      {!!of?.agents_paused_at && !gone && item.state === "waits_person" && <Paused />}
-      <ProposalCard proposal={item} gone={gone} opened plain={false} project={of} />
-    </>
+    <ProposalCard
+      proposal={item}
+      gone={gone}
+      opened
+      plain={false}
+      project={of}
+      above={!!of?.agents_paused_at && !gone && item.state === "waits_person" && <Paused />}
+    />
   );
 }
 
@@ -68,6 +72,7 @@ export function useProposalItems(project: number | "none", of?: ProjectOfProposa
     items: useKept(data).map((kept) => ({
       key: `proposal-${kept.item.id}`,
       kind: ofMilestone(kept.item) ? "Milestone" : "Proposal",
+      icon: ofMilestone(kept.item) ? "diamond" : "checklist",
       at: kept.item.created_at,
       title: titled(kept.item).title,
       gone: kept.gone,
@@ -83,7 +88,7 @@ export function ProjectProposals({ project, of }: { project: number; of?: Projec
   if (blockingError(error, data)) return <QueryError error={error} what="Proposals" compact />;
   if (!kept.length) return null;
   return (
-    <section aria-labelledby="project-proposals" className="grid gap-3 p-6">
+    <section aria-labelledby="project-proposals" className="grid gap-3 px-4 py-5">
       <h3 id="project-proposals" className="label">
         Waiting proposals
       </h3>
@@ -96,7 +101,7 @@ export function ProjectProposals({ project, of }: { project: number; of?: Projec
 export function OneProposal({ proposal, of }: { proposal: Proposal; of?: ProjectOfProposals }) {
   const [kept] = useKept(waits(proposal) ? [proposal] : []);
   return (
-    <div className="card px-7 py-6 max-sm:px-4 max-sm:py-5">
+    <div className="card overflow-clip">
       <Alone kept={{ item: proposal, gone: !waits(proposal) || !!kept?.gone }} of={of} />
     </div>
   );

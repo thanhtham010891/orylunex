@@ -6,7 +6,7 @@ import { useSetAgentsPaused } from "./api";
 import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import type { Project } from "./types";
 
-const ROW = "flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-6";
+const ROW = "flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-5";
 
 /** What a project's settings do at once, with nothing to save: pausing its agents, and deleting it.
  * `canDelete`: whether to offer the delete. `leaves`: what a delete leaves behind, said before it. */

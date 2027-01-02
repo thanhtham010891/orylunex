@@ -91,8 +91,8 @@ export function TaskForm({
 
   return (
     <>
-      <BackLink to={cancelHref}>{editing ? "Back to task" : "Back"}</BackLink>
       <PageHeader
+        back={<BackLink to={cancelHref}>{editing ? "Back to task" : "Back"}</BackLink>}
         title={editing ? `Edit ${noun}` : `New ${noun}`}
         subtitle={
           editing
@@ -109,7 +109,7 @@ export function TaskForm({
         noValidate
         aria-label={editing ? `Edit ${noun}` : `New ${noun}`}
         onSubmit={(e) => void onSubmit(e)}
-        className="card grid gap-5 p-6"
+        className="card grid gap-5 px-4 py-5"
       >
         <FormAlert message={form.error} />
         {run && (

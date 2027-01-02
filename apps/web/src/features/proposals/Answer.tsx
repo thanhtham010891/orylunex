@@ -30,7 +30,7 @@ export function Answer({
 }) {
   const approve = useApprove();
   const sendBack = useSendBack();
-  const { toast, fail } = useActionToast();
+  const { toast } = useActionToast();
   const [writing, setWriting] = useState<Writing | null>(null);
   const [text, setText] = useState("");
   const [cancelled, setCancelled] = useState<Writing | null>(null);
@@ -48,7 +48,7 @@ export function Answer({
     if (done.state === "applied") toast("Approved: the changes are made");
   };
   function agree() {
-    approve.mutateAsync({ id: proposal.id }).then(agreed, fail);
+    approve.mutate({ id: proposal.id }, { onSuccess: agreed });
   }
 
   function write(what: Writing) {
@@ -97,14 +97,19 @@ export function Answer({
   );
   if (!writing)
     return (
-      <div className="mt-3">
+      <div>
         {became}
+        {approve.error && !ended && (
+          <p role="alert" className="mb-2 text-[13px] text-danger">
+            Could not approve. {describeError(approve.error)}
+          </p>
+        )}
         {!ended && (
           <div className="flex flex-wrap justify-end gap-2">
             {proposal.state !== "waits_merge" && (
               <button
                 type="button"
-                className="btn btn-ghost"
+                className="btn btn-ghost max-sm:w-full"
                 aria-describedby={labelId}
                 ref={cancelled === "approve" ? focusIfLost : undefined}
                 disabled={busy || !ready}
@@ -140,7 +145,7 @@ export function Answer({
       </div>
     );
   return (
-    <form onSubmit={submit} className="mt-3 grid gap-2">
+    <form onSubmit={submit} className="grid gap-2">
       <textarea
         aria-label={noting ? `Note for approving proposal ${proposal.id}` : `Why proposal ${proposal.id} is sent back`}
         aria-describedby={noting && !ended ? hintId : undefined}

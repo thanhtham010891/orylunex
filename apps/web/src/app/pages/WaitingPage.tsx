@@ -59,13 +59,17 @@ function Waiting({ project, crumbs }: { project: number | "none"; crumbs: Scope[
         {reading ? (
           <SkeletonList count={2} />
         ) : items.length ? (
-          <Inbox items={items} more={more} below={sources.map((s) => s.below && <div key={s.what}>{s.below}</div>)} />
+          <Inbox items={items} below={sources.map((s) => s.below && <div key={s.what}>{s.below}</div>)} />
         ) : (
           !failed.length && (
             <EmptyState
               icon="message"
-              title="Nothing waits for you"
-              message="When an agent needs a decision, its question or its proposal shows here. So does a task it is stuck on."
+              title={project === "none" ? "Nothing waits here" : "Nothing waits for you"}
+              message={
+                project === "none"
+                  ? "What waits in a project is on its own page. The number beside a project in the sidebar says how much."
+                  : "When an agent needs a decision, its question or its proposal shows here. So does a task it is stuck on."
+              }
             />
           )
         )}

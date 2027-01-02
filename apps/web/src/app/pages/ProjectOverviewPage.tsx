@@ -2,11 +2,12 @@ import { useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { ProjectDescription, useProject } from "../../features/projects";
 import { ReportsPanel } from "../../features/reports";
-import { AddTaskButton, ColorDot, StatsPanel, useStats } from "../../features/tasks";
+import { AddTaskButton, StatsPanel, useStats } from "../../features/tasks";
 import { formatDateTime } from "../../shared/lib/format";
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { blockingError } from "../../shared/api/refresh";
 import { PageHeader, QueryError, SkeletonList } from "../../shared/ui/Feedback";
+import { projectCrumbs } from "./crumbs";
 
 /** What a project is: how its tasks stand, its description, edited in place, and its reports. Its views and its
  * settings are under it in the sidebar. */
@@ -30,15 +31,7 @@ export function ProjectOverviewPage() {
 
   return (
     <>
-      <PageHeader
-        title={
-          <span className="flex gap-2.5">
-            <ColorDot color={p.color} className="mt-[0.45em] size-3 shrink-0" />
-            <span className="min-w-0">{p.name}</span>
-          </span>
-        }
-        actions={<AddTaskButton project={id} />}
-      />
+      <PageHeader title="Overview" crumbs={projectCrumbs(p, "Overview")} actions={<AddTaskButton project={id} />} />
       {p.agents_paused_at !== null && (
         <p
           role="status"

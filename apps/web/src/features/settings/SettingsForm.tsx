@@ -87,7 +87,7 @@ export function SettingsForm({ settings }: { settings: OrgSettings }) {
   const browser = browserTimeZone();
   return (
     <>
-      <form noValidate aria-label="Settings" onSubmit={(e) => void onSubmit(e)} className="card grid gap-5 p-6">
+      <form noValidate aria-label="Settings" onSubmit={(e) => void onSubmit(e)} className="card grid gap-5 px-4 py-5">
         <FormAlert message={error} />
         <Field
           id="timezone"

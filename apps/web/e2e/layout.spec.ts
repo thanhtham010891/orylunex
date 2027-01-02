@@ -125,26 +125,39 @@ test("a phone shows work first, and opens the navigation as a drawer", async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 });
 
-// The board and the timeline need the room; text and forms do not, but every page starts at the same place.
-test("the task views use the width of a large screen", async ({ page, request }) => {
-  await request.post("/api/tasks", { data: { title: `Wide ${Date.now()}`, due: "2027-01-15" } });
-  await page.setViewportSize({ width: 2200, height: 900 });
-  const left = async () => (await page.getByRole("heading", { level: 1 }).boundingBox())?.x;
-
-  await page.goto("/?view=board");
-  const start = await left();
-  const last = await page.getByRole("region").last().boundingBox();
-  expect(last && last.x + last.width).toBeGreaterThan(2100);
-
-  await page.goto("/?view=timeline");
-  const chart = await page.getByTestId("timeline-chart").boundingBox();
-  expect(chart && chart.x + chart.width).toBeGreaterThan(2100);
-  expect(await left()).toBe(start);
-
-  await page.goto("/settings");
-  expect(await left()).toBe(start);
-  const form = await page.getByRole("main").locator("form").first().boundingBox();
-  expect(form?.width).toBeLessThanOrEqual(1020);
+test("every page has the same width, the same edges and its title at the same height", async ({ page, request }) => {
+  const id = async (path: string, data: object) =>
+    ((await (await request.post(path, { data })).json()) as { id: number }).id;
+  const project = await id("/api/projects", { name: `Even ${Date.now()}` });
+  const task = await id("/api/tasks", { title: "Even", project_id: project, due: "2027-01-15" });
+  const of = `/projects/${project}`;
+  const scope = `?project=${project}`;
+  const pages = [
+    ...[of, `${of}/tasks`, `${of}/tasks?view=board`, `${of}/tasks?view=timeline`, `${of}/edit`, `${of}/orbit`],
+    ...[`/waiting${scope}`, `/schedules${scope}`, `/milestones${scope}`, `/activity${scope}`, `/tasks/${task}`],
+    ...["/tasks", "/tasks/new", "/schedules/new", "/projects/new", "/trash", "/settings", "/settings/agents"],
+  ];
+  for (const width of [1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const found = new Map<string, string[]>();
+    for (const path of pages) {
+      await page.goto(path);
+      const title = page.getByRole("main").getByRole("heading", { level: 1 });
+      await expect(title).toBeVisible();
+      const where = await page.getByRole("main").evaluate((main) => {
+        const head = main.querySelector("header, nav[aria-label=Breadcrumb]") as HTMLElement;
+        const { left, right } = head.getBoundingClientRect();
+        // And what is below the title: no page is narrower than its head.
+        const shown = [...(head.parentElement as HTMLElement).children].filter((e) => e.getBoundingClientRect().width);
+        const last = (shown.at(-1) as Element).getBoundingClientRect();
+        return JSON.stringify([left, right, Math.max(left, last.left), Math.min(right, last.right)]);
+      });
+      const top = await title.evaluate((h) => Math.round(h.getBoundingClientRect().top + window.scrollY));
+      const key = `${where} ${top}`;
+      found.set(key, [...(found.get(key) ?? []), path]);
+    }
+    expect([...found.values()], `${width} px: ${JSON.stringify([...found])}`).toHaveLength(1);
+  }
 });
 
 test("every form fits a phone", async ({ page }) => {

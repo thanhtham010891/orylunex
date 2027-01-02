@@ -5,6 +5,7 @@ import { visible } from "../../shared/lib/allShown";
 import { focusIfLost } from "../../shared/lib/focus";
 import { formatDateTime, plural } from "../../shared/lib/format";
 import { useKept } from "../../shared/lib/useKept";
+import { AskPane } from "../../shared/ui/AskPane";
 import { DiffLines } from "../../shared/ui/BeforeAfter";
 import { Collapsible } from "../../shared/ui/Collapsible";
 import { QueryError } from "../../shared/ui/Feedback";
@@ -68,6 +69,7 @@ export function useOrbitItems(project: number | "none", admin: boolean): InboxSo
     items: useKept(data).map(({ item, gone }) => ({
       key: `orbit-${item.id}`,
       kind: "Orbit",
+      icon: "play",
       at: item.asked_at,
       title: visible(item.title),
       gone,
@@ -84,11 +86,14 @@ function QuestionPane({ question, gone }: { question: OrbitQuestion; gone: boole
   const named = useNamedTasks(question.tasks.map((id) => `#${id}`));
   const labelId = `orbit-question-${question.id}`;
   return (
-    <article className="min-w-0" aria-labelledby={labelId}>
-      <p className="text-[13px] text-muted">Orbit asks an admin, {formatDateTime(question.asked_at)}</p>
-      <h2 id={labelId} className="mt-1 mb-3.5 text-lg leading-snug font-semibold tracking-tight break-words">
-        {visible(question.title)}
-      </h2>
+    <AskPane
+      labelledBy={labelId}
+      titleId={labelId}
+      title={visible(question.title)}
+      by="Orbit"
+      line={`Orbit asks an admin, ${formatDateTime(question.asked_at)}`}
+      answers={<Answer question={question} labelId={labelId} gone={gone} now={now} ready={!!shown && !error} />}
+    >
       {question.tasks.length > 0 && (
         <p className="mb-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] text-fg-2">
           {question.tasks.length === 1 ? "This task waits for it:" : "These tasks wait for it:"}
@@ -111,8 +116,7 @@ function QuestionPane({ question, gone }: { question: OrbitQuestion; gone: boole
           </div>
         )
       )}
-      <Answer question={question} labelId={labelId} gone={gone} now={now} ready={!!shown && !error} />
-    </article>
+    </AskPane>
   );
 }
 
@@ -208,7 +212,7 @@ function Answer({ question, labelId, gone, now, ready }: AnswerProps) {
     </button>
   );
   return (
-    <div className="mt-3 grid gap-2">
+    <div className="grid gap-2">
       <div role="status" className="empty:hidden">
         {ended && (
           <p

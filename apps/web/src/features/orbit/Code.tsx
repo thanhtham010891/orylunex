@@ -17,7 +17,7 @@ export function Code({ project, code, fetch }: { project: number; code: OrbitCod
   const merged = code.merged.length;
   return (
     <section aria-labelledby="code" className="card overflow-hidden text-[13px]">
-      <div className="px-5 py-4 max-sm:px-4">
+      <div className="px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5 text-muted">
           <p className="min-w-0 break-words">
             <span id="code" role="heading" aria-level={2} className="mr-2.5 text-sm font-semibold text-fg">
@@ -42,7 +42,7 @@ export function Code({ project, code, fetch }: { project: number; code: OrbitCod
       {code.milestones.length > 0 && (
         <section
           aria-label="Finished, not merged yet"
-          className="grid grid-cols-[minmax(0,1fr)] gap-3 border-t border-line px-5 py-4 max-sm:px-4"
+          className="grid grid-cols-[minmax(0,1fr)] gap-3 border-t border-line px-4 py-4"
         >
           <div>
             <h3 className="font-semibold">Finished, not merged yet</h3>

@@ -32,7 +32,7 @@ export function OrbitPage() {
   );
   const configuring = admin && hash === "#configuration";
   return (
-    <div className="mx-auto max-w-[960px]">
+    <>
       <PageHeader
         title={configuring ? "Configuration of orbit" : "Orbit"}
         crumbs={[
@@ -67,7 +67,7 @@ export function OrbitPage() {
           <Configuration id={id} />
         </section>
       )}
-    </div>
+    </>
   );
 }
 

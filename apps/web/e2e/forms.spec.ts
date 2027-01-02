@@ -76,7 +76,7 @@ test("saving the statuses of a project, then its name, is no conflict", async ({
   await page.getByRole("button", { name: "Save statuses" }).click();
   await expect(page.getByText("Statuses saved")).toBeVisible();
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name })).toBeVisible();
 });
 
 // Steps to tick are a task list in the description: a tick saves the description, and the list shows the progress.

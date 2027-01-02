@@ -247,7 +247,8 @@ describe("ProjectOverviewPage", () => {
 
   it("shows what the project is, its description in markdown, and adds a task to it", async () => {
     open("A **new** site");
-    expect(await screen.findByRole("heading", { name: "Website", level: 1 })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Website" })).toBeTruthy();
     const about = screen.getByRole("tabpanel", { name: "Description" });
     expect(within(about).getByText("new").tagName).toBe("STRONG");
     // n follows it (app/Shortcuts.tsx): a task added from here starts in the project.
