@@ -20,7 +20,7 @@ function precheck(file: File, limits?: FileLimits): string | null {
 }
 
 /**
- * Uploads files to a task, telling the user how each went. `upload` returns those that were stored; `uploading` is the
+ * Uploads files to a task or a page, telling the user how each went. `upload` returns those that were stored; `uploading` is the
  * name of the one being sent.
  */
 export function useUploads(taskId: number) {
@@ -47,7 +47,7 @@ export function useUploads(taskId: number) {
     for (let next = queue.current.shift(); next; next = queue.current.shift()) {
       const { file, done } = next;
       const problem =
-        room <= 0 ? `A task can have at most ${LIMITS.attachmentsPerTask} attachments.` : precheck(file, known.current);
+        room <= 0 ? `At most ${LIMITS.attachmentsPerTask} files can be attached.` : precheck(file, known.current);
       if (problem) {
         toast(problem, { type: "error" });
         done(null);

@@ -31,7 +31,6 @@ export function ScheduleForm({ schedule, presetProject }: { schedule: Schedule |
   const save = useSaveSchedule();
   const { data: projects = [] } = useProjects();
   const [errors, setErrors] = useState<ScheduleErrors>({});
-  const mentions = useMentionOptions();
 
   const form = useVersionedForm({
     saved: schedule,
@@ -47,6 +46,7 @@ export function ScheduleForm({ schedule, presetProject }: { schedule: Schedule |
     onReload: () => setErrors({}),
   });
   const { values, set } = form;
+  const mentions = useMentionOptions(Number(values.projectId) || null);
   const cancelHref = editing ? `/schedules/${schedule.id}` : scoped("/schedules", presetProject ?? "none");
 
   /** Changes some values and clears the error of the field they belong to. */

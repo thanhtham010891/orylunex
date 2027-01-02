@@ -1,4 +1,4 @@
-import { type DragEvent, useState } from "react";
+import { useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { AttachmentPanel, filesOf, useTextFiles } from "../../features/attachments";
 import { useAgentsToCall, useTeamAgents } from "../../features/agents";
@@ -23,6 +23,8 @@ import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { blockingError } from "../../shared/api/refresh";
 import { QueryError, SkeletonList } from "../../shared/ui/Feedback";
 import { TabbedSection } from "../../shared/ui/TabbedSection";
+import { TakesFiles } from "./TakesFiles";
+import { isPage, ToPage } from "./ToPage";
 import { useTaskPanels } from "./useTaskPanels";
 
 /** The page of a task. By task: an editor, a comment or uploads of one never go on to the next. */
@@ -49,26 +51,11 @@ function TaskDetail({ id }: { id: number }) {
   useDocumentTitle(task?.title ?? "Task");
 
   if (isLoading) return <SkeletonList count={3} />;
+  if (isPage(error)) return <ToPage id={id} />;
   if (blockingError(error, task) || !task) return <QueryError error={error} what="Task" id={id} />;
 
-  const files = (event: DragEvent) => event.dataTransfer.types.includes("Files");
   return (
-    // A file dragged over the page opens the Attachments tab, where it is dropped, except over the comments or while a
-    // description is being written: their boxes take it too. Dropped anywhere else, it is ignored, rather than opened by the browser in place of the page.
-    <div
-      onDragOver={(event) => {
-        if (!files(event)) return;
-        event.preventDefault();
-        const taken =
-          (event.target instanceof Element && event.target.closest("#comments")) ||
-          event.currentTarget.querySelector("[role=tabpanel]:not([hidden]) [data-takes-files]");
-        if (!taken && location.hash !== "#attachments")
-          void navigate({ hash: "#attachments" }, { replace: true, state: location.state as unknown });
-      }}
-      onDrop={(event) => {
-        if (files(event)) event.preventDefault();
-      }}
-    >
+    <TakesFiles>
       <TaskHeader task={task} />
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -126,6 +113,6 @@ function TaskDetail({ id }: { id: number }) {
           if (location.state) void navigate({ hash: location.hash }, { replace: true, state: null });
         }}
       />
-    </div>
+    </TakesFiles>
   );
 }

@@ -26,6 +26,7 @@ import {
   TaskDetailPage,
   TrashPage,
   WaitingPage,
+  WikiPage,
 } from "./lazyPages";
 // The first screen is in the main chunk.
 import { AllTasksPage, HomePage, ProjectPage } from "./pages/TaskListPage";
@@ -72,6 +73,8 @@ export function AppRoutes() {
         <Route path="projects/:projectId" element={<ProjectOverviewPage />} />
         <Route path="projects/:projectId/edit" element={<EditProjectPage />} />
         <Route path="projects/:projectId/orbit" element={<OrbitPage />} />
+        {/* Also "new": one route, so that the tree beside a page stays as it is from page to page. */}
+        <Route path="projects/:projectId/wiki/:pageId?" element={<WikiPage />} />
         <Route path="proposals/:proposalId" element={<ProposalPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

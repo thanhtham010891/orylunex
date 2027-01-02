@@ -3,7 +3,7 @@
 import re
 import unicodedata
 
-from orylunex.core.text import search_key
+from orylunex.core.text import fold_to_find
 from orylunex.wiki.models import EXCERPT
 
 # What markdown starts a line with: a heading, a quote, an item of a list with its box.
@@ -23,15 +23,16 @@ def first_line(text: str) -> str:
 
 def around(text: str, key: str) -> str:
     """The line with the words `key` (folded: core/text.py) in it, cut around them; the first line when none has."""
+    fold = fold_to_find(key)
     for line in text.splitlines():
-        if key not in search_key(line):
+        if key not in fold(line):
             continue
         plain = unicodedata.normalize("NFC", _plain(line))  # as the words are folded
-        if len(plain) <= EXCERPT or key not in search_key(plain):
+        if len(plain) <= EXCERPT or key not in fold(plain):
             return first_line(plain)
-        folded, at = search_key(plain).index(key), 0
-        while folded > 0:  # a few letters get longer when folded
-            folded -= len(plain[at].lower())
+        folded, at = fold(plain).index(key), 0
+        while folded > 0:  # folding makes a few letters longer
+            folded -= len(fold(plain[at]))
             at += 1
         start = max(0, min(at - BEFORE, len(plain) - EXCERPT))
         end = start + EXCERPT

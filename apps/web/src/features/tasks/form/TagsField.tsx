@@ -39,7 +39,7 @@ export function TagsField({ text, tags, error, onChange }: Props) {
         <TagSuggestions text={text} offer={inUse} label="Tags in use" input={input} onChange={onChange} />
       </Field>
       {tags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" aria-hidden="true">
+        <div className="flex flex-wrap gap-1.5 overflow-hidden" aria-hidden="true">
           {tags.map((t) => (
             <TagChip key={t} tag={t} />
           ))}

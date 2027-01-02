@@ -6,8 +6,11 @@ import { pagesQuery, usePages } from "../../shared/api/usePages";
 import type { ActivityEvent, ActivityFilters, HistoryPart, TaskEvent } from "./types";
 
 export const historyApi = {
-  list: (taskId: number, query: { limit?: number; offset?: number; part?: "story" } = {}, signal?: AbortSignal) =>
-    page<TaskEvent>(`/api/tasks/${taskId}/history${qs(query)}`, { signal }),
+  list: (
+    taskId: number,
+    query: { limit?: number; offset?: number; part?: Exclude<HistoryPart, "all"> } = {},
+    signal?: AbortSignal,
+  ) => page<TaskEvent>(`/api/tasks/${taskId}/history${qs(query)}`, { signal }),
   comment: (taskId: number, body: string) => json<TaskEvent>(`/api/tasks/${taskId}/comments`, send("POST", { body })),
   /** The events of every task older than the event `before`, or newer than the event `after`, newest first. */
   activity: (

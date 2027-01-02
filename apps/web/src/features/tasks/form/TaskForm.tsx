@@ -50,7 +50,6 @@ export function TaskForm({
   const save = useSaveTask();
   const { data: projects = [] } = useProjects();
   const [errors, setErrors] = useState<Errors>({});
-  const mentions = useMentionOptions();
 
   const form = useVersionedForm({
     saved: task,
@@ -69,6 +68,7 @@ export function TaskForm({
     onReload: () => setErrors({}),
   });
   const { values, set } = form;
+  const mentions = useMentionOptions(Number(values.projectId) || null);
   const cancelHref = editing ? `/tasks/${task.id}` : presetProject ? `/projects/${presetProject}/tasks` : "/";
 
   /** Changes some values and clears the errors they may have fixed. */

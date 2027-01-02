@@ -195,7 +195,7 @@
     @apply text-xs text-muted;
   }
   .field-error {
-    @apply text-xs font-medium text-danger;
+    @apply text-xs font-medium wrap-anywhere text-danger;
   }
   .eyebrow {
     @apply text-[11px] font-semibold tracking-[0.06em] text-muted uppercase;

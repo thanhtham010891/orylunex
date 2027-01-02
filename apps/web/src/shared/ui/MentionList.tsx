@@ -26,8 +26,11 @@ export function MentionList({
 }) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
+    if (!offered.length) return;
+    // All of it, when it opens below the window; then the chosen one in it.
+    list.current?.scrollIntoView?.({ block: "nearest" });
     list.current?.children[at]?.scrollIntoView?.({ block: "nearest" });
-  }, [at]);
+  }, [at, offered.length]);
   return (
     <ul
       ref={list}

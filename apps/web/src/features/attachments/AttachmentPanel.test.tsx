@@ -33,7 +33,7 @@ describe("AttachmentPanel", () => {
     // Dropped while the first file is still being sent.
     fireEvent.drop(zone, { dataTransfer: { files: files("c.txt", "d.txt") } });
 
-    expect(await screen.findByText(`A task can have at most ${LIMITS.attachmentsPerTask} attachments.`)).toBeTruthy();
+    expect(await screen.findByText(`At most ${LIMITS.attachmentsPerTask} files can be attached.`)).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(/^Uploading/)).toBeNull());
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(2);
   });

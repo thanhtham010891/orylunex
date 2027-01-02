@@ -20,8 +20,8 @@ export type Recorder = (box: {
 }) => ReactNode;
 
 /**
- * Writes a comment on a task, in markdown, with Write and Preview tabs and the buttons that format: it goes to the top
- * of its comments. Typing `#` and a word offers tasks to mention, and `@` the
+ * Writes a comment on a task or a page, in markdown, with Write and Preview tabs and the buttons that format: it goes to the top
+ * of its comments. Typing `#` and a word offers tasks and pages to mention, and `@` the
  * agents to call (`agents`: their ids); a file chosen, dropped or pasted is attached to the task and named in the text. Ctrl or ⌘ + Enter sends it. Leaving
  * the page with a comment not sent asks first. `recorder`: what records a comment instead of typing it.
  */
@@ -30,11 +30,14 @@ export function CommentBox({
   files,
   agents,
   recorder,
+  project,
 }: {
   taskId: number;
   files?: TextFiles;
   agents?: number[];
   recorder?: Recorder;
+  /** Whose pages can be mentioned. */
+  project?: number | null;
 }) {
   const [recording, setRecording] = useState(false);
   /** When something was typed last, and whether a character is being put together, as Vietnamese keyboards do. */
@@ -45,7 +48,7 @@ export function CommentBox({
   const add = useAddComment(taskId);
   const { data: actors } = useActors();
   const called = agents?.flatMap((id) => actors?.find((a) => a.id === id) ?? []);
-  const mentions = { ...useMentionOptions(), agents: called?.map((a) => ({ id: a.id, title: a.name })) };
+  const mentions = { ...useMentionOptions(project), agents: called?.map((a) => ({ id: a.id, title: a.name })) };
   const over = tooLong(body, LIMITS.comment);
   // A file still being uploaded, or a recording, is about to be named in the text.
   const empty = !body.trim() || !!over || !!files?.adding || recording;
@@ -79,7 +82,7 @@ export function CommentBox({
     <form ref={form} onSubmit={submit} className="mb-4 grid gap-2">
       <MarkdownField
         aria-label="Comment"
-        placeholder="Write a comment (markdown; # mentions a task, @ calls an agent)…"
+        placeholder="Write a comment (markdown; # mentions a task or a page, @ calls an agent)…"
         // As the editor of a description: as high as its text.
         className="input max-h-[70vh] min-h-16 resize-y py-2 [field-sizing:content]"
         rows={2}

@@ -11,7 +11,7 @@ from orylunex.contents.models import Content, ContentKind
 from orylunex.contents.repository import ContentRepository
 from orylunex.core.db import Database
 from orylunex.core.repository import Repository, dt, dt_required, id_chunks, inserted_id, iso, scalar_int
-from orylunex.core.text import unticked
+from orylunex.core.text import unticked, without_accents
 from orylunex.wiki.models import KEPT_BYTES, KEPT_TEXTS, START_READ, ActorRef, Page, PageTitle, TextChange, TrashedPage
 
 _PAGES = (
@@ -84,7 +84,9 @@ class PageRepository(Repository):
 
     def search(self, project_id: int, word: str, limit: int) -> builtins.list[PageTitle]:
         """The active pages of a project with `word` (folded as the texts are) in their title or text, those with it in
-        the title first."""
+        the title first. Without accents, `word` is found with any."""
+        if without_accents(word) == word:
+            return self._search_plain(project_id, word, limit)
         rows = self._db.query(
             f"{_TITLES} AND instr(c.search_text, ?) > 0"
             " ORDER BY instr(substr(c.search_text, 1, instr(c.search_text, char(10))), ?) = 0, c.title_key, t.id"
@@ -92,6 +94,20 @@ class PageRepository(Repository):
             (project_id, word, word, limit),
         )
         return [_title(r) for r in rows]
+
+    def _search_plain(self, project_id: int, word: str, limit: int) -> builtins.list[PageTitle]:
+        """In Python, as the texts are kept with their accents: a wiki has at most MAX_PAGES."""
+        rows = self._db.query(
+            "SELECT t.id, c.title_key, c.search_text FROM tasks t JOIN contents c ON c.id = t.content_id"
+            " WHERE t.status = 'none' AND t.deleted_at IS NULL AND t.project_id = ?",
+            (project_id,),
+        )
+        found = []
+        for row in rows:
+            title, _, text = without_accents(row["search_text"]).partition("\n")
+            if word in title or word in text:
+                found.append((word not in title, row["title_key"], row["id"]))
+        return self.titles([page_id for _, _, page_id in sorted(found)[:limit]])
 
     def titles(self, page_ids: Iterable[int]) -> builtins.list[PageTitle]:
         """The active pages among `page_ids`, in the order given, each once."""

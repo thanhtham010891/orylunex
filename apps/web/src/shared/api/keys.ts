@@ -17,8 +17,8 @@ export const keys = {
   projectHistory: (id: number) => ["project-history", id] as const,
   /** The project's description before and after one change of it. */
   oldDescription: (id: number, event: number) => ["project-history", id, "description", event] as const,
-  /** A task's history; with `part`, only that, or "all" of it (the prefix of both). */
-  history: (taskId: number, part?: "story" | "all") =>
+  /** A task's history; with `part`, only that, "all" of it, or that of a "page" of a wiki (the prefix of all). */
+  history: (taskId: number, part?: "story" | "conversation" | "all" | "page") =>
     (part ? ["history", taskId, part] : ["history", taskId]) as readonly unknown[],
   dependencies: (taskId: number) => ["dependencies", taskId] as const,
   /** The tasks a task mentions, and those that mention it. */
@@ -37,6 +37,15 @@ export const keys = {
     ["attachment-content", taskId, id, as] as const,
   /** Whether the link a join page opened still works: one link a page, its secret never in a key. */
   joinLink: ["join-link"] as const,
+  /** The pages of a project's wiki, asked at every ring: their order has no event. */
+  wikiTree: (project: number) => ["wiki", "tree", project] as const,
+  wikiSearch: (project: number, words: string) => ["wiki", "search", project, words] as const,
+  wikiPage: (id: number) => ["wiki", "page", id] as const,
+  /** What one change did to the text of a page. */
+  wikiText: (id: number, event: number) => ["wiki", "text", id, event] as const,
+  trashedWikiPages: ["trash", "wiki"] as const,
+  /** The pages these numbers name, as `namedTasks`. */
+  namedPages: (ids: number[]) => ["named-tasks", "pages", ids] as const,
   timeline: (project?: number | "none") => ["timeline", project ?? "all"] as const,
   /** The tasks due in the days a month's calendar shows. */
   calendar: (project: number | "none" | undefined, from: string, to: string) =>

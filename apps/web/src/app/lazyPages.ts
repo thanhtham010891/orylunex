@@ -24,8 +24,10 @@ const pages = {
   projectForm: code(() => import("./pages/ProjectFormPage")),
   project: code(() => import("./pages/ProjectOverviewPage")),
   orbit: code(() => import("./pages/OrbitPage")),
+  wiki: code(() => import("./pages/WikiPage")),
   timeline: code(() => import("../features/timeline")),
   calendar: code(() => import("../features/calendar")),
+  followers: code(() => import("../features/dependencies")),
   timeZone: code(() => import("./TimeZoneBanner")),
   palette: code(() => import("./CommandPalette")),
   // Without its code (the server was updated meanwhile) the counts still come with each ring, and the app goes on.
@@ -55,10 +57,13 @@ export const EditSchedulePage = loadable(pages.scheduleForm, (m) => m.EditSchedu
 export const NewProjectPage = loadable(pages.projectForm, (m) => m.NewProjectPage);
 export const EditProjectPage = loadable(pages.projectForm, (m) => m.EditProjectPage);
 export const ProjectOverviewPage = loadable(pages.project, (m) => m.ProjectOverviewPage);
+export const WikiPage = loadable(pages.wiki, (m) => m.WikiPage);
 export const OrbitPage = loadable(pages.orbit, (m) => m.OrbitPage);
 /** Not a page but a tab of the task list, the first screen: loaded when it is opened. */
 export const TimelineView = loadable(pages.timeline, (m) => m.TimelineView);
 export const CalendarView = loadable(pages.calendar, (m) => m.CalendarView);
+/** Not a page: asks whether the tasks after one that moved in the calendar move too. */
+export const ShiftFollowers = loadable(pages.followers, (m) => m.ShiftFollowers);
 /** Not a page: a line on Home until the settings are saved once. */
 export const TimeZoneBanner = loadable(pages.timeZone, (m) => m.TimeZoneBanner);
 /** Not a page, and never seen: follows how much waits, and tells of it. */
@@ -100,6 +105,7 @@ const BY_PATH: [string, Code<unknown>][] = [
   ["/projects/new", pages.projectForm],
   ["/projects/:projectId/edit", pages.projectForm],
   ["/projects/:projectId/orbit", pages.orbit],
+  ["/projects/:projectId/wiki/:pageId?", pages.wiki],
   ["/projects/:projectId", pages.project],
 ];
 

@@ -1,6 +1,5 @@
 import { Suspense, useState } from "react";
 import { usePerson } from "../../features/account";
-import { ShiftFollowers } from "../../features/dependencies";
 import { useSettings } from "../../features/settings";
 import { useParams } from "react-router";
 import { type Project, useListedProject } from "../../features/projects";
@@ -16,7 +15,7 @@ import {
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { blockingError } from "../../shared/api/refresh";
 import { PageHeader, QueryError, SkeletonList } from "../../shared/ui/Feedback";
-import { CalendarView, TimelineView } from "../lazyPages";
+import { CalendarView, ShiftFollowers, TimelineView } from "../lazyPages";
 import { projectCrumbs } from "./crumbs";
 
 type Scope = { kind: "all" } | { kind: "home" } | { kind: "project"; project: Project };
@@ -64,7 +63,11 @@ function TaskListView({ scope }: { scope: Scope }) {
       ) : (
         <TaskViews project={filter} statuses={project?.statuses} newTaskHref={addHref} where={heading.where} me={me} />
       )}
-      {moved && <ShiftFollowers task={moved.task} move={moved.move} onDone={() => setMoved(null)} />}
+      {moved && (
+        <Suspense fallback={null}>
+          <ShiftFollowers task={moved.task} move={moved.move} onDone={() => setMoved(null)} />
+        </Suspense>
+      )}
     </>
   );
 }

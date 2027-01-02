@@ -28,6 +28,9 @@ def browser_routes(source: str) -> set[str]:
     """Paths of the `<Route>` elements of routes.tsx: `index` is `/`, the catch-all `*` is left out. Every route is
     nested in the layout route, which has no path of its own."""
     paths = {"/" + p for p in re.findall(r'<Route\b[^>]*\bpath="([^"]+)"', source) if p != "*"}
+    # An optional last part, `/:pageId?`: the address with it, and the one without.
+    paths |= {p.rpartition("/")[0] for p in paths if p.endswith("?")}
+    paths = {p.removesuffix("?") for p in paths}
     if re.search(r"<Route\s+index\b", source):
         paths.add("/")
     return {_shape(p) for p in paths}
@@ -48,9 +51,10 @@ def test_route_lists_are_read_correctly():
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="tasks/:taskId/edit" element={<Edit />} />
+        <Route path="wiki/:pageId?" element={<Wiki />} />
         <Route path="*" element={<NotFound />} />
       </Route>"""
-    assert browser_routes(source) == {"/", "/tasks/*/edit"}
+    assert browser_routes(source) == {"/", "/tasks/*/edit", "/wiki", "/wiki/*"}
 
 
 def test_typescript_strict_settings_stay_on():

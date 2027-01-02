@@ -189,8 +189,8 @@ def router(
     def search_pages(
         response: Response, project_id: PathId, q: Annotated[str, Query(min_length=1, max_length=MAX_QUERY_LENGTH)]
     ) -> list[dict[str, Any]]:
-        """The first 50 pages of the project with `q` in their title or text, any case, those with it in the title
-        first. `X-Total-Count`: how many there are."""
+        """The first 50 pages of the project with `q` in their title or text, those with it in the title first. Any
+        case, and words typed without accents are found with any. `X-Total-Count`: how many there are."""
 
         def run() -> list[dict[str, Any]]:
             found, total = wiki.search(project_id, q, MAX_FOUND)

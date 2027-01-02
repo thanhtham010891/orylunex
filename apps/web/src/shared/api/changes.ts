@@ -25,6 +25,7 @@ const TRIED = keys.proposal(0)[1];
 const rung = ({ queryKey: [name, part] }: Query) =>
   name === keys.latestEvent[0] ||
   name === keys.agentSessions[0] ||
+  (name === "wiki" && part === "tree") ||
   name === keys.sessionSteps("")[0] ||
   name === keys.presence()[0] ||
   (name === keys.proposals[0] && part !== TRIED) ||

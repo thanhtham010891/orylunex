@@ -1,12 +1,12 @@
 import { useToast } from "../../shared/ui/Toast";
 
-/** A task's number, `#12`, the same in every project: a click copies it, to mention the task somewhere else. */
+/** The number of a task or a page, `#12`, the same in every project: a click copies it, to mention it somewhere else. */
 export function TaskId({ id, className = "" }: { id: number; className?: string }) {
   const toast = useToast();
   return (
     <button
       type="button"
-      title="Copy the task's number"
+      title="Copy its number"
       aria-label={`Copy #${id}`}
       onClick={(event) => {
         event.preventDefault();

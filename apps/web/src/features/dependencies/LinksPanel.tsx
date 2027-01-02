@@ -1,11 +1,22 @@
 import { Children, type ReactNode, useState } from "react";
+import { Link } from "react-router";
 import { describeError } from "../../shared/api/errors";
 import { LIMITS } from "../../shared/api/limits";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { Section } from "../../shared/ui/Section";
 import { Icon } from "../../shared/ui/Icon";
 import { useActionToast } from "../../shared/ui/Toast";
-import { formatDayTime, isOpen, isRun, type Task, TaskLinkRow, type TaskSummary, useTaskMentions } from "../tasks";
+import { wikiHref } from "../../shared/lib/wikiHref";
+import {
+  formatDayTime,
+  isOpen,
+  isRun,
+  type MentionedPage,
+  type Task,
+  TaskLinkRow,
+  type TaskSummary,
+  useTaskMentions,
+} from "../tasks";
 import { useDependencies, useDependencyMutations } from "./api";
 import { TaskPicker } from "./TaskPicker";
 
@@ -19,6 +30,25 @@ function scheduleWarning(task: Task, blocker: TaskSummary): string | undefined {
   if (beginsAt >= endsAt) return undefined;
   const starts = formatDayTime(begins, task.start_date ? task.start_time : null);
   return `This task starts ${starts}, but "${blocker.title}" is only due ${formatDayTime(blocker.due, blocker.due_time)}.`;
+}
+
+/** A page of a wiki that mentions the task, or that it mentions. */
+function PageRow({ page }: { page: MentionedPage }) {
+  const text = "min-w-0 flex-1 truncate text-[13px]";
+  return (
+    <li className="flex min-h-8 items-center gap-2 rounded-md px-2 hover:bg-surface-2">
+      <Icon name="book" className="size-4 shrink-0 text-muted" />
+      {page.in_trash || page.project_id === null ? (
+        <span className={`${text} text-muted`}>{page.title} (in trash)</span>
+      ) : (
+        <Link to={wikiHref(page.project_id, page.id)} className={`${text} hover:text-primary`}>
+          {page.title}
+        </Link>
+      )}
+      <span className="font-mono text-xs text-muted tabular-nums">#{page.id}</span>
+      <span aria-hidden="true" className="size-6" />
+    </li>
+  );
 }
 
 /** How many tasks the server lists as blocked by a task, and as mentioning it: the newest ones. */
@@ -45,7 +75,7 @@ const newest = (count: number) =>
 
 /**
  * The Links tab of a task: the tasks it is blocked by and those it blocks,
- * then the tasks that mention it and those it mentions. A group with no task is
+ * then the tasks and pages that mention it and those it mentions. A group with no task is
  * left out. A run of a schedule has no dependencies, so only its mentions.
  */
 export function LinksPanel({ task }: { task: Task }) {
@@ -62,9 +92,11 @@ export function LinksPanel({ task }: { task: Task }) {
   const blocking = dependencies.data?.blocking ?? [];
   const mentioned = mentions.data?.mentions ?? [];
   const mentionedIn = mentions.data?.mentioned_in ?? [];
-  const total = blockedBy.length + blocking.length + mentioned.length + mentionedIn.length;
+  const pages = mentions.data?.pages ?? [];
+  const inPages = mentions.data?.pages_mentioned_in ?? [];
+  const total = [blockedBy, blocking, mentioned, mentionedIn, pages, inPages].reduce((n, list) => n + list.length, 0);
   // Blocking and Mentioned in list the newest LISTED only: then there may be more.
-  const capped = blocking.length >= LISTED || mentionedIn.length >= LISTED;
+  const capped = [blocking, mentionedIn, inPages].some((list) => list.length >= LISTED);
   const open = blockedBy.filter((t) => isOpen(t)).length;
   const full = blockedBy.length >= LIMITS.blockersPerTask;
   const exclude = new Set([task.id, ...blockedBy.map((t) => t.id)]);
@@ -153,17 +185,23 @@ export function LinksPanel({ task }: { task: Task }) {
               ))}
             </Group>
           )}
-          {mentionedIn.length > 0 && (
-            <Group title="Mentioned in" more={newest(mentionedIn.length)}>
+          {mentionedIn.length + inPages.length > 0 && (
+            <Group title="Mentioned in" more={newest(Math.max(mentionedIn.length, inPages.length))}>
               {mentionedIn.map((t) => (
                 <TaskLinkRow key={t.id} task={t} />
               ))}
+              {inPages.map((p) => (
+                <PageRow key={p.id} page={p} />
+              ))}
             </Group>
           )}
-          {mentioned.length > 0 && (
+          {mentioned.length + pages.length > 0 && (
             <Group title="Mentions">
               {mentioned.map((t) => (
                 <TaskLinkRow key={t.id} task={t} />
+              ))}
+              {pages.map((p) => (
+                <PageRow key={p.id} page={p} />
               ))}
             </Group>
           )}
