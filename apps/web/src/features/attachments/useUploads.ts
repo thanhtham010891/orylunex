@@ -4,7 +4,7 @@ import { LIMITS } from "../../shared/api/limits";
 import { formatBytes } from "../../shared/lib/format";
 import { useActionToast } from "../../shared/ui/Toast";
 import { useAttachmentMutations, useAttachments } from "./api";
-import { ATTACHMENT_EXTENSIONS, type Attachment } from "./types";
+import { ATTACHMENT_EXTENSIONS, AUDIO_EXTENSIONS, type Attachment } from "./types";
 
 /** The files that can be chosen, for an `<input>`. */
 export const ACCEPT = ATTACHMENT_EXTENSIONS.map((e) => `.${e}`).join(",");
@@ -12,9 +12,10 @@ export const ACCEPT = ATTACHMENT_EXTENSIONS.map((e) => `.${e}`).join(",");
 /** Checks done again by the server; here only for a quick, friendly message. */
 function precheck(file: File): string | null {
   const ext = file.name.split(".").slice(1).pop()?.toLowerCase() ?? "";
-  if (!(ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext)) return `"${file.name}": file type not allowed.`;
+  const limit = AUDIO_EXTENSIONS.includes(ext) ? LIMITS.audioSize : LIMITS.attachmentSize;
+  if (!ATTACHMENT_EXTENSIONS.includes(ext)) return `"${file.name}": file type not allowed.`;
   if (file.size === 0) return `"${file.name}" is empty.`;
-  if (file.size > LIMITS.attachmentSize) return `"${file.name}" is larger than ${formatBytes(LIMITS.attachmentSize)}.`;
+  if (file.size > limit) return `"${file.name}" is larger than ${formatBytes(limit)}.`;
   return null;
 }
 

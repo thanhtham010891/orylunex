@@ -156,7 +156,8 @@ export function AttachmentPanel({ taskId }: { taskId: number }) {
                     </button>
                   </p>
                   <p className="hint">
-                    Images, PDF, text, Markdown, CSV or JSON · up to {formatBytes(LIMITS.attachmentSize)} each
+                    Images, PDF, text, Markdown, CSV or JSON up to {formatBytes(LIMITS.attachmentSize)} · MP3, M4A, WAV,
+                    Ogg or WebM audio up to {formatBytes(LIMITS.audioSize)}
                   </p>
                 </>
               )}

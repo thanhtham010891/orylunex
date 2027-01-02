@@ -8,8 +8,6 @@ import { LIMITS } from "./limits";
 /** Written once for every edit of a versioned object. The failed mutation refetches, so the screen is current. */
 export const CONFLICT_TEXT = "This was changed elsewhere. The latest version is now shown: please try again.";
 
-const MB = 1024 * 1024;
-
 const BY_CODE: Record<string, (err: ApiError) => string> = {
   version_conflict: () => CONFLICT_TEXT,
   blocked: (err) => {
@@ -78,7 +76,8 @@ function describeApiError(err: ApiError): string {
   if (refused) return refused;
   if (err.status === 409) return (BY_CODE[err.code ?? ""] ?? OTHER_CONFLICT)(err);
   if (err.status === 404) return "This item no longer exists, or it is in the trash.";
-  if (err.status === 413) return `The file is too large. Files can be at most ${LIMITS.attachmentSize / MB} MB.`;
+  // The server says which limit: of this type of file, or of all files together.
+  if (err.status === 413) return typeof err.body?.detail === "string" ? err.body.detail : "The file is too large.";
   if (err.status === 415) return "This type of file cannot be attached.";
   if (err.status === 422) {
     // A business rule the server refused: its sentence is written for people.

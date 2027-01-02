@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { makeTask } from "../../features/tasks/testing";
 import { renderApp } from "../../shared/test/render";
@@ -46,6 +46,25 @@ describe("FilePage", () => {
     open("log.txt", "text/plain", "line\n".repeat(50_000));
     expect((await screen.findByRole("note")).textContent).toContain("Only the start");
     expect(screen.queryByRole("button", { name: "View source" })).toBeNull();
+  });
+
+  it("plays a recording, and offers the download when the browser cannot", async () => {
+    const { client } = open("talk.mp3", "audio/mpeg", "sound");
+    expect((await screen.findByText("Loading 10 B…")).role).toBe("status");
+    const player = await screen.findByLabelText<HTMLAudioElement>("talk.mp3");
+    const { src } = player;
+    expect(src).toMatch(/^blob:/);
+    await act(() => client.invalidateQueries()); // as after signing in again: the sound goes on
+    expect(player.src).toBe(src);
+    const known = vi.spyOn(player, "readyState", "get").mockReturnValue(4);
+    fireEvent.error(player); // in the middle
+    expect(screen.getByLabelText("talk.mp3")).toBe(player);
+    known.mockRestore();
+    expect(screen.getByText(/· MP3 ·/)).toBeTruthy();
+    fireEvent.error(player);
+    expect(screen.getByText(/cannot play this file/)).toBeTruthy();
+    expect(screen.queryByLabelText("talk.mp3")).toBeNull();
+    expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
   });
 
   it("offers a PDF for download only, and says when there is no such file", async () => {

@@ -36,6 +36,7 @@ def test_the_page_runs_only_its_own_scripts(client, path):
         f"script-src 'self' 'sha256-{digest}'; "
         "style-src 'self'; "
         "img-src 'self' data: blob:; "
+        "media-src 'self' blob:; "
         "object-src 'none'; "
         "base-uri 'none'; "
         "form-action 'self'; "

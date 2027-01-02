@@ -8,15 +8,18 @@ import json
 import re
 import unicodedata
 
+from orylunex.attachments.audio import AUDIO_EXTENSIONS, audio_type
 from orylunex.core.errors import InvalidError, TooLargeError, UnsupportedTypeError
 
 MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024  # bytes
+MAX_AUDIO_SIZE = 50 * 1024 * 1024  # nearly an hour at 128 kbit/s
 MAX_ATTACHMENTS_PER_TASK = 20
 MAX_FILENAME_LENGTH = 255
 
 PDF_TYPE = "application/pdf"
 IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp"}
 TEXT_TYPES = {"text/plain", "text/markdown", "text/csv", "application/json"}
+AUDIO_TYPES = set(AUDIO_EXTENSIONS.values())
 
 # extension -> content type
 EXTENSIONS = {
@@ -30,6 +33,7 @@ EXTENSIONS = {
     "md": "text/markdown",
     "csv": "text/csv",
     "json": "application/json",
+    **AUDIO_EXTENSIONS,
 }
 
 # Control characters allowed in text files: tab, line feed, form feed, carriage return.
@@ -56,6 +60,15 @@ def clean_filename(name: str) -> str:
     return name
 
 
+def _extension(filename: str) -> str:
+    return filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+
+
+def size_limit(filename: str) -> int:
+    """The most bytes a file of this name may have."""
+    return MAX_AUDIO_SIZE if _extension(filename) in AUDIO_EXTENSIONS else MAX_ATTACHMENT_SIZE
+
+
 def _sniff_binary(data: bytes) -> str | None:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -72,13 +85,13 @@ def _sniff_binary(data: bytes) -> str | None:
 
 def detect_content_type(filename: str, data: bytes) -> str:
     """The content type of `data`, which must agree with the extension of `filename`."""
-    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    extension = _extension(filename)
     expected = EXTENSIONS.get(extension)
     if expected is None:
         allowed = ", ".join(sorted(EXTENSIONS))
         raise UnsupportedFileError(f"File type not allowed. Allowed extensions: {allowed}")
 
-    sniffed = _sniff_binary(data)
+    sniffed = audio_type(data) if expected in AUDIO_TYPES else _sniff_binary(data)
     if expected in TEXT_TYPES:
         if sniffed is not None:
             raise UnsupportedFileError(f"File content does not match the .{extension} extension")

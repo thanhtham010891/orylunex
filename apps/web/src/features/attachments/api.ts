@@ -23,13 +23,14 @@ export const useAttachments = (taskId: number) => useQuery(attachmentsQuery(task
 
 type Place = Pick<Attachment, "task_id" | "id">;
 
-/** The bytes of an attachment, read while `wanted`. */
+/** The bytes of an attachment, read while `wanted`. They never change, so once here they are not read again, not even
+ * when everything is refreshed: a recording being played would start over. */
 export const useAttachmentContent = ({ task_id, id }: Place, wanted = true) =>
   useQuery({
     queryKey: keys.attachmentContent(task_id, id),
     queryFn: ({ signal }) => attachmentsApi.content({ task_id, id }, signal),
     enabled: wanted,
-    staleTime: Infinity,
+    staleTime: (query) => (query.state.data ? "static" : Infinity),
   });
 
 /** The text of a text file, without its byte-order mark. */

@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router";
 import { blockingError } from "../../shared/api/refresh";
+import { formatBytes } from "../../shared/lib/format";
 import { ErrorBoundary } from "../../shared/ui/ErrorBoundary";
 import { type Crumb, EmptyState, PageHeader, QueryError } from "../../shared/ui/Feedback";
 import { Icon } from "../../shared/ui/Icon";
@@ -8,7 +9,7 @@ import { Markdown } from "../../shared/ui/Markdown";
 import { useActionToast } from "../../shared/ui/Toast";
 import { downloadAttachment, useAttachmentBlob, useAttachmentContent, useAttachmentText } from "./api";
 import { csvRows, indentJson, SHOWN_COLUMNS, SHOWN_MARKDOWN, SHOWN_ROWS, startOf } from "./fileText";
-import { describeFile, isImage, isShown } from "./format";
+import { describeFile, isAudio, isImage, isShown } from "./format";
 import type { Attachment } from "./types";
 
 const Plain = ({ text }: { text: string }) => (
@@ -93,7 +94,33 @@ function ImageFile({ attachment }: { attachment: Attachment }) {
   return <img src={view} alt={attachment.filename} className="mx-auto max-w-full" />;
 }
 
-/** A file, read in the browser: its text, formatted or as written (`?view=source`), or its image. */
+function AudioFile({ attachment }: { attachment: Attachment }) {
+  const { data, error } = useAttachmentContent(attachment);
+  const sound = useAttachmentBlob(attachment, true);
+  const [unplayable, setUnplayable] = useState(false);
+  if (blockingError(error, data)) return <QueryError error={error} what="File" compact />;
+  if (!sound || unplayable)
+    return (
+      <p className="text-fg-2" role="status">
+        {unplayable
+          ? "This browser cannot play this file. Download it to listen to it."
+          : `Loading ${formatBytes(attachment.size)}…`}
+      </p>
+    );
+  return (
+    // eslint-disable-next-line jsx-a11y/media-has-caption -- a recording someone attached comes without captions
+    <audio
+      controls
+      src={sound}
+      aria-label={attachment.filename}
+      className="w-full"
+      // An error later on, in a damaged part, leaves the player with what came before it.
+      onError={(e) => setUnplayable(e.currentTarget.readyState === 0)}
+    />
+  );
+}
+
+/** A file, read in the browser: its text, formatted or as written (`?view=source`), its image or its sound. */
 export function AttachmentView({ attachment, crumbs }: { attachment: Attachment; crumbs: Crumb[] }) {
   const [params, setParams] = useSearchParams();
   const { fail } = useActionToast();
@@ -140,6 +167,8 @@ export function AttachmentView({ attachment, crumbs }: { attachment: Attachment;
       <div className="card px-4 py-5">
         {isImage(attachment) ? (
           <ImageFile attachment={attachment} />
+        ) : isAudio(attachment) ? (
+          <AudioFile key={attachment.id} attachment={attachment} />
         ) : (
           <TextFile attachment={attachment} source={source} />
         )}
