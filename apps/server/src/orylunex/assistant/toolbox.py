@@ -316,7 +316,7 @@ class Toolbox:
         if not self._db.up_to_date:
             raise UpgradedError(UPGRADED)
         membership = self._membership_now()
-        view = self._access.view_for(membership)
+        view = self._access.view_for(membership, everything=tool.internal, own=scope)
         egress = EgressGuard(membership, view.lookup)
         named = refs.input_numbers(data)
         try:

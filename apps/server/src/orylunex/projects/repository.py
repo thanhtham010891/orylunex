@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from orylunex.core.placing import default_status, top_position
-from orylunex.core.repository import Repository, dt, id_chunks, inserted_id, iso
+from orylunex.core.repository import Repository, dt, id_chunks, inserted_id, iso, not_among
 from orylunex.core.status import CATEGORIES, UNFINISHED_SQL
 from orylunex.core.text import name_key
 from orylunex.projects.models import DEFAULT_STATUSES, Project, ProjectStatus
@@ -83,12 +83,13 @@ class ProjectRepository(Repository):
         return _row_to_project(rows[0]) if rows else None
 
     def task_counts(
-        self, project_id: int | None = None, *, among: Collection[int] | None = None
+        self, project_id: int | None = None, *, among: Collection[int] | None = None, hidden: Collection[int] = ()
     ) -> dict[int, dict[str, int]]:
         """{project_id: {"task_count": n, "unfinished_count": m}} for every project, only `project_id`, or only the
-        projects `among` (active tasks only)."""
+        projects `among` (active tasks only), without the tasks `hidden`."""
         where = ""
         params: tuple[int, ...] = ()
+        shown, left_out = not_among(hidden, "t.id")
         if project_id is not None:
             where, params = " WHERE p.id = ?", (project_id,)
         elif among is not None:
@@ -96,8 +97,9 @@ class ProjectRepository(Repository):
         rows = self._db.query(
             "SELECT p.id, COUNT(t.id) AS task_count,"
             f" COALESCE(SUM(t.status IN {UNFINISHED_SQL}), 0) AS unfinished_count"
-            f" FROM projects p LEFT JOIN tasks t ON t.project_id = p.id AND t.deleted_at IS NULL{where} GROUP BY p.id",
-            params,
+            f" FROM projects p LEFT JOIN tasks t ON t.project_id = p.id AND t.deleted_at IS NULL{shown}"
+            f"{where} GROUP BY p.id",
+            (*left_out, *params),
         )
         return {r["id"]: {"task_count": r["task_count"], "unfinished_count": r["unfinished_count"]} for r in rows}
 

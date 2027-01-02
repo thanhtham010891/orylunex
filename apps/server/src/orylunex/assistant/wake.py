@@ -10,7 +10,6 @@ from orylunex.assistant.access.binding import Access
 from orylunex.assistant.reads import brief_hash
 from orylunex.assistant.toolbox import Tool
 from orylunex.core.http import StrictBody
-from orylunex.tasks.models import ProjectsIn
 
 DUE_AFTER = timedelta(minutes=60)
 """How long after its last `my_work` in a project the PM of that project is woken to look at it again."""
@@ -77,7 +76,7 @@ class Wake:
                 found.add("brief")
             if any(now - marks[p].seen_at > DUE_AFTER for p in managed):
                 found.add("due")
-        projects = ProjectsIn(frozenset(active))
+        projects = view.rights.within(frozenset(active))
         actionable = view.actionable(projects)
         is_pm = any(r == Role.PM.value for r in active.values())
         waiting = view.questions_waiting_for_me(projects) if is_pm else 0

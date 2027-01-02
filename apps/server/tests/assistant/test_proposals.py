@@ -188,7 +188,7 @@ def test_a_dry_run_and_a_refused_call_are_no_proposal(do, people):
 def test_what_waits_names_one_project(services, work, add, connect, goal):
     other = services.projects.add("Other", code="OT")
     pm = connect(projects=[work.id, other.id])
-    elsewhere = services.tasks.add("There", project_id=other.id)
+    elsewhere = add("There", project_id=other.id)
     both = [{"id": goal.id, "version": 1, "title": "X"}, {"id": elsewhere.id, "version": 1, "title": "Y"}]
     with pytest.raises(ToolError, match="names one project only"):
         pm("update_tasks", tasks=both, why=WHY)
@@ -322,9 +322,9 @@ def test_a_milestone_that_only_changes_its_status_may_have_open_tasks(services, 
     assert people.proposals.get(held).state == State.WAITS_PERSON
 
 
-def test_more_work_from_another_project_ends_it_too_and_is_not_named(services, goal, do, connect, people):
+def test_more_work_from_another_project_ends_it_too_and_is_not_named(services, add, goal, do, connect, people):
     other = services.projects.add("Other", code="OT").id
-    elsewhere, theirs = services.tasks.add("Hidden", project_id=other), connect(projects=[other], name="secret-bot")
+    elsewhere, theirs = add("Hidden", project_id=other), connect(projects=[other], name="secret-bot")
     held = do("update_tasks", **finish(goal))["proposal"]
     services.dependencies.add(goal.id, elsewhere.id)
     ended = people.proposals.get(held)
@@ -701,8 +701,8 @@ def test_the_agreed_text_is_shown_beside_the_one_of_now(services, coded, do):
     assert services.work.of(coded.id).agreed_text is None
 
 
-def test_ticking_a_box_makes_nobody_the_author(services, add, do):
-    task = add("Doc", description="- [ ] One")
+def test_ticking_a_box_makes_nobody_the_author(services, wrote, do):
+    task = wrote("Doc", description="- [ ] One", assignee_id=do.agent.id)
     do("update_tasks", tasks=[{"id": task.id, "version": 1, "description": "- [x] One"}])
     assert services.task_queries.text_writers([task.id]) == {task.id: (False, False)}
     do("update_tasks", tasks=[{"id": task.id, "version": 2, "description": "- [x] Two"}])
@@ -710,8 +710,8 @@ def test_ticking_a_box_makes_nobody_the_author(services, add, do):
     assert services.task_queries.text_writers([task.id]) == {task.id: (False, True)}
 
 
-def test_the_brief_names_tasks_of_its_project_only(services, work, add, do):
-    prd, drafted = add("Spec"), None
+def test_the_brief_names_tasks_of_its_project_only(services, work, wrote, do):
+    prd, drafted = wrote("Spec"), None
     drafted = do("create_tasks", project="WK", tasks=[{"title": "Design"}])["tasks"][0]["id"]
     services.tasks.complete(prd.id)
     other = services.projects.add("Other", code="OT")

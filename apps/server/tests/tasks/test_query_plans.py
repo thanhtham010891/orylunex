@@ -11,7 +11,7 @@ import pytest
 
 from orylunex.core.db import Database
 from orylunex.schedules.repository import ScheduleRepository
-from orylunex.tasks.models import Page, TaskSearch
+from orylunex.tasks.models import Page, ProjectsIn, TaskSearch
 
 # A plan line that reads every row of `tasks` without an index.
 BARE_SCAN = "SCAN t"
@@ -171,11 +171,17 @@ def test_a_filtered_activity_feed_and_the_team_are_served_by_an_index(db, servic
 
 
 # A plan line that reads every event of the org.
-EVENTS_SCAN = ("SCAN e", "SCAN events")
+EVENTS_SCAN = ("SCAN e", "SCAN events", *(f"SCAN {name}" for name in ("mk", "le", "ce", "ue", "re", "cm")))
+HIDDEN = frozenset({1, 2})
 EVENT_READS = {
-    "health of a project": lambda s, p: s.team.health(p, frozenset({p}), 20),
-    "what is new for an agent": lambda s, p: s.team.wake_reasons(1, [(p, 0, "pm")]),
-    "what is new for an agent of two projects": lambda s, p: s.team.wake_reasons(1, [(p, 0, "pm"), (p + 1, 0, "pm")]),
+    "what people put aside": lambda s, p: s.whose.put_aside(frozenset({p})),
+    "where an agent was called": lambda s, p: s.whose.called(1, [1, 2]),
+    "what is there for a PM": lambda s, p: s.team.ready.pm_events(1, p, HIDDEN),
+    "health of a project": lambda s, p: s.team.health(p, ProjectsIn(frozenset({p}), frozenset({1})), 20),
+    "what is new for an agent": lambda s, p: s.team.wake_reasons(1, [(p, 0, "pm")], HIDDEN, HIDDEN),
+    "what is new for an agent of two projects": lambda s, p: s.team.wake_reasons(
+        1, [(p, 0, "pm"), (p + 1, 0, "pm")], HIDDEN, HIDDEN
+    ),
     "last event of each actor": lambda s, p: s.team.members(),
     "last event of each actor in a project": lambda s, p: s.team.members(p),
 }
@@ -195,7 +201,7 @@ def test_the_team_reads_find_their_events_by_an_index(db, services, project_id, 
     monkeypatch.setattr(Database, "query", recording)
     EVENT_READS[case](services, project_id)
     monkeypatch.undo()
-    of_events = [(sql, params) for sql, params in seen if "events e" in sql]
+    of_events = [(sql, params) for sql, params in seen if re.search(r"\bevents \w", sql)]
     assert of_events, "no statement on events was recorded"
     for sql, params in of_events:
         lines = plan(db, sql, params)
@@ -206,7 +212,10 @@ def test_the_health_of_a_project_does_not_read_the_whole_history_of_its_tasks(db
     """The changes of assignee are read from the first event of the last days on; the last entry of a task in progress
     is the first of its index, read backwards (a MAX over a column that is not in it reads them all)."""
     stale, bouncing = statements_of(
-        db, lambda: services.team.health(project_id, frozenset({project_id}), 20), monkeypatch, reads="events e"
+        db,
+        lambda: services.team.health(project_id, ProjectsIn(frozenset({project_id})), 20),
+        monkeypatch,
+        reads="events e",
     )
     lines = plan(db, *bouncing)
     for name in ("e", "m"):

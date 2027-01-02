@@ -19,7 +19,7 @@ from orylunex.assistant.errors import (
 from orylunex.assistant.features import Features
 from orylunex.core.http import StrictBody
 from orylunex.proposals.models import Basis, State
-from orylunex.tasks.models import TaskType
+from orylunex.tasks.models import ProjectsIn, TaskType
 
 SECOND_PM = False
 """Whether projects have a second PM. Until then what needs only that one takes effect at once."""
@@ -111,8 +111,8 @@ class Gate:
         return commit
 
     def _check_milestone(self, view: MemberView, task_id: int) -> None:
-        task = view.task(task_id)
-        blocks, _, _ = self._f.dependencies.blocking_within(task_id, frozenset({task.project_id or 0}), MAX_BLOCKED)
+        here = ProjectsIn(frozenset({view.task(task_id).project_id or 0}))
+        blocks, _, _ = self._f.dependencies.blocking_within(task_id, here, MAX_BLOCKED)
         if sum(t.type == TaskType.MILESTONE and t.is_open for t in blocks) != 1:
             raise ToolError(CODE_NOWHERE.format(id=task_id))
 

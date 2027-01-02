@@ -60,7 +60,7 @@ def chosen(access: Access, codes: list[str] | None) -> ProjectsIn:
         return access.view.everywhere
     if len({c.strip().upper() for c in codes}) < len(codes):
         raise InvalidError("projects: a project is given more than once")
-    return ProjectsIn(frozenset(access.resolved.project(c) for c in codes))
+    return access.view.rights.within(frozenset(access.resolved.project(c) for c in codes))
 
 
 class OverviewInput(StrictBody):
@@ -154,6 +154,7 @@ class Reads:
                             "pm": pm_view(view, p.id or 0),
                             "tasks": counts.get(p.id or 0, {}).get("task_count", 0),
                             "unfinished": counts.get(p.id or 0, {}).get("unfinished_count", 0),
+                            "not_shown": view.not_shown(p.id or 0) or None,
                             "statuses": statuses.get(p.id or 0),
                         }
                     )
@@ -290,7 +291,8 @@ class Reads:
                 "overview",
                 "Start here. Today's date in the organization, its working days and next holidays, your projects with"
                 " their code, your role in each, their PM, the start of their Brief (`get_brief` has it in full), their"
-                " statuses and number of tasks, your most overdue tasks, the team (the people and the agents that share"
+                " statuses and number of tasks (`not_shown`: those people wrote and gave to nobody, which even"
+                " their PM does not see), your most overdue tasks, the team (the people and the agents that share"
                 " a project with you) and `you`, your own name in it.",
                 OverviewInput,
                 self.overview,
@@ -311,7 +313,7 @@ class Reads:
                 "find_tasks",
                 "Find tasks of your projects by text, project code, status, priority, tag, assignee, due dates or"
                 " lateness. Returns up to 50, with the total. `blocked` means it waits for an unfinished task."
-                " `*_outside` count its links to tasks of projects you are not in. Runs of schedules that are over"
+                " `*_outside` count its links to tasks that you do not see. Runs of schedules that are over"
                 " are left out.",
                 FindTasksInput,
                 self.find_tasks,
@@ -322,7 +324,7 @@ class Reads:
                 " blocks, the tasks its description mentions as #12 and those that mention it, its newest questions"
                 ' with their answers and who gave them (`answered_by`: an agent, or a person: `kind: "person"`),'
                 " its newest comments (those of people in full; the next ones with `comments_offset`) and its last"
-                " changes. Tasks of projects you are not in are only counted (`*_outside`), or shown as"
+                " changes. Tasks that you do not see are only counted (`*_outside`), or shown as"
                 ' {"outside": true} in the history. Before you work on a task, look at the files that its description'
                 " and the comments of people name (`read_attachment`).",
                 GetTaskInput,

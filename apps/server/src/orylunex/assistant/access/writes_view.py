@@ -5,24 +5,32 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from typing import Any
 
-from orylunex.actors.models import Role
+from orylunex.actors.models import ActorKind, Role
 from orylunex.actors.roster import TeamChange, Wanted
 from orylunex.assistant.access.effects import Effects
 from orylunex.assistant.access.lookup import Lookup
+from orylunex.assistant.access.rights import Right
 from orylunex.assistant.access.view import MemberView
 from orylunex.assistant.errors import (
+    A_PERSONS,
+    AGENTS_ONLY,
     EMPTY_BRIEF,
     NO_ROOM,
+    NOT_YOURS_TO_LINK,
+    ONLY_TALK,
     OTHER_TASK,
     PROJECT_QUESTIONS_FULL,
     REPORTS_FULL,
     SAME_BRIEF,
     SAY_FIRST,
+    TAKE_FIRST,
+    TAKEN,
     TEAMMATE_CLOSES,
     TEAMMATE_FIELDS,
     TEAMMATE_FINISHED,
     TEAMMATE_MILESTONE,
     TOO_MANY_QUESTIONS,
+    PersonsTaskError,
     ToolError,
 )
 from orylunex.assistant.features import Features
@@ -34,7 +42,7 @@ from orylunex.questions.models import Question
 from orylunex.questions.service import MAX_WAITING_PER_PROJECT, TooManyForProjectError, TooManyWaitingError
 from orylunex.reports.models import MAX_REPORTS_A_DAY, Report
 from orylunex.reports.service import TooManyReportsError
-from orylunex.tasks.models import ProjectsIn, Task, TaskPatch, TaskStatus, TaskType
+from orylunex.tasks.models import Task, TaskStatus, TaskType
 from orylunex.timeline.models import Plan
 
 
@@ -67,21 +75,45 @@ class MemberWrites:
         self._f = features
         self._view = view
         self._scope = scope
-        self._lookup = Lookup(features)
         self._replaying = replaying
         self._since = since
         self.effects = Effects()
         """What the call changes: every method below notes it, or the gate refuses the call."""
 
-    def _open(self, task_id: int) -> Task:
-        """A member task whose project's agents are not paused, and the one task of a session that has one."""
+    def _open(self, task_id: int, need: Right = Right.WORK) -> Task:
+        """A member task whose project's agents are not paused, where the agent has the right it needs, and the one
+        task of a session that has one."""
         if self._scope is not None and task_id != self._scope:
             raise ToolError(OTHER_TASK.format(id=self._scope))
         task = self._view.task(task_id)
         self._view.membership.check_not_paused(task.project_id)
         if self._as_teammate(task) and not task.is_open:
             raise ToolError(TEAMMATE_FINISHED.format(id=task_id))
+        self._check_right(task, need)
         return task
+
+    def _check_right(self, task: Task, need: Right) -> None:
+        right = self._view.rights.of(task)
+        if right >= need:
+            return
+        if self._as_teammate(task):
+            raise PersonsTaskError(TAKEN, task.stored_id)
+        if right == Right.TAKE:
+            raise PersonsTaskError(TAKE_FIRST, task.stored_id)
+        raise PersonsTaskError(ONLY_TALK if right == Right.TALK else A_PERSONS, task.stored_id)
+
+    def _last_word(self, task: Task) -> bool:
+        """Whether the session of a teammate says what it did on its task, which was taken from it meanwhile: once."""
+        if self._scope != task.id or not self._as_teammate(task) or self._view.rights.of(task) != Right.READ:
+            return False
+        return not self._f.whose.said_since_it_went(self._view.membership.agent.id, task.stored_id)
+
+    def _check_assignee(self, project_id: int, assignee_id: int | None) -> None:
+        """An agent gives work to agents only: what it needs of a person it asks."""
+        self._view.assignable(project_id, assignee_id)
+        actor = None if assignee_id is None else self._view.actor(assignee_id)
+        if actor is None or actor.kind != ActorKind.AGENT:
+            raise ToolError(AGENTS_ONLY)
 
     def _as_teammate(self, task: Task) -> bool:
         return self._view.membership.role(task.project_id) == Role.TEAMMATE.value
@@ -90,9 +122,12 @@ class MemberWrites:
         return None if self._replaying else version
 
     def add_task(self, project_id: int, assignee_id: int | None, **fields: Any) -> Task:
-        """A new task in a member project, assigned to a person or to an agent of that project, if anyone."""
+        """A new task in a member project, assigned to an agent of that project: its PM, who makes it, when no other is
+        named."""
         self._view.membership.check_not_paused(project_id)
-        self._view.assignable(project_id, assignee_id)
+        if assignee_id is None:
+            assignee_id = self._view.membership.agent.id
+        self._check_assignee(project_id, assignee_id)
         if "type" in fields:
             fields["type"] = TaskType(fields["type"])
         task = self._f.tasks.add(project_id=project_id, assignee_id=assignee_id, **fields)
@@ -104,13 +139,16 @@ class MemberWrites:
         self._f.ordering.move(task.stored_id, after=previous.stored_id)
 
     def update(self, task_id: int, version: int, changes: Mapping[str, Any]) -> Task:
-        task, membership = self._open(task_id), self._view.membership
+        task, membership = self._open(task_id, Right.TAKE), self._view.membership
+        assigns = "assignee_id" in changes and changes["assignee_id"] != task.assignee_id
+        if not assigns:  # a task of a person that nobody has: in the same call, somebody gets it
+            self._check_right(task, Right.WORK)
         persons = "description" in changes and not self._f.queries.text_writers([task_id]).get(task_id, (False,))[0]
         if self._as_teammate(task):
-            self._check_teammate(task, changes, new_category(self._lookup, changes), persons)
+            self._check_teammate(task, changes, new_category(self._view.lookup, changes), persons)
         # The task's own assignee, sent again, stays even when disabled since, as in the web UI (tasks/service.py).
-        if "assignee_id" in changes and changes["assignee_id"] != task.assignee_id:
-            self._view.assignable(task.project_id or 0, changes["assignee_id"])
+        if assigns:
+            self._check_assignee(task.project_id or 0, changes["assignee_id"])
             if self._since is not None and not self._f.comments.said(task_id, membership.agent.id, self._since):
                 raise ToolError(SAY_FIRST.format(id=task_id))  # whoever has it next remembers nothing
         after = self._f.tasks.update(task_id, expected_version=self._expected(version), **changes)
@@ -132,29 +170,24 @@ class MemberWrites:
         if fields:
             raise ToolError(TEAMMATE_FIELDS.format(id=task.id, fields=", ".join(fields)))
 
-    def release(self, task_id: int, version: int, reason: str) -> Task:
-        """Gives back a task assigned to this agent and unfinished: nobody's from now, back to the project's first Open
-        status if it was in progress, with `reason` as a comment. One change: refused, none of it is saved."""
-        task = self._open(task_id)
-        if task.assignee_id != self._view.membership.agent.id:
-            raise ToolError(f"Task {task_id} is not assigned to you: only its assignee gives it back")
-        if task.status.value in FINISHED:
-            raise ToolError(f"Task {task_id} is finished: there is nothing to give back")
-        changes: TaskPatch = {"assignee_id": None}
-        if task.status == TaskStatus.IN_PROGRESS:
-            changes["status"] = TaskStatus.OPEN
-        released = self._f.tasks.update(task_id, expected_version=self._expected(version), **changes)
-        self.effects.changed(task, released)
-        self._f.comments.add(task_id, reason)
-        return released
+    def _check_link(self, task: Task, blocker: Task) -> None:
+        """Its own task may wait for any it sees. What a person made waits for its own only when it was called there,
+        or when it is a milestone."""
+        if self._view.rights.of(task) == Right.WORK:
+            return
+        waits = task.type == TaskType.MILESTONE or self._view.rights.of(task) >= Right.TALK
+        if not waits or self._view.rights.of(blocker) != Right.WORK:
+            raise PersonsTaskError(NOT_YOURS_TO_LINK, task.stored_id)
 
     def link(self, task_id: int, blocked_by_id: int) -> None:
-        task, blocker = self._open(task_id), self._open(blocked_by_id)
+        task, blocker = self._open(task_id, Right.READ), self._open(blocked_by_id, Right.READ)
+        self._check_link(task, blocker)
         self._f.dependencies.add(task_id, blocked_by_id)
         self.effects.linked(task, blocker)
 
     def unlink(self, task_id: int, blocked_by_id: int) -> None:
-        task, blocker = self._open(task_id), self._open(blocked_by_id)
+        task, blocker = self._open(task_id, Right.READ), self._open(blocked_by_id, Right.READ)
+        self._check_link(task, blocker)
         self._f.dependencies.remove(task_id, blocked_by_id)
         self.effects.linked(task, blocker, removed=True)
 
@@ -171,12 +204,12 @@ class MemberWrites:
     def preview_shift(self, task_id: int, old_date: date, new_date: date) -> dict[str, Any]:
         """What moving the followers would do; refused first if one that would move is in another project, then if
         one is in a paused project."""
-        self._open(task_id)
-        return self._check_moved(self._f.shift.preview(task_id, old_date, new_date, self._view.membership.projects))
+        self._open(task_id, Right.READ)
+        return self._check_moved(self._f.shift.preview(task_id, old_date, new_date, self._view.everywhere))
 
     def shift(self, task_id: int, old_date: date, new_date: date, seen: Mapping[int, int], plan: str) -> dict[str, Any]:
-        self._open(task_id)
-        mine = self._view.membership.projects
+        self._open(task_id, Right.READ)
+        mine = self._view.everywhere
         if self._replaying:
             preview = self._f.shift.preview(task_id, old_date, new_date, mine)
             seen, plan = {t["id"]: t["version"] for t in preview["tasks"]}, preview["plan"]
@@ -194,7 +227,10 @@ class MemberWrites:
         return self._f.timeline.build(project_id)
 
     def comment(self, task_id: int, body: str, *, note: bool = False) -> TaskEvent:
-        self.effects.said(self._open(task_id).project_id)
+        task = self._open(task_id, Right.READ)
+        if not self._last_word(task):
+            self._check_right(task, Right.TALK)
+        self.effects.said(task.project_id)
         return self._f.comments.add(task_id, body, note=note)
 
     def ask(self, task_id: int, question: str) -> tuple[Question, bool]:
@@ -206,7 +242,7 @@ class MemberWrites:
         pm = membership.pm_of(project_id)
         recipient = pm if pm is not None and pm != membership.agent.id else None
         try:
-            asked = self._f.questions.ask(task_id, question, ProjectsIn(membership.projects), recipient)
+            asked = self._f.questions.ask(task_id, question, self._view.everywhere, recipient)
         except TooManyForProjectError:
             code = membership.code_of(project_id) if project_id is not None else ""
             raise ToolError(PROJECT_QUESTIONS_FULL.format(max=MAX_WAITING_PER_PROJECT, code=code)) from None
@@ -254,7 +290,7 @@ class MemberWrites:
             raise ToolError(REPORTS_FULL.format(code=membership.code_of(project_id), max=MAX_REPORTS_A_DAY)) from None
 
     def attach(self, task_id: int, stored: StoredFile) -> Attachment:
-        self.effects.attached(self._open(task_id))
+        self.effects.attached(self._open(task_id, Right.TALK))
         try:
             return self._f.attachments.attach(task_id, stored)
         except StorageFullError:

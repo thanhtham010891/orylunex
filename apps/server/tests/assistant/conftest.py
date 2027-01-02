@@ -20,7 +20,14 @@ def work(services):
 
 
 @pytest.fixture
-def add(services, work):
+def add(db, services, work, tmp_path, clock):
+    """Adds a task to WK, as an agent that is gone since would: the PM works on it, whoever has it."""
+    gone = build_services(db, tmp_path / "files", clock=clock, via="assistant")
+    return lambda title, **fields: gone.tasks.add(title, **{"project_id": work.id, **fields})
+
+
+@pytest.fixture
+def wrote(services, work):
     """Adds a task to WK, as a person would."""
     return lambda title, **fields: services.tasks.add(title, **{"project_id": work.id, **fields})
 
@@ -105,6 +112,10 @@ def join(db, services, work):
         def call(tool, **arguments):
             named = arguments.get("tasks") or [arguments]
             call.task = named[0].get("id") or arguments.get("task") or call.task or first_task()
+            # Its PM gave it the task before the session began.
+            mine = "UPDATE tasks SET assignee_id = ? WHERE id = ? AND assignee_id IS NULL"
+            with db.transaction() as conn:
+                conn.execute(mine, (agent.id, call.task))
             return json.loads(pm.gateway.session(credentials(call.task)).call(tool, arguments))
 
         call.agent, call.gateway, call.task, call.credentials_on = agent, pm.gateway, None, credentials

@@ -47,7 +47,7 @@ def test_a_team_member_asks_the_pm_and_the_pm_asks_the_owner(services, add, team
 def test_what_was_asked_of_a_pm_that_is_gone_waits_for_the_owner(services, add, team, change):
     """And its teammate asks nobody: its session ended with the PM that opened it."""
     pm, dev, _ = team
-    task = add("Build")
+    task = add("Build", assignee_id=dev.agent.id)
     session = dev.gateway.session(dev.credentials_on(task.id))
     session.call("ask_human", {"id": task.id, "question": "Before?"})
     if change == "disabled":
@@ -255,7 +255,7 @@ def test_one_project_fills_its_own_places_never_another_project_s(services, work
     assert str(refused.value) == (
         "Nothing was changed. 50 questions of WK wait for a person: wait for some to be answered."
     )
-    b_task = services.tasks.add("Bravo task", project_id=other.id)
+    b_task = add("Bravo task", project_id=other.id)
     assert b_pm("ask_human", id=b_task.id, question="Approve?") == {"asked": True, "to": "owner"}
 
 
@@ -390,7 +390,7 @@ def paused(services, work, add, team):
     question_id = pm("my_work")["questions_for_you"][0]["question_id"]
     other = services.projects.add("Frontend", code="FE")
     services.actors.set_access(pm.agent.public_id, projects={work.id: "pm", other.id: "pm"})
-    front = services.tasks.add("Front", project_id=other.id, due=services.settings.today())
+    front = add("Front", project_id=other.id, due=services.settings.today())
     services.projects.set_agents_paused(work.id, True)
     return pm, dev, task, blocker, question_id, front
 
@@ -421,10 +421,10 @@ def test_every_write_on_a_paused_project_is_refused(services, paused, stored):
     assert stored() == before
 
 
-def test_a_shift_that_reaches_a_paused_project_is_refused(services, work, paused):
+def test_a_shift_that_reaches_a_paused_project_is_refused(services, work, add, paused):
     pm, _, _, blocker, _, front = paused
     services.projects.set_agents_paused(work.id, False)
-    follower = services.tasks.add("Follows", project_id=work.id, due=front.due)
+    follower = add("Follows", project_id=work.id, due=front.due)
     services.dependencies.add(follower.id, front.id)
     services.projects.set_agents_paused(work.id, True)
     later = front.due + timedelta(days=1)  # Thursday to Friday: the follower in WK would move

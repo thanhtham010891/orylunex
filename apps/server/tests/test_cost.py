@@ -34,6 +34,7 @@ from signing import make_app, sign_in, signed_in
 from orylunex.core.sqlfuncs import count_queries
 from orylunex.core.text import search_key
 
+SCRIPT = {"X-Requested-With": "test"}
 SMALL, LARGE = 100, 1000
 EVENTS_PER_TASK = 20
 FLAT_STEPS_RATIO = 1.10
@@ -170,6 +171,12 @@ def propose(org: Org) -> int:
         "due": "2027-01-15",
         "blocked_by": [org.ids["small_task"]],
     }
+    small = f"/api/tasks/{org.ids['small_task']}"
+    version = org.client.get(small).json()["version"]
+    assigned = org.client.patch(
+        small, json={"assignee_id": org.ids["agent"], "version": version}, headers=SCRIPT
+    )  # one it may see
+    assert assigned.status_code == 200, assigned.text
     call = {"project": "SMALL", "tasks": [goal], "why": "The Brief asks for it"}
     try:
         return json.loads(gateway.session(Credentials(*org.agent)).call("create_plan", call))["proposal"]
@@ -207,6 +214,7 @@ def orgs(tmp_path_factory):
             json={"name": "cost-bot", "projects": [{"project_id": ids["small_project"], "role": "pm"}]},
         ).json()
         opened[n] = Org(client, ids, folder / "org.db", (made["agent"]["id"], made["token"]))
+        ids["agent"] = made["agent"]["actor_id"]
         ids["proposal"] = propose(opened[n])
     if saved is None:
         del os.environ["ORYLUNEX_SLOW_REQUEST_MS"]

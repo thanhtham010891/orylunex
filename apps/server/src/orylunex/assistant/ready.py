@@ -15,7 +15,7 @@ from orylunex.assistant.reads import brief_hash
 from orylunex.assistant.toolbox import Tool
 from orylunex.core.errors import InvalidError
 from orylunex.core.http import MAX_ID, StrictBody
-from orylunex.tasks.models import ProjectsIn, TaskStatus
+from orylunex.tasks.models import TaskStatus
 from orylunex.team.ready import OpenTask
 from orylunex.team.sessions import (
     MAX_AT,
@@ -148,8 +148,8 @@ class Ready:
         """What there is for the PM. A task whose end it proposed does not start it again: somebody else is asked. Nor
         does one whose code is not known yet: the PM cannot finish it before."""
         view, me = self._a.view, self._a.membership.agent.id
-        here = ProjectsIn(frozenset({project_id}))
-        turn, activity = view.ready.pm_events(me, project_id)
+        here = view.rights.as_agent().within(frozenset({project_id}))  # what it may act on, not all there is
+        turn, activity = view.ready.pm_events(me, project_id, view.rights.named)
         handover = [m for m in view.ready.handover(me, project_id) if m not in waits]
         later = waits | set(view.unreported(project_id))
         not_now = sum(t.id in later for t in view.ready.tasks(me, project_id)) if later else 0

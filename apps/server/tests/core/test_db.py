@@ -680,7 +680,7 @@ def test_agents_lose_their_role_in_the_organization_and_projects_get_a_code(tmp_
             tx.execute("UPDATE projects SET code = 'p1' WHERE id = 2")
         # Through the assistant, the agent reaches its two projects and nothing of Ops.
         services.tasks.add("Ops task", project_id=3)
-        services.tasks.add("Web task", project_id=1)
+        services.tasks.add("Web task", project_id=1, assignee_id=bot.id)
         token = services.actors.new_token("act_00000001")
         gateway = AgentGateway(SharedPolicy(path), 200, agent_features(tmp_path / "files"))
         session = gateway.session(Credentials("act_00000001", token))

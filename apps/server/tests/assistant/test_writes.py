@@ -125,10 +125,10 @@ def test_a_plan_goes_into_a_project_of_the_agent_and_never_makes_one(services, s
     assert stored() == before
 
 
-def test_a_plan_waits_only_for_tasks_of_its_project(services, work, connect):
+def test_a_plan_waits_only_for_tasks_of_its_project(services, work, add, connect):
     elsewhere = services.tasks.add("Elsewhere", project_id=services.projects.add("Secret").id)
     other = services.projects.add("Frontend", code="FE")
-    member = services.tasks.add("Front", project_id=other.id)
+    member = add("Front", project_id=other.id)
     agent = connect(projects=[work.id, other.id])
     with pytest.raises(ToolError, match=f"Task {elsewhere.id} not found"):
         agent("create_plan", project="WK", tasks=[{"ref": "a", "title": "A", "blocked_by": [elsewhere.id]}])
@@ -347,9 +347,12 @@ def test_trash_refuses_a_changed_task_and_a_run(services, work, add, stored, do)
     a, b = add("A"), add("B")
     services.tasks.update(b.id, title="B2")
     schedule = services.schedules.add(
-        "S", {"trigger": "after_completion", "frequency": "weekly", "starts_on": "2026-12-07"}, project_id=work.id
+        "S",
+        {"trigger": "after_completion", "frequency": "weekly", "starts_on": "2026-12-07"},
+        project_id=work.id,
     )
     (run,) = services.schedule_queries.runs(schedule.id)
+    run = services.tasks.update(run.id, assignee_id=do.agent.id)
     before = stored()
     with pytest.raises(ToolError, match="Its version is now 2"):
         do("trash_tasks", tasks=[{"id": a.id, "version": 1}, {"id": b.id, "version": 1}])
@@ -361,8 +364,8 @@ def test_trash_refuses_a_changed_task_and_a_run(services, work, add, stored, do)
 # ---------------- the history ----------------
 
 
-def test_every_change_says_it_was_made_by_an_assistant(add, do):
-    mine = add("Mine")
+def test_every_change_says_it_was_made_by_an_assistant(wrote, do):
+    mine = wrote("Mine", assignee_id=do.agent.id)
     [made] = do("create_tasks", project="WK", tasks=[{"title": "Theirs"}])["tasks"]
     do("link_tasks", add=[{"task": mine.id, "blocked_by": made["id"]}])
     do("update_tasks", tasks=[{"id": mine.id, "version": 1, "title": "Renamed"}])
@@ -413,7 +416,7 @@ def test_shift_followers_refuses_as_the_page_does(do):
 def test_shift_followers_moves_nothing_when_a_follower_is_outside(services, add, stored, do):
     first = add("First", due=date(2026, 12, 18))
     inside = add("Inside", start_date=date(2026, 12, 21), due=date(2026, 12, 22))
-    outside = services.tasks.add(
+    outside = add(
         "Outside", project_id=services.projects.add("Secret").id, start_date=date(2026, 12, 21), due=date(2026, 12, 22)
     )
     services.dependencies.add(inside.id, first.id)
@@ -428,7 +431,7 @@ def test_shift_followers_moves_nothing_when_a_follower_is_outside(services, add,
 def test_shift_followers_stops_at_a_follower_in_a_project_the_agent_does_not_lead(services, work, add, connect):
     other = services.projects.add("Frontend", code="FE")
     first = add("First", due=date(2026, 12, 18))
-    after = services.tasks.add("After", project_id=other.id, start_date=date(2026, 12, 21), due=date(2026, 12, 22))
+    after = add("After", project_id=other.id, start_date=date(2026, 12, 21), due=date(2026, 12, 22))
     services.dependencies.add(after.id, first.id)
     services.tasks.update(first.id, due=date(2026, 12, 21))
     agent = connect()

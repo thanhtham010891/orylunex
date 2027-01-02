@@ -43,18 +43,20 @@ class Access:
         self._bound: tuple[MemberView, MemberWrites, Resolved] | None = None
         self._later: list[Later] | None = None
 
-    def view_for(self, membership: Membership) -> MemberView:
-        return MemberView(self._f, membership)
+    def view_for(self, membership: Membership, *, everything: bool = False, own: int | None = None) -> MemberView:
+        """`everything`: for a runner, which has to know of the tasks that are hidden from agents too. `own`: the one
+        task of the calling session."""
+        return MemberView(self._f, membership, everything=everything, own=own)
 
     @contextmanager
     def bound(
         self, view: MemberView, resolved: Resolved, scope: int | None = None, *, replaying: bool = False
     ) -> Iterator[list[Later]]:
         """Within it, the tools reach the agent's projects through `view` and `writes`. Refusals of the services
-        name only the tasks of those projects (DependencyService.visible_to). It gives the list of the writes the
+        name only the tasks the agent sees (DependencyService.visible_to). It gives the list of the writes the
         call left for after its answer (`later`). `scope`: the one task the call may write on, if its session has
         one. `replaying`: the call of a proposal runs (writes_view.py)."""
-        with self._f.dependencies.visible_to(view.membership.projects):
+        with self._f.dependencies.visible_to(view.everywhere):
             later: list[Later] = []
             writes = MemberWrites(self._f, view, scope, replaying=replaying, since=self._since)
             self._bound = (view, writes, resolved)

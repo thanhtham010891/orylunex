@@ -14,7 +14,7 @@ from orylunex.core.errors import ConflictError, InvalidError
 from orylunex.core.http import MAX_DUE, MIN_DUE
 from orylunex.core.repository import unit_of_work
 from orylunex.tasks.lookup import active_task
-from orylunex.tasks.models import Task
+from orylunex.tasks.models import ProjectsIn, Task
 from orylunex.tasks.repository import TaskRepository
 from orylunex.tasks.service import TaskService
 from orylunex.timeline.repository import FollowerRepository
@@ -69,12 +69,20 @@ class ShiftService:
     def followers(self, task_id: int) -> list[Task]:
         """The unfinished tasks that wait for `task_id`, directly or through other unfinished tasks, nearest first. A
         finished task no longer holds anything up, so what follows it is left out."""
-        links = self._followers.followers(task_id, MAX_FOLLOWERS)
+        return self._waiting(task_id, of_agents=False)[0]
+
+    def _waiting(self, task_id: int, *, of_agents: bool) -> tuple[list[Task], list[Task]]:
+        """The followers that move, nearest first, and those that stay (FollowerRepository.followers)."""
+        links = self._followers.followers(task_id, MAX_FOLLOWERS, of_agents=of_agents)
         if links is None:
             raise InvalidError(f"More than {MAX_FOLLOWERS} tasks wait for this one: move them by hand")
         waiting: dict[int, list[Task]] = defaultdict(list)
-        for blocker_id, task in links:
-            waiting[blocker_id].append(task)
+        stay: dict[int, Task] = {}
+        for blocker_id, task, moves in links:
+            if moves:
+                waiting[blocker_id].append(task)
+            else:
+                stay[task.stored_id] = task
         # Breadth first over the links read, each task's followers in the order they were linked.
         found: dict[int, Task] = {}
         todo = deque([task_id])
@@ -83,13 +91,13 @@ class ShiftService:
                 if task.stored_id not in found:
                     found[task.stored_id] = task
                     todo.append(task.stored_id)
-        return list(found.values())
+        return list(found.values()), list(stay.values())
 
     def _plan(
-        self, task_id: int, old_date: date, new_date: date, projects: frozenset[int] | None
-    ) -> tuple[int, list[tuple[Task, MovedDates]]]:
-        """With `projects`, followers that would move elsewhere refuse the move first, before any other check: those
-        could name or count them."""
+        self, task_id: int, old_date: date, new_date: date, projects: ProjectsIn | None
+    ) -> tuple[int, list[tuple[Task, MovedDates]], list[Task]]:
+        """How many working days, what moves, and what stays. With `projects`, followers that would move elsewhere
+        refuse the move first, before any other check: those could name or count them."""
         active_task(self._tasks, task_id)
         if projects is not None and old_date != new_date:
             elsewhere = self._followers.followers_elsewhere(task_id, projects)
@@ -100,9 +108,10 @@ class ShiftService:
         if abs(days) > MAX_SHIFT_DAYS:
             raise InvalidError(f"Tasks are moved by at most {MAX_SHIFT_DAYS} working days at once")
         if days == 0:
-            return 0, []
+            return 0, [], []
         moves = []
-        for task in self.followers(task_id):  # never a run of a schedule: runs have no dependencies
+        followers, stay = self._waiting(task_id, of_agents=projects is not None)
+        for task in followers:  # never a run of a schedule: runs have no dependencies
             dates: MovedDates = {}
             if task.start_date is not None:
                 dates["start_date"] = calendar.add(task.start_date, days)
@@ -112,10 +121,12 @@ class ShiftService:
                 raise InvalidError(f"Task {task.id} would move outside the years {MIN_DUE.year} to {MAX_DUE.year}")
             if dates:
                 moves.append((task, dates))
-        return days, moves
+        return days, moves, stay
 
     @staticmethod
-    def _outcome(days: int, moves: list[tuple[Task, MovedDates]]) -> dict[str, Any]:
+    def _outcome(
+        days: int, moves: list[tuple[Task, MovedDates]], stay: list[Task], projects: ProjectsIn | None
+    ) -> dict[str, Any]:
         def change(task: Task, dates: MovedDates, name: Literal["start_date", "due"]) -> dict[str, str | None] | None:
             return {"from": _iso(getattr(task, name)), "to": _iso(dates[name])} if name in dates else None
 
@@ -139,15 +150,19 @@ class ShiftService:
         }
         # What the user agrees to, in one value: the move sends it back, and is refused if it would do anything else.
         digest = hashlib.sha256(json.dumps(outcome, sort_keys=True).encode()).hexdigest()
+        if projects is not None:
+            named = [{"id": task.id, "title": task.title} for task in stay if projects.has(task)]
+            outcome |= {"stay": named, "stay_outside": len(stay) - len(named)}
         return {**outcome, "plan": digest[:32]}
 
     def preview(
-        self, task_id: int, old_date: date, new_date: date, projects: frozenset[int] | None = None
+        self, task_id: int, old_date: date, new_date: date, projects: ProjectsIn | None = None
     ) -> dict[str, Any]:
         """What `shift` would do, saving nothing: the number of working days between the two dates, and each task
-        that would move, with its dates before and after and the version the plan is based on. With `projects`, it is
-        refused if a task that would move is in another project."""
-        return self._outcome(*self._plan(task_id, old_date, new_date, projects))
+        that would move, with its dates before and after and the version the plan is based on. With `projects`, an agent
+        asks: the tasks of people stay where they are, with what waits for them (`stay`; those the agent does not see
+        are counted), and it is refused if a task that would move is in another project."""
+        return self._outcome(*self._plan(task_id, old_date, new_date, projects), projects)
 
     @unit_of_work
     def shift(
@@ -157,7 +172,7 @@ class ShiftService:
         new_date: date,
         seen: Mapping[int, int],
         plan: str,
-        projects: frozenset[int] | None = None,
+        projects: ProjectsIn | None = None,
     ) -> dict[str, Any]:
         """Move the start and due dates of every task that follows `task_id` by as many working days as there are from
         `old_date` to `new_date`, keeping their times. All of them move, or none. Returns what `preview` returns.
@@ -165,14 +180,14 @@ class ShiftService:
         `seen` is what the user agreed to: {id: version} of each task of the preview, and `plan` the preview's plan. If
         the tasks to move, or one of their versions, differ (someone edited one meanwhile, or the same move is sent
         twice), or they would land on other dates (the working days or holidays changed), none moves."""
-        days, moves = self._plan(task_id, old_date, new_date, projects)
+        days, moves, stay = self._plan(task_id, old_date, new_date, projects)
         planned = {task.stored_id: task.version for task, _ in moves}
         if planned.keys() != seen.keys():
             raise FollowersChangedError("The tasks that follow changed since the preview: nothing moved")
         for moved_id, version in planned.items():
             if seen[moved_id] != version:
                 raise FollowersChangedError(f"Task {moved_id} changed since the preview: nothing moved")
-        outcome = self._outcome(days, moves)
+        outcome = self._outcome(days, moves, stay, projects)
         if outcome["plan"] != plan:
             raise FollowersChangedError(
                 "The move differs from the preview (the working days or holidays changed): nothing moved"

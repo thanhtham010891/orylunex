@@ -4,6 +4,7 @@ from datetime import date, datetime, time
 from enum import StrEnum
 from typing import Any, Literal, TypedDict
 
+from orylunex.core.repository import not_among
 from orylunex.core.status import UNFINISHED
 
 
@@ -201,33 +202,39 @@ ANY_PROJECT = _AnyProject()
 @dataclass(frozen=True)
 class ProjectsIn:
     """Project filter keeping the tasks of these projects only (never Home): those an agent reaches.
-    Empty: no task."""
+    Empty: no task. `hidden`: the tasks of them that are left out too, as those of any other project."""
 
     ids: frozenset[int]
+    hidden: frozenset[int] = frozenset()
+
+    def has(self, task: Task) -> bool:
+        return task.project_id in self.ids and task.id not in self.hidden
 
 
 ProjectFilter = int | None | _AnyProject | ProjectsIn
 
 
-def projects_in_sql(ids: frozenset[int], column: str) -> tuple[str, tuple[object, ...]]:
-    """`column` IN `ids`, as a condition and its parameters; false for no id (Home's NULL is never in it)."""
-    if not ids:
+def projects_in_sql(projects: ProjectsIn, task: str) -> tuple[str, tuple[object, ...]]:
+    """Whether `projects` has the row `task` of tasks, as a condition and its parameters; false for no project (Home's
+    NULL is never in it)."""
+    if not projects.ids:
         return "0", ()
-    ordered = tuple(sorted(ids))
-    return f"{column} IN ({', '.join('?' * len(ordered))})", ordered
+    ordered = tuple(sorted(projects.ids))
+    shown, hidden = not_among(projects.hidden, f"{task}.id")
+    return f"({task}.project_id IN ({', '.join('?' * len(ordered))}){shown})", (*ordered, *hidden)
 
 
-def project_condition(project: ProjectFilter, column: str = "t.project_id") -> tuple[str, tuple[object, ...]]:
-    """What to add to a WHERE clause to keep the rows of `project` (`column` holds the project): its id, none (the
-    tasks of Home), a set of projects, or any (nothing to add)."""
+def project_condition(project: ProjectFilter, task: str = "t") -> tuple[str, tuple[object, ...]]:
+    """What to add to a WHERE clause to keep the tasks of `project` (`task`: how the query names their table): its id,
+    none (the tasks of Home), a set of projects, or any (nothing to add)."""
     if project is ANY_PROJECT:
         return "", ()
     if project is None:
-        return f" AND {column} IS NULL", ()
+        return f" AND {task}.project_id IS NULL", ()
     if isinstance(project, ProjectsIn):
-        condition, params = projects_in_sql(project.ids, column)
+        condition, params = projects_in_sql(project, task)
         return f" AND {condition}", params
-    return f" AND {column} = ?", (project,)
+    return f" AND {task}.project_id = ?", (project,)
 
 
 AssigneeFilter = int | str | None

@@ -21,6 +21,7 @@ from orylunex.reports.service import ReportService
 from orylunex.settings.service import SettingsService
 from orylunex.tasks.queries import TaskQueries
 from orylunex.tasks.service import TaskService
+from orylunex.tasks.whose import WhoseRepository
 from orylunex.team.queries import TeamQueries
 from orylunex.timeline.queries import TimelineQueries
 from orylunex.timeline.shift import ShiftService
@@ -47,4 +48,5 @@ class Features:
     shift: ShiftService
     settings: SettingsService
     team: TeamQueries
+    whose: WhoseRepository
     clock: Clock

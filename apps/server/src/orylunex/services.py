@@ -52,6 +52,7 @@ from orylunex.tasks.bulk import BulkTaskService
 from orylunex.tasks.queries import TaskQueries
 from orylunex.tasks.repository import TaskRepository
 from orylunex.tasks.service import TaskService
+from orylunex.tasks.whose import WhoseRepository
 from orylunex.team.queries import TeamQueries
 from orylunex.team.ready import ReadyRepository
 from orylunex.team.repository import PresenceRepository, TeamRepository
@@ -88,6 +89,7 @@ class Services:
     settings: SettingsService
     accounts: AccountService
     team: TeamQueries
+    whose: WhoseRepository
     orbit: OrbitService
     orbit_questions: OrbitQuestionService
     clock: Clock
@@ -249,6 +251,7 @@ def build_services(
             ready=ReadyRepository(db),
             sessions=SessionRepository(db),
         ),
+        whose=WhoseRepository(db),
         orbit=orbit,
         orbit_questions=OrbitQuestionService(OrbitQuestionRepository(db), events, clock=clock),
         clock=clock,

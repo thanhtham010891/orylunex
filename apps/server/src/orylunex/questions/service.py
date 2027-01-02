@@ -172,8 +172,8 @@ class QuestionService:
     def waits_for_pm(self, question_id: int, pm_id: int) -> bool:
         return self._questions.waits_for_pm(self._cutoff(), question_id, pm_id)
 
-    def where(self, ids: list[int]) -> dict[int, tuple[int | None, int | None]]:
-        """{question id: (project id of its task, recipient id)} of those among `ids` whose task is active."""
+    def where(self, ids: list[int]) -> dict[int, tuple[int | None, int | None, int]]:
+        """{question id: (project id of its task, recipient id, its task)} of those among `ids` whose task is active."""
         return self._questions.where(ids)
 
     @staticmethod

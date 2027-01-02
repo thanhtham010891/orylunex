@@ -15,12 +15,14 @@ from orylunex.tasks.models import (
     PlanTask,
     Priority,
     ProjectFilter,
+    ProjectsIn,
     Task,
     TaskStatus,
     TaskType,
     projects_in_sql,
 )
 from orylunex.tasks.repository import TASK_COLUMNS, WITH_CONTENT, row_to_task
+from orylunex.tasks.whose import an_agents
 
 
 @dataclass(frozen=True)
@@ -91,47 +93,50 @@ class PlanRepository(Repository):
 class FollowerRepository(Repository):
     """The tasks that wait for a task, directly or through others: two queries, however long the chains."""
 
-    def followers(self, task_id: int, limit: int) -> builtins.list[tuple[int, Task]] | None:
+    @staticmethod
+    def _walk(moves: str) -> str:
+        """The tasks that wait for one, each with whether it `moves`: what waits for one that does not stays too."""
+        return (
+            "WITH RECURSIVE follower (id, moves) AS ("
+            " SELECT ?, 1 UNION"
+            f" SELECT d.task_id, {moves} FROM follower f JOIN task_dependencies d ON d.blocked_by_id = f.id"
+            f" JOIN tasks t ON t.id = d.task_id WHERE f.moves AND t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL}"
+        )
+
+    def followers(
+        self, task_id: int, limit: int, *, of_agents: bool = False
+    ) -> builtins.list[tuple[int, Task, bool]] | None:
         """The links that lead from `task_id` to the unfinished active tasks waiting for it, directly or through
-        other such tasks, as (blocker id, task) by link date then task id; None if more than `limit` tasks wait."""
+        other such tasks, as (blocker id, task, whether it moves) by link date then task id; None if more than `limit`
+        tasks wait. `of_agents`: a task of a person does not move, nor what waits for it."""
         with self.snapshot():
-            ids = [
-                r[0]
-                for r in self._db.query(
-                    "WITH RECURSIVE follower (id) AS ("
-                    " SELECT ? UNION"
-                    " SELECT d.task_id FROM follower f JOIN task_dependencies d ON d.blocked_by_id = f.id"
-                    f" JOIN tasks t ON t.id = d.task_id WHERE t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL}"
-                    " LIMIT ?"  # the task itself, its followers, and one more to know there are too many
-                    ") SELECT id FROM follower",
-                    (task_id, limit + 2),
-                )
-            ]
-            if len(ids) > limit + 1:
+            # the task itself, its followers, and one more to know there are too many
+            found = self._db.query(
+                f"{self._walk(an_agents('t') if of_agents else '1')} LIMIT ?) SELECT id, moves FROM follower",
+                (task_id, limit + 2),
+            )
+            if len(found) > limit + 1:
                 return None
-            links: builtins.list[tuple[int, Task]] = []
-            for marks, chunk in id_chunks(ids):
+            moves = {r[0]: bool(r[1]) for r in found}
+            links: builtins.list[tuple[int, Task, bool]] = []
+            for marks, chunk in id_chunks(i for i, going in moves.items() if going):
                 rows = self._db.query(
                     f"SELECT d.blocked_by_id, {TASK_COLUMNS} FROM task_dependencies d JOIN tasks t ON t.id = d.task_id"
                     f" {WITH_CONTENT} WHERE d.blocked_by_id IN ({marks}) AND t.deleted_at IS NULL"
                     f" AND t.status IN {UNFINISHED_SQL} ORDER BY d.created_at, t.id",
                     chunk,
                 )
-                links += [(r["blocked_by_id"], row_to_task(r)) for r in rows]
+                links += [(r["blocked_by_id"], task, moves[task.stored_id]) for r in rows for task in [row_to_task(r)]]
         return links
 
-    def followers_elsewhere(self, task_id: int, projects: frozenset[int]) -> int:
-        """How many of the unfinished active tasks that wait for `task_id`, directly or not, are not in `projects` (Home
-        included), with a date to move or not: the walk goes through them to the tasks behind.
+    def followers_elsewhere(self, task_id: int, projects: ProjectsIn) -> int:
+        """How many of the unfinished active tasks of agents that wait for `task_id`, directly or not, are not in
+        `projects` (Home included), with a date to move or not: the walk goes through them to the tasks behind.
         Walks them all: no limit hides one."""
-        inside, params = projects_in_sql(projects, "t.project_id")
+        inside, params = projects_in_sql(projects, "t")
         rows = self._db.query(
-            "WITH RECURSIVE follower (id) AS ("
-            " SELECT ? UNION"
-            " SELECT d.task_id FROM follower f JOIN task_dependencies d ON d.blocked_by_id = f.id"
-            f" JOIN tasks t ON t.id = d.task_id WHERE t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL}"
-            ") SELECT COUNT(*) FROM follower f JOIN tasks t ON t.id = f.id"
-            f" WHERE f.id <> ? AND NOT COALESCE({inside}, 0)",
+            f"{self._walk(an_agents('t'))}) SELECT COUNT(*) FROM follower f JOIN tasks t ON t.id = f.id"
+            f" WHERE f.moves AND f.id <> ? AND NOT COALESCE({inside}, 0)",
             (task_id, task_id, *params),
         )
         return int(rows[0][0])

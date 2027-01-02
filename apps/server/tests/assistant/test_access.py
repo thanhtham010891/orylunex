@@ -295,7 +295,7 @@ def test_a_member_view_never_reads_outside_the_agent_s_projects(services):
     other = services.projects.add("Other", code="OT")
     agent = services.actors.add_agent("lead-bot", {mine.id: "pm"}).actor
     outside = services.tasks.add("Outside", project_id=other.id)
-    inside = services.tasks.add("Inside", project_id=mine.id)
+    inside = services.tasks.add("Inside", project_id=mine.id, assignee_id=agent.id)
     attached = services.attachments.add(outside.id, "o.txt", b"o")
     view = MemberView(features_of(services), Membership.of(agent, [(mine.id, "pm", "MI")]))
     for project in (ProjectsIn(frozenset({other.id})), None, other.id):

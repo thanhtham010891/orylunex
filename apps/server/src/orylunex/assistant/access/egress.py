@@ -106,7 +106,7 @@ EXEMPT = {
     "actor",
     "milestones[].open[].assignee",
     "loose[].assignee",
-    # Links to other projects, counted only.
+    # Links to tasks the agent does not see, counted only.
     "*.blocked_by_outside",
     "*.blocks_outside",
     "*.mentioned_in_outside",
@@ -158,7 +158,7 @@ PLAIN = {
         "projects_left_out",
         "overdue",
     ],
-    *(f"projects[].{k}" for k in ("name", "description", "role", "tasks", "unfinished")),
+    *(f"projects[].{k}" for k in ("name", "description", "role", "tasks", "unfinished", "not_shown")),
     *(f"projects[].statuses[].{k}" for k in ("name", "category")),
     "you.name",
     "you.kind",
@@ -270,6 +270,7 @@ PLAIN = {
     "posted",
     "days",
     "plan",
+    "stay_outside",
     *(f"tasks[].{k}.{s}" for k in ("start_date", "due") for s in ("from", "to")),
     "last_due.from",
     "last_due.to",

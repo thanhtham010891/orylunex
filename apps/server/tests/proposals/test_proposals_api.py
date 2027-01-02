@@ -32,7 +32,7 @@ def pm(client, tmp_path, files_dir, clock):
 
 @pytest.fixture
 def held(client, pm, add_task):
-    old = add_task(client, "Old", project_id=pm.project)
+    old = add_task(client, "Old", project_id=pm.project, assignee_id=pm.id)
     tasks = [{"ref": "a", "title": "A", "due": "2026-12-18", "blocked_by": [old["id"]]}, {**GOAL, "blocked_by": ["a"]}]
     return pm("create_plan", project="WK", tasks=tasks, why="The Brief asks for it")["proposal"], old
 

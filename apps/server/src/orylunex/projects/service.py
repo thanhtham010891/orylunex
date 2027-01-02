@@ -72,10 +72,11 @@ class ProjectService:
         return self._projects.many(project_ids)
 
     def task_counts(
-        self, project_id: int | None = None, *, among: Collection[int] | None = None
+        self, project_id: int | None = None, *, among: Collection[int] | None = None, hidden: Collection[int] = ()
     ) -> dict[int, dict[str, int]]:
-        """The task counts of every project, only of `project_id`, or only of the projects `among`."""
-        return self._projects.task_counts(project_id, among=among)
+        """The task counts of every project, only of `project_id`, or only of the projects `among`, without the tasks
+        `hidden`."""
+        return self._projects.task_counts(project_id, among=among, hidden=hidden)
 
     def get(self, project_id: int) -> Project:
         project = self._projects.get(project_id)

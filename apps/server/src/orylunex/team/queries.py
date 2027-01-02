@@ -101,28 +101,30 @@ class TeamQueries:
             if m.actor.kind != ActorKind.AGENT or project in m.actor.projects or m.last_activity or m.unfinished
         ]
 
-    def of_project(self, project_id: int, actors: list[Actor]) -> list[TeamMember]:
-        """The figures of `actors`, the team of one project, counted in that project only (as its cards), but
+    def of_project(self, project: ProjectsIn, actors: list[Actor]) -> list[TeamMember]:
+        """The figures of `actors`, the team of the one project of `project`, counted there only (as its cards), but
         with every waiting question each one asked there, whoever it waits for: what its PM reads.
         A member whose only activity is elsewhere has no last activity."""
-        project = ProjectsIn(frozenset({project_id}))
         return self._members(actors, project, self._team.asked_waiting(project))
 
-    def health(self, project_id: int, inside: frozenset[int], limit: int) -> Health:
-        """Of one project: its blocked tasks (and how many wait for a task outside the projects `inside`), the tasks
+    def health(self, project_id: int, inside: ProjectsIn, limit: int) -> Health:
+        """Of one project: its blocked tasks (and how many wait for a task `inside` does not have), the tasks
         in progress an agent left alone for 24 hours, and those whose assignee changed 4 times in 7 days, counted
         over that project only."""
         now = self._clock()
         blocked, outside = self._team.blocked(project_id, inside)
         stale, stale_total = self._team.stale(project_id, (now - STALE_AFTER).astimezone(UTC).isoformat(), limit)
         since = (now - BOUNCING_WITHIN).astimezone(UTC).isoformat()
-        bouncing, bouncing_total = self._team.bouncing(project_id, since, BOUNCING_TIMES, limit)
+        bouncing, bouncing_total = self._team.bouncing(project_id, since, BOUNCING_TIMES, limit, inside.hidden)
         return Health(blocked, outside, stale, stale_total, bouncing, bouncing_total)
 
-    def wake_reasons(self, me: int, marks: list[tuple[int, int, str]]) -> list[str]:
+    def wake_reasons(
+        self, me: int, marks: list[tuple[int, int, str]], hidden: frozenset[int], named: frozenset[int]
+    ) -> list[str]:
         """What is new for the agent `me` since its marks, (project id, event id, role) of its member projects; the
-        reasons that come from the history only."""
-        return self._team.reasons(me, marks, cutoff(self._clock()))
+        reasons that come from the history only. `hidden`: the tasks it does not see; `named`: those its Briefs
+        name."""
+        return self._team.reasons(me, marks, cutoff(self._clock()), hidden, named)
 
     def actionable_counts(self, pairs: list[tuple[int, int]]) -> dict[int, int]:
         """By agent, over its (agent id, project id) pairs: the tasks it can act on (TeamRepository)."""

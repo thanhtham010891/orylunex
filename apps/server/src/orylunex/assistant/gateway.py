@@ -48,6 +48,8 @@ WORKING = """\
 - Work on your own: do not ask before acting, unless the Brief says to. Ask (`ask_human`) only what is written \
 nowhere, and never what waits or was answered.
 - Whoever a task is assigned to is started; a status alone starts nobody.
+- The tasks of people are theirs. One assigned to a person you only read, and one they gave to nobody you do not see. \
+Assign tasks to agents only, and ask people what you need of them (`ask_human`).
 """
 ROLE_PARTS = {
     "pm": """\
@@ -55,6 +57,9 @@ ROLE_PARTS = {
 milestone made, trashed, finished, reopened or given another date or text, or to another Brief, and a task with code \
 is finished once that is merged: send such a call with `why`, and the end of a task with code alone. It \
 is answered with a `proposal`, and `my_work` says what became of it. In a text, call it `proposal 4`: `#4` is task 4.
+- When a person calls you on a task of theirs, you may comment there and attach files. Work they ask for is a new task \
+of yours, which theirs waits for (`blocks`). If nobody has their task, take it or give it to a teammate instead. \
+On a finished one you may answer with one comment, so attach files before it.
 """,
     "teammate": """\
 - As a `teammate` you may change the status and the assignee of your task, and its description unless a person wrote \
@@ -65,7 +70,7 @@ it last. What else should change, say in a comment that calls the PM (`@` and it
 READING = """\
 - Dates are YYYY-MM-DD and times HH:MM, in the organization's time zone. A field that is empty is left out of the \
 answers.
-- A task linked to a project you are not in is only counted (`*_outside`), or shown as {"outside": true}.
+- A linked task that you do not see is only counted (`*_outside`), or shown as {"outside": true}.
 """
 WRITING = """\
 - `version` is the version of the task you read. If it is refused, the task has changed: read it again.

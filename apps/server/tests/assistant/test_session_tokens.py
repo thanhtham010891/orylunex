@@ -114,9 +114,9 @@ def test_a_session_works_on_its_task_only(runner, team, given, add):
     assert runner.call({**mine, "x-orylunex-task": str(other.id)}, "add_comment", id=other.id, body="x")[0] is True
 
 
-def test_a_session_of_the_pm_reaches_its_project_only(services, work, runner, do, clock):
+def test_a_session_of_the_pm_reaches_its_project_only(services, add, work, runner, do, clock):
     other = services.projects.add("Other", code="OT")
-    outside = services.tasks.add("There", project_id=other.id)
+    outside = add("There", project_id=other.id)
     services.actors.set_access(do.agent.public_id, projects={work.id: "pm", other.id: "pm"})
     lead = runner.session(do.agent.id)["headers"]
     assert [p["code"] for p in runner.call(lead, "overview")[1]["projects"]] == ["WK"]
