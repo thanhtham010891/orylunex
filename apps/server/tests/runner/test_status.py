@@ -1,6 +1,6 @@
 """Why nothing runs, in one line."""
 
-from runner_world import PM, TODO, World
+from runner_world import PERSON, PM, TODO, World
 
 from orylunex.runner.choose import stick
 from orylunex.runner.state import State, TaskState
@@ -16,6 +16,14 @@ def test_what_waits_for_a_person_is_counted(make_team):
     world.add(5, None, TODO, PM)
     world.tasks[5]["waits"] = "question"
     assert line(world) == "nothing runs; 1 open task (1 for an answer)"
+
+
+def test_what_people_have_is_told_apart(make_team):
+    world = World(make_team(), {40: [1, 2]})
+    for task in (1, 2):
+        world.move(task, TODO, PERSON)
+    world.tasks[2]["waits"] = "blocker"
+    assert line(world) == "nothing runs; 2 open tasks (2 of people)"
 
 
 def test_a_milestone_that_waits_for_approval_and_the_work_behind_it(make_team):

@@ -6,6 +6,7 @@ import { PanelHead } from "../../../shared/ui/PanelHead";
 import { TaskSessionLine } from "../../sessions";
 import { ProjectChip, TagLink } from "../Chips";
 import { isDone, isMilestone, isOpen } from "../format";
+import { NotSeen } from "../LeftToPeople";
 import { ResumeDate } from "../ResumeDate";
 import { StatusSelect } from "../StatusSelect";
 import type { DueMove, Task } from "../types";
@@ -89,6 +90,7 @@ export function TaskProperties({
         </Prop>
         <Prop label="Assignee">
           <AssigneeSelect task={task} agents={agents} />
+          {!task.assignee && isOpen(task) && <NotSeen task={task} />}
           {task.assignee?.kind === "agent" && isOpen(task) && (
             <TaskSessionLine task={task.id} assignee={task.assignee.id} className="w-full" />
           )}

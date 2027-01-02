@@ -3,7 +3,7 @@ project still wait for, and what is there for its PM. SQL only; every read is of
 
 from dataclasses import dataclass, field
 
-from orylunex.core.repository import Repository, not_among, scalar_int
+from orylunex.core.repository import Repository, id_chunks, not_among, scalar_int
 from orylunex.core.status import UNFINISHED_SQL
 from orylunex.tasks.whose import an_agents, by_a_person, put_aside
 from orylunex.team.repository import can_act
@@ -27,17 +27,38 @@ _MILESTONES = (
 )
 
 
+def _blocked(t: str) -> str:
+    """The active tasks that an unfinished task `t` waits for (`b`)."""
+    return (
+        f"task_dependencies d JOIN tasks b ON b.id = d.blocked_by_id WHERE d.task_id = {t}.id AND b.deleted_at IS NULL"
+        f" AND b.status IN {UNFINISHED_SQL}"
+    )
+
+
+# A task waits for people when nothing agents could do now is on the way to it: `way` goes from it to what it waits
+# for, and on from there, but not past a task of people.
+_WAY = (
+    "WITH RECURSIVE way(id) AS (SELECT t.id UNION SELECT b.id FROM way CROSS JOIN tasks w ON w.id = way.id"
+    " CROSS JOIN task_dependencies d ON d.task_id = w.id CROSS JOIN tasks b ON b.id = d.blocked_by_id"
+    f" WHERE b.deleted_at IS NULL AND b.status IN {UNFINISHED_SQL} AND (w.id = t.id OR {an_agents('w')}))"
+)
+_FOR_AGENTS = (
+    f"EXISTS ({_WAY} SELECT 1 FROM way CROSS JOIN tasks w ON w.id = way.id WHERE {an_agents('w')}"
+    f" AND NOT EXISTS (SELECT 1 FROM {_blocked('w')}))"
+)
+
+
 def _waits() -> str:
     """What an unfinished task `t` waits for; the question is one of its assignee's own, as in `can_act`."""
     return (
         "CASE WHEN EXISTS (SELECT 1 FROM questions q WHERE q.task_id = t.id AND q.asked_by = t.assignee_id"
         " AND q.answer IS NULL) THEN 'question'"
-        " WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks b ON b.id = d.blocked_by_id"
-        f" WHERE d.task_id = t.id AND b.deleted_at IS NULL AND b.status IN {UNFINISHED_SQL}) THEN 'blocker'"
+        f" WHEN EXISTS (SELECT 1 FROM {_blocked('t')}) THEN CASE WHEN {_FOR_AGENTS} THEN 'blocker' ELSE 'person' END"
         " WHEN t.status = 'pending' THEN 'pending' END"
     )
 
 
+_PERSONS = f"NOT ({an_agents('t')})"
 BY_A_PERSON = by_a_person("e")
 _TOUCHED = (
     f"COALESCE((SELECT e.id FROM events e WHERE e.task_id = t.id AND {BY_A_PERSON} ORDER BY e.id DESC LIMIT 1), 0)"
@@ -83,8 +104,9 @@ class OpenTask:
     id: int
     status_name: str | None
     assignee_id: int | None
-    waits: str | None  # question, blocker or pending
+    waits: str | None  # question, blocker, person (blocked by tasks of people only) or pending
     person: int  # the newest event a person made on it, 0 for none
+    persons: bool  # a person's (tasks/whose.py): no agent works on it
 
 
 @dataclass
@@ -145,11 +167,12 @@ class ReadyRepository(Repository):
             )
         }
         for r in self._db.query(
-            f"WITH {first} SELECT first.id, t.id, s.name, t.assignee_id, {_waits()}, {_TOUCHED} FROM first{belong}"
+            f"WITH {first} SELECT first.id, t.id, s.name, t.assignee_id, {_waits()}, {_TOUCHED}, {_PERSONS}"
+            f" FROM first{belong}"
             f" LEFT JOIN project_statuses s ON s.id = t.status_id WHERE t.status IN {UNFINISHED_SQL} ORDER BY t.id",
             (project_id, MAX_MILESTONES, project_id),
         ):
-            found[r[0]].open.append(OpenTask(r[1], r[2], r[3], r[4], r[5]))
+            found[r[0]].open.append(OpenTask(r[1], r[2], r[3], r[4], r[5], bool(r[6])))
         return list(found.values())
 
     def finished(self, project_id: int) -> list[int]:
@@ -174,7 +197,7 @@ class ReadyRepository(Repository):
         rows = self._db.query(
             f"WITH {_MILESTONES}, few AS (SELECT t.id, t.status_id, t.assignee_id, t.status{assigned}"
             " AND m.task_id IS NULL ORDER BY t.id LIMIT ?)"
-            f" SELECT t.id, s.name, t.assignee_id, {_waits()}, {_TOUCHED} FROM few t"
+            f" SELECT t.id, s.name, t.assignee_id, {_waits()}, {_TOUCHED}, {_PERSONS} FROM few t"
             " LEFT JOIN project_statuses s ON s.id = t.status_id ORDER BY t.id",
             (project_id, project_id, MAX_LOOSE),
         )
@@ -186,7 +209,7 @@ class ReadyRepository(Repository):
                 (project_id, MAX_MILESTONES, project_id),
             )
         )
-        return [OpenTask(*r) for r in rows], unlisted - len(rows)
+        return [OpenTask(r[0], r[1], r[2], r[3], r[4], bool(r[5])) for r in rows], unlisted - len(rows)
 
     def pm_events(self, me: int, project_id: int, named: frozenset[int] = frozenset()) -> tuple[int, int]:
         """The newest event that ever gave the PM something, dealt with or not, and the newest one not its own; 0 for
@@ -233,6 +256,43 @@ class ReadyRepository(Repository):
             (project_id, me, MAX_MILESTONES),
         )
         return [r[0] for r in rows]
+
+    def held(self, project_id: int) -> list[tuple[int, list[int]]]:
+        """The unfinished milestones of agents that only people can bring further, each with their tasks it waits
+        for: those that lead to it, and those that hold an agent's task there."""
+        waiting: dict[int, dict[int, bool]] = {}
+        busy = set()
+        for milestone, task, persons, waits in self._db.query(
+            f"WITH {_MILESTONES} SELECT ms.id, t.id, {_PERSONS}, {_waits()} FROM ms JOIN tasks own ON own.id = ms.id"
+            " CROSS JOIN task_dependencies md ON md.task_id = ms.id CROSS JOIN tasks t ON t.id = md.blocked_by_id"
+            f" WHERE {an_agents('own')} AND t.deleted_at IS NULL AND t.type <> 'milestone'"
+            f" AND t.status IN {UNFINISHED_SQL} ORDER BY ms.due IS NULL, ms.due, ms.id, t.id",
+            (project_id,),
+        ):
+            waiting.setdefault(milestone, {})[task] = bool(persons)
+            if not persons and waits != "person":
+                busy.add(milestone)
+        held = {m: tasks for m, tasks in waiting.items() if m not in busy}
+        behind = self._behind({t for tasks in held.values() for t, persons in tasks.items() if not persons})
+        return [
+            (m, sorted({i for t, persons in tasks.items() for i in ([t] if persons else behind[t])}))
+            for m, tasks in held.items()
+        ]
+
+    def _behind(self, tasks: set[int]) -> dict[int, set[int]]:
+        """The tasks of people that each of the agents' `tasks` waits for, also through others of agents."""
+        found: dict[int, set[int]] = {t: set() for t in tasks}
+        for marks, chunk in id_chunks(tasks):
+            for task, person in self._db.query(
+                f"WITH RECURSIVE way(task, id) AS (SELECT id, id FROM tasks WHERE id IN ({marks})"
+                " UNION SELECT way.task, b.id FROM way CROSS JOIN tasks w ON w.id = way.id"
+                " CROSS JOIN task_dependencies d ON d.task_id = w.id CROSS JOIN tasks b ON b.id = d.blocked_by_id"
+                f" WHERE b.deleted_at IS NULL AND b.status IN {UNFINISHED_SQL} AND {an_agents('w')})"
+                f" SELECT way.task, way.id FROM way CROSS JOIN tasks t ON t.id = way.id WHERE {_PERSONS}",
+                chunk,
+            ):
+                found[task].add(person)
+        return found
 
     def unassigned(self, project_id: int) -> int:
         """How many unfinished tasks of agents nobody has in a project."""

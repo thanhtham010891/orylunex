@@ -141,6 +141,25 @@ def test_milestones_name_their_open_tasks_and_what_these_wait_for(ready, do, age
     }
 
 
+def test_what_waits_for_people_only_is_told_apart(ready, do, agent, add, services, milestone):
+    mine = agent.agent.id
+    theirs = add("Theirs", assignee_id=1)
+    direct, behind, both, free = (add(t, assignee_id=mine) for t in ("Direct", "Behind", "Both", "Free"))
+    for task, blocker in ((direct, theirs), (behind, direct), (both, direct), (both, free)):
+        services.dependencies.add(task.id, blocker.id)
+    add("Loose of a person", assignee_id=1)
+    milestone("M", theirs, direct, behind, both, free)
+    answer = ready(do)
+    assert [(t["waits"], t["persons"]) for t in answer["milestones"][0]["open"]] == [
+        (None, True),
+        ("person", False),
+        ("person", False),
+        ("blocker", False),
+        (None, False),
+    ]
+    assert [t["persons"] for t in answer["loose"]] == [True]
+
+
 def test_a_task_of_two_milestones_is_loose_and_one_of_a_far_milestone_is_counted(
     ready, do, agent, add, milestone, monkeypatch
 ):

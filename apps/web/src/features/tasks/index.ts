@@ -7,6 +7,7 @@ export { TaskDescription } from "./detail/TaskDescription";
 export { useMentionOptions, useNamedTasks } from "./mentions";
 export { type LinkedTask, TaskLinkRow } from "./TaskLinkRow";
 export { TaskHeader } from "./detail/TaskHeader";
+export { LeftToPeople } from "./LeftToPeople";
 export { TaskProperties } from "./detail/TaskProperties";
 export { useListParams } from "./list/listParams";
 export { boardCode, TaskViews } from "./list/TaskViews";

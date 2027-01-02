@@ -229,4 +229,5 @@ def _open(task: OpenTask) -> dict[str, Any]:
         "assignee": task.assignee_id,
         "waits": task.waits,
         "person": task.person,
+        "persons": task.persons,
     }

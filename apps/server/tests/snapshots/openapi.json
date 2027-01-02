@@ -657,7 +657,7 @@
       },
       "BulkChanges": {
         "additionalProperties": false,
-        "description": "The same change for each task. Fields left out stay as they are; `due: null` clears the due date.",
+        "description": "The same change for each task. Fields left out stay as they are; `due: null` clears the due date, and\n`assignee_id: null` gives them to nobody.",
         "properties": {
           "add_tags": {
             "items": {
@@ -669,6 +669,20 @@
             "maxItems": 10,
             "title": "Add Tags",
             "type": "array"
+          },
+          "assignee_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An actor (GET /api/actors)",
+            "title": "Assignee Id"
           },
           "due": {
             "anyOf": [
@@ -1360,6 +1374,28 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeldOut": {
+        "additionalProperties": false,
+        "description": "A milestone of which only tasks of people are left.",
+        "properties": {
+          "milestone": {
+            "$ref": "#/components/schemas/LeftTaskOut"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/LeftTaskOut"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "milestone",
+          "tasks"
+        ],
+        "title": "HeldOut",
+        "type": "object"
+      },
       "HolidayIn": {
         "additionalProperties": false,
         "properties": {
@@ -1509,6 +1545,72 @@
           "disabled"
         ],
         "title": "LeadOut",
+        "type": "object"
+      },
+      "LeftTaskOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "version"
+        ],
+        "title": "LeftTaskOut",
+        "type": "object"
+      },
+      "LeftToPeopleOut": {
+        "additionalProperties": false,
+        "description": "What the agents of a project leave alone. `pm`: its active project manager; without one, the rest is empty.\n`unseen`: the newest 200 of the `total` unfinished tasks that people made and nobody has, which the agents do not\nsee. `held`: the milestones that wait for people only.",
+        "properties": {
+          "held": {
+            "items": {
+              "$ref": "#/components/schemas/HeldOut"
+            },
+            "title": "Held",
+            "type": "array"
+          },
+          "pm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActorRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unseen": {
+            "items": {
+              "$ref": "#/components/schemas/LeftTaskOut"
+            },
+            "title": "Unseen",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pm",
+          "total",
+          "unseen",
+          "held"
+        ],
+        "title": "LeftToPeopleOut",
         "type": "object"
       },
       "LinkCheck": {
@@ -12131,6 +12233,68 @@
           }
         },
         "summary": "Team Members"
+      }
+    },
+    "/api/team/left-to-people": {
+      "get": {
+        "description": "The tasks of a project that its agents leave to the people, to give them to its PM, and the milestones\nthat wait for them.",
+        "operationId": "left_to_people_api_team_left_to_people_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only whether the PM does not see it",
+            "in": "query",
+            "name": "task",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only whether the PM does not see it",
+              "title": "Task"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeftToPeopleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Left To People"
       }
     },
     "/api/team/presence": {

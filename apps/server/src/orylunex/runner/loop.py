@@ -17,7 +17,7 @@ from orylunex.runner.ending import TeamEndsError, is_disk_full, unforeseen
 from orylunex.runner.git import OutError, Repo
 from orylunex.runner.guard import StuckError
 from orylunex.runner.merging import Code
-from orylunex.runner.notes import pass_notes
+from orylunex.runner.notes import end_taken, pass_notes
 from orylunex.runner.outside import Outside
 from orylunex.runner.owner import Owner
 from orylunex.runner.places import WaitsError
@@ -139,6 +139,7 @@ class Runner:
             self._outside.milestone_finished()
         self._pause(view)
         pass_notes(view, self.runs.live, self.client, self.asking)
+        end_taken(view, self.runs, self._steady())
         if self.asking.closed():
             return
         try:

@@ -291,7 +291,8 @@ export function useEmptyTrash() {
 export function useBulkTasks() {
   const invalidate = useInvalidateAll();
   const update = useMutation({
-    mutationFn: ({ tasks, changes }: { tasks: Task[]; changes: BulkChanges }) => tasksApi.bulk.update(tasks, changes),
+    mutationFn: ({ tasks, changes }: { tasks: Pick<Task, "id" | "version">[]; changes: BulkChanges }) =>
+      tasksApi.bulk.update(tasks, changes),
     onSettled: invalidate,
   });
   const trash = useMutation({ mutationFn: (tasks: Task[]) => tasksApi.bulk.trash(tasks), onSettled: invalidate });

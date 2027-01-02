@@ -1,8 +1,8 @@
 """What the Activity page and the activity feed read."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from orylunex.actors.models import Actor, ActorKind, Role
 from orylunex.actors.repository import ActorRepository
@@ -12,6 +12,7 @@ from orylunex.core.waiting import cutoff
 from orylunex.history.models import TaskEvent
 from orylunex.history.repository import EventRepository, FeedKind
 from orylunex.tasks.models import ANY_PROJECT, ProjectFilter, ProjectsIn
+from orylunex.tasks.whose import WhoseRepository
 from orylunex.team.models import WORKING_ON_SHOWN, AgentPresence, Presence, PresenceState, TeamMember
 from orylunex.team.ready import ReadyRepository
 from orylunex.team.repository import PresenceRepository, TeamRepository
@@ -61,6 +62,20 @@ class Health:
     bouncing_total: int
 
 
+MAX_UNSEEN = 200  # as many as are given to somebody at once (tasks/bulk.py)
+
+
+@dataclass
+class LeftToPeople:
+    """`unseen`: the newest tasks that people gave to nobody, which the PM does not see, of `total`. `held`: the
+    milestones of agents of which only tasks of people are left, with these."""
+
+    pm: Actor | None = None
+    total: int = 0
+    unseen: list[dict[str, Any]] = field(default_factory=list)
+    held: list[tuple[dict[str, Any], list[dict[str, Any]]]] = field(default_factory=list)
+
+
 class TeamQueries:
     def __init__(
         self,
@@ -72,6 +87,7 @@ class TeamQueries:
         presence: PresenceRepository,
         ready: ReadyRepository,
         sessions: SessionRepository,
+        whose: WhoseRepository,
     ):
         """`ready`: what a runner may start (team/ready.py), read as it is; `sessions`: what it runs."""
         self._team = team
@@ -80,12 +96,35 @@ class TeamQueries:
         self.sessions = sessions
         self._events = events
         self._actors = actors
+        self._whose = whose
         self._org_time = org_time
         self._clock = org_time.clock
 
     def _start_of_today(self) -> str:
         """The start of the org's day, as an instant in UTC like the stored ones."""
         return self._org_time.start_of(self._org_time.today()).isoformat()
+
+    def left_to_people(self, project_id: int, task_id: int | None = None) -> LeftToPeople:
+        """Of a project with an active PM: what its agents leave alone, and what of their work waits for it. With
+        `task_id`: only whether they do not see that task."""
+        states = self._actors.project_states([project_id])
+        if project_id not in states:
+            raise NotFoundError(f"Project {project_id} not found")
+        pm = self._actors.get(states[project_id][0] or 0)
+        if pm is None:
+            return LeftToPeople()
+        unseen = self._whose.unseen(project_id, pm.id)
+        if task_id is not None:
+            unseen = [i for i in unseen if i == task_id]
+            return LeftToPeople(pm, len(unseen), self._team.named(unseen))
+        held = self.ready.held(project_id)
+        names = {t["id"]: t for t in self._team.named([i for m, tasks in held for i in (m, *tasks)])}
+        return LeftToPeople(
+            pm,
+            len(unseen),
+            self._team.named(unseen[:MAX_UNSEEN]),
+            [(names[m], [names[t] for t in tasks]) for m, tasks in held],
+        )
 
     def members(self, project: ProjectFilter = ANY_PROJECT) -> list[TeamMember]:
         """Every actor with its work (in one project, or in Home, if given): the people first, then the agents, the

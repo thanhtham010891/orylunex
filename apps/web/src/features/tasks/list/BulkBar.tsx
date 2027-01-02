@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { LIMITS } from "../../../shared/api/limits";
 import { parseTags, plural } from "../../../shared/lib/format";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
@@ -8,6 +8,7 @@ import { useProjects } from "../../projects";
 import { useBulkTasks, useLoadedTask, useTags } from "../api";
 import { QuickDates } from "../form/QuickDates";
 import { TagSuggestions } from "../form/TagSuggestions";
+import { AssigneeChoice } from "./AssigneeChoice";
 import { tagsOf, tagsProblem } from "./bulkTags";
 import { PRIORITY_LABEL, STATUS_LABEL, isRun } from "../format";
 import type { BulkChanges, Priority, Task } from "../types";
@@ -19,7 +20,7 @@ type Asking = "due" | "tags" | "trash" | null;
 
 /** What the selects hold until Apply: a choice is not a change, so moving through a select's options with the arrow
  * keys (which changes it at each press in some browsers) changes no task. */
-type Choice = Pick<BulkChanges, "status" | "priority" | "project_id">;
+type Choice = Pick<BulkChanges, "status" | "priority" | "project_id" | "assignee_id">;
 
 /**
  * What can be done to the selected tasks at once: all of them change,
@@ -47,7 +48,8 @@ export function BulkBar({
   const { data: projects = [] } = useProjects();
   const [asking, setAsking] = useState<Asking>(null);
   const [choice, setChoice] = useState<Choice>({});
-  const chosen = Object.keys(choice).length > 0;
+  const assign = useCallback((assignee_id?: number | null) => setChoice((c) => ({ ...c, assignee_id })), []);
+  const chosen = Object.values(choice).some((v) => v !== undefined);
   const [due, setDue] = useState("");
   const [tags, setTags] = useState({ add: "", remove: "" });
   const addInput = useRef<HTMLInputElement>(null);
@@ -132,6 +134,7 @@ export function BulkBar({
           </option>
         ))}
       </select>
+      <AssigneeChoice tasks={tasks} value={choice.assignee_id} disabled={off} onChoose={assign} />
       {home && projects.length > 0 && (
         <select
           aria-label="Move to project"

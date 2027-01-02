@@ -5,7 +5,7 @@ import random
 from dataclasses import asdict
 
 import pytest
-from runner_world import DEV, DOING, PM, REVIEW, REVIEWER, TODO, World
+from runner_world import DEV, DOING, PERSON, PM, REVIEW, REVIEWER, TODO, World
 
 from orylunex.runner.choose import (
     LEAD,
@@ -16,6 +16,7 @@ from orylunex.runner.choose import (
     begun_open,
     candidates,
     choose,
+    current_milestones,
     for_people,
     observe,
     settle,
@@ -83,6 +84,34 @@ def test_the_next_milestone_starts_when_the_first_is_finished(world):
     assert 3 not in tasks_of(starts(world, state))
     world.finish(2)
     assert 3 in tasks_of(starts(world, state))
+
+
+def test_the_next_milestone_starts_when_only_people_have_something_left_in_the_first(world):
+    state = State()
+    world.finish(1)
+    world.move(2, TODO, PERSON)
+    assert tasks_of(starts(world, state)) == [3]
+    world.move(2, TODO, DEV)
+    assert tasks_of(starts(world, State())) == [2]
+
+
+def test_milestones_that_only_people_bring_further_take_no_place(make_team):
+    world = World(make_team(), {40: [1, 2], 41: [3], 42: [4], 43: [5]})
+    world.move(1, TODO, PERSON), world.move(3, TODO, PERSON)
+    assert tasks_of(starts(world, State())) == [2]
+    world.tasks[2]["waits"] = "blocker"
+    assert tasks_of(starts(world, State())) == []
+    world.tasks[2]["waits"] = "person"  # it waits for the person's task
+    assert tasks_of(starts(world, State())) == [4]
+    world.finish(4)
+    assert tasks_of(starts(world, State())) == [5]
+
+
+def test_an_orylunex_that_does_not_say_whose_the_tasks_are_stops_nothing(world):
+    view = world.view()
+    for task in view["milestones"][0]["open"]:
+        del task["persons"]
+    assert current_milestones(State(), view) == [40]
 
 
 def test_the_third_milestone_waits_until_the_first_is_approved(make_team):

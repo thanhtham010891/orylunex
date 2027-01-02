@@ -6,6 +6,7 @@ from collections.abc import Iterable
 
 from orylunex.core.repository import Repository, id_chunks
 from orylunex.core.status import FINISHED, UNFINISHED_SQL
+from orylunex.core.text import mentioned_ids
 
 _FINISHED_SQL = "(" + ", ".join(f"'{s}'" for s in FINISHED) + ")"
 
@@ -59,6 +60,15 @@ class WhoseRepository(Repository):
             ):
                 found[r[0]] = (r[1], bool(r[2]))
         return found
+
+    def unseen(self, project_id: int, pm: int) -> list[int]:
+        """The active tasks of a project its PM does not see, the newest first: put aside, neither named in the
+        description of the project nor one where the PM was called."""
+        found = {i for i, (_, trashed) in self.put_aside(frozenset({project_id})).items() if not trashed}
+        if found:
+            text = self._db.query("SELECT description FROM projects WHERE id = ?", (project_id,))[0][0]
+            found -= {*mentioned_ids(text), *self.called(pm, found)}
+        return sorted(found, reverse=True)
 
     def left_by_agents(self, task_id: int) -> bool:
         """Of a task nobody has: whether it is for agents to work on."""

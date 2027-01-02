@@ -37,12 +37,14 @@ class TaskVersions(StrictBody):
 
 
 class BulkChanges(StrictBody):
-    """The same change for each task. Fields left out stay as they are; `due: null` clears the due date."""
+    """The same change for each task. Fields left out stay as they are; `due: null` clears the due date, and
+    `assignee_id: null` gives them to nobody."""
 
     status: OwnStatus | None = None
     priority: Priority | None = None
     due: DueDate | None = None
     project_id: Annotated[Id | None, Field(description="Files tasks of Home in a project")] = None
+    assignee_id: Annotated[Id | None, Field(description="An actor (GET /api/actors)")] = None
     add_tags: Annotated[list[Tag], Field(max_length=MAX_TAGS, default_factory=list)]
     remove_tags: Annotated[list[Tag], Field(max_length=MAX_TAGS, default_factory=list)]
 

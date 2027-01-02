@@ -250,6 +250,7 @@ def build_services(
             presence=PresenceRepository(db),
             ready=ReadyRepository(db),
             sessions=SessionRepository(db),
+            whose=WhoseRepository(db),
         ),
         whose=WhoseRepository(db),
         orbit=orbit,

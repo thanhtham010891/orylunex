@@ -7,6 +7,7 @@ import { formatWhen } from "../../shared/lib/when";
 import { nowMs } from "../../shared/lib/orgDate";
 import { scoped } from "../../shared/lib/projectParam";
 import { useToast } from "../../shared/ui/Toast";
+import { LeftToPeople } from "../tasks";
 import { useOrbitCommand } from "./api";
 import { AtWork } from "./AtWork";
 import { Buttons } from "./Buttons";
@@ -36,8 +37,13 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
     status.current?.focus();
     press(name, decided);
   };
-  if (!orbit.installed) return <NotInstalled admin={admin} />;
-  if (orbit.away) return <Away orbit={orbit} admin={admin} />;
+  if (!orbit.installed || orbit.away)
+    return (
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+        {orbit.installed ? <Away orbit={orbit} admin={admin} /> : <NotInstalled admin={admin} />}
+        <LeftToPeople project={project} />
+      </div>
+    );
 
   const { look, title, more } = wordsOf(orbit);
   const busy = command.isPending;
@@ -98,6 +104,7 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
         <Remarks orbit={orbit} admin={admin} busy={busy} press={pressGone} />
         {!admin && <Line>Only an admin starts and stops orbit.</Line>}
       </section>
+      <LeftToPeople project={project} onGiven={() => status.current?.focus()} />
       <AtWork project={project} orbit={orbit} />
       {orbit.code && (
         <Code

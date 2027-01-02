@@ -2,6 +2,7 @@ import builtins
 import sqlite3
 from collections.abc import Iterable
 from datetime import datetime
+from typing import Any
 
 from orylunex.core.acting import FIRST_ADMIN
 from orylunex.core.repository import Repository, dt, id_chunks, not_among, utc_iso
@@ -264,6 +265,18 @@ class TeamRepository(Repository):
             tuple(v for pair in pairs for v in pair),
         )
         return {r[0]: r[1] for r in rows}
+
+    def named(self, ids: builtins.list[int]) -> builtins.list[dict[str, Any]]:
+        """The tasks `ids`, in their order: id, title and version."""
+        found: dict[int, dict[str, Any]] = {}
+        for marks, chunk in id_chunks(ids):
+            rows = self._db.query(
+                "SELECT t.id, c.title, t.version FROM tasks t JOIN contents c ON c.id = t.content_id"
+                f" WHERE t.id IN ({marks})",
+                chunk,
+            )
+            found |= {r[0]: {"id": r[0], "title": r[1], "version": r[2]} for r in rows}
+        return [found[i] for i in ids if i in found]
 
     def pm_waiting(self, before: str, pairs: builtins.list[tuple[int, int]]) -> dict[int, int]:
         """By agent, over its (agent id, project id) pairs where it is the PM: the questions of active tasks there that

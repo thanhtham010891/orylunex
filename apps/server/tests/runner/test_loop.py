@@ -9,9 +9,9 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from runner_world import ACCEPTANCE, DEV, DOING, PM, REVIEWER, STEERING, TODO, git
+from runner_world import ACCEPTANCE, DEV, DOING, PERSON, PM, REVIEWER, STEERING, TODO, git
 
-from orylunex.runner import choose, loop, merging, probe, runs, telling
+from orylunex.runner import choose, loop, merging, notes, probe, runs, telling
 from orylunex.runner.choose import WORK, Start
 from orylunex.runner.commits import GitError
 from orylunex.runner.guard import StuckError
@@ -488,6 +488,44 @@ def test_a_teammate_that_left_is_ended_and_its_branch_stays(stage, repo):
     assert repo.commit_of("orylunex/task-1") and (s.team.worktrees / "task-1").exists()
     s.until(lambda: s.of("reviewer"))
     assert "orylunex/task-1, at " in s.of("reviewer")[0]["text"]
+
+
+def test_the_session_of_a_task_a_person_took_commits_and_stops(stage, monkeypatch):
+    s = stage({40: [1], 41: [2]})
+    s.plan(dev=["hang", "good"])
+    (live,) = s.at_work(1)
+    s.world.move(1, DOING, PERSON)
+    s.until(lambda: live.taken)
+    (note,) = [p.read_text() for p in live.inbox.folder.iterdir()]
+    assert "Task 1 is no longer yours" in note and "Commit what is whole on this branch, then stop." in note
+    assert "dev: a person took the task: its session ends" in s.said
+    s.again(3)
+    assert live in s.runner.runs.live  # it has a while
+    monkeypatch.setattr(notes, "TAKEN_GRACE", 0)
+    s.until(lambda: live not in s.runner.runs.live)
+    s.until(lambda: any(c["task"] == "2" for c in s.of("dev")))  # the next milestone begins
+    assert len([c for c in s.of("dev") if c["task"] == "1"]) == 1
+    s.world.move(1, DOING, DEV)  # given back: it goes on
+    s.until(lambda: len([c for c in s.of("dev") if c["task"] == "1"]) == 2)
+
+
+def test_a_task_taken_back_and_forth_is_told_each_time(stage):
+    s = stage({40: [1]})
+    s.plan(dev=["hang"])
+    (live,) = s.at_work(1)
+    live.to_stop = True  # a short pause told it so before
+
+    def said():  # the newest, until it is read
+        return "".join(p.read_text() for p in live.inbox.folder.iterdir())
+
+    for _ in range(2):
+        s.world.move(1, DOING, PERSON)
+        s.until(lambda: live.taken)
+        assert live.to_stop and "no longer yours" in said()
+        s.world.move(1, DOING, DEV)
+        s.until(lambda: not live.taken)
+        assert live in s.runner.runs.live and not live.to_stop
+        assert "is yours again" in said()
 
 
 def test_a_killed_runner_leaves_nothing_behind(stage):
