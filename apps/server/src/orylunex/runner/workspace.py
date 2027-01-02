@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from orylunex.core.files import private_folder, write_private
-from orylunex.runner.commits import GitError, milestone_branch, task_branch
+from orylunex.runner.commits import OWN, GitError, milestone_branch, task_branch
 from orylunex.runner.copy import Copy, CopyError, Fetch
 from orylunex.runner.ending import TeamEndsError
-from orylunex.runner.git import Repo
+from orylunex.runner.git import Repo, identity
+from orylunex.runner.made import Made
 from orylunex.runner.state import State, Store
 from orylunex.runner.team import Team
 
@@ -33,7 +34,10 @@ class Workspace:
 
     def __init__(self, team: Team, store: Store, copy_id: str, decided: Mapping[str, Any], say: Callable[[str], None]):
         self.folder, self.team, self.store = team.worktrees.parent, team, store
-        self.copy = Copy(team.repository, team.base_branch, self.folder, team.programs.git or "git")
+        git = team.programs.git or "git"
+        self.copy = Copy(team.repository, team.base_branch, self.folder, git)
+        if team.made:
+            self.copy = Made(team.base_branch, self.folder, identity(OWN, team.author), git)
         self.unread: CopyError | None = None  # why the repository cannot be read now, while a copy is there
         self._id, self._decided, self._say = copy_id, decided, say
 
@@ -78,19 +82,25 @@ class Workspace:
         return State()
 
     def _of_this_folder(self, state: State) -> State:
-        was, now = state.repository, self.team.repository
-        if not was or Path(was).resolve() == now.resolve():
+        was, now, made = state.repository, self.team.repository, self.team.made
+        gone = made and bool(state.base) and not self.copy.is_there()
+        if not was or (Path(was).resolve() == now.resolve() and not gone):
             return state
         said = self._decided.get("folder")
+        if gone and said != NEW:  # its code was nowhere else
+            words = f"the repository that orbit made is not there any more: {now}"
+            if Path(was).resolve() != now.resolve():
+                words = f"the team worked on {was} before, and orbit has no copy of it"
+            raise TeamEndsError(words, "folder", was=was, now=str(now), made=True, gone=True)
         if said == SAME:
             return state
         if said != NEW:
-            raise TeamEndsError(
-                f"the team worked on {was} before, and the configuration names {now}", "folder", was=was, now=str(now)
-            )
+            names = "no repository" if made else str(now)
+            words = f"the team worked on {was} before, and the configuration names {names}"
+            raise TeamEndsError(words, "folder", was=was, now=str(now), made=made)
         if self.folder.exists():
             _aside(self.folder)
-        return self._anew(f"{now} is a new repository")
+        return self._anew("the repository is a new one")
 
     def _bring(self, wait: Callable[[Fetch], None]) -> None:
         private_folder(self.folder)
@@ -106,6 +116,9 @@ class Workspace:
                 write_private(self.folder / "id", f"{self._id}\n".encode())
             self.copy.make(wait)
             return
+        if isinstance(self.copy, Made):
+            self.copy.go_on()
+            return
         try:
             fetch = self.copy.fetch()
             try:
@@ -115,7 +128,7 @@ class Workspace:
                 raise
             fetch.take()
         except CopyError as exc:
-            if exc.reason == "branch":
+            if exc.kind == "base":
                 raise
             self.unread = exc
 

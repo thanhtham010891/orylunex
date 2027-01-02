@@ -43,8 +43,10 @@ export function MentionChip({ id, task }: { id: number; task?: MentionedTask }) 
 /**
  * How each `#12` of these texts (comments, questions, answers) is shown: as its task, a MentionChip. The tasks they
  * name are read at once, in one request; until they are back, and for a number that names no task, `#12` stays text.
+ * `from`: the task an agent wrote the text on, which is named by `texts` too. An agent knows the tasks of its project
+ * only, and may mean something else by `#4`: one of another project stays text.
  */
-export function useNamedTasks(texts: string[]): (id: number) => ReactNode {
+export function useNamedTasks(texts: string[]): (id: number, from?: number) => ReactNode {
   const ids = mentionedIds(texts);
   const { data } = useQuery({
     queryKey: keys.namedTasks(ids),
@@ -54,7 +56,15 @@ export function useNamedTasks(texts: string[]): (id: number) => ReactNode {
     // More texts loaded (Show more) ask again: the chips shown stay meanwhile.
     placeholderData: keepPreviousData,
   });
-  return useCallback((id: number) => <MentionChip id={id} task={data?.find((t) => t.id === id)} />, [data]);
+  return useCallback(
+    (id: number, from?: number) => {
+      const find = (wanted: number) => data?.find((t) => t.id === wanted);
+      const task = find(id);
+      const known = from === undefined || task?.project_id === find(from)?.project_id;
+      return <MentionChip id={id} task={known ? task : undefined} />;
+    },
+    [data],
+  );
 }
 
 /** What a description being written offers once `#` and a word are typed: the task of that number, then the tasks

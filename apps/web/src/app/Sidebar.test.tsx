@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { type NavigateFunction, useNavigate } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { keys } from "../shared/api/keys";
+import { makeOrbit } from "../features/orbit/testing";
 import { makeTask } from "../features/tasks/testing";
 import { makeSchedule } from "../features/schedules/testing";
 import { fakeApi, renderApp } from "../shared/test/render";
@@ -18,6 +19,7 @@ function api() {
     "GET /api/trash": () => ({ body: [], total: 0 }),
     "GET /api/trash/schedules": () => ({ body: [], total: 0 }),
     "GET /api/schedules": () => [],
+    "GET /api/projects/3/orbit": () => makeOrbit({ doing: "waiting", asks: 1 }),
   });
 }
 
@@ -89,8 +91,7 @@ describe("the sidebar", () => {
         .getAllByRole("link", { name: /^Activity/ })
         .map((link) => link.getAttribute("href"));
     const project = await within(sidebar).findByRole("link", { name: /Website relaunch/ });
-    // A project's link opens its tasks; its Overview, the first of its views, opens what the project is.
-    expect(project.getAttribute("href")).toBe("/projects/3/tasks");
+    expect(project.getAttribute("href")).toBe("/projects/3");
     expect(activity()).toEqual(["/activity?project=3"]);
     const view = (name: RegExp) => within(sidebar).getByRole("link", { name });
     expect(view(/^Overview/).getAttribute("href")).toBe("/projects/3");
@@ -100,6 +101,9 @@ describe("the sidebar", () => {
     // The view open is current, not the project's link above them.
     expect(project.getAttribute("aria-current")).toBeNull();
     expect(view(/^Tasks/).getAttribute("aria-current")).toBe("page");
+    navigate("/projects/3/orbit");
+    expect(view(/^Orbit/).getAttribute("aria-current")).toBe("page");
+    expect(await within(view(/^Orbit/)).findByText(", waits for an answer")).toBeTruthy();
     // Its settings come last among its views, apart from those of the app.
     navigate("/projects/3/edit");
     const projects = within(sidebar).getByRole("navigation", { name: "Projects" });

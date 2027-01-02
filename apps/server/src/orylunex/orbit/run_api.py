@@ -39,24 +39,36 @@ class UsageOut(ResponseModel):
 
 class MilestoneOut(ResponseModel):
     """A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of
-    a CI that it changes, which run once it is pushed."""
+    a CI that it changes, which run once it is pushed. `held`: why orbit did not merge it once it was approved,
+    into a repository that it made: a `conflict`, in the files `conflicts`, which admins alone get; work of `earlier`
+    milestones, `of`, that nobody approved, or, `behind`, that stay out themselves; `undone`: it was merged and taken
+    out again; an admin is `asked`, or `refused` it; `failed`: the log says why."""
 
     task: int
     branch: str
     commit: str
     base: str
     ci: list[str]
+    conflicts: list[str]
+    held: Literal["", "conflict", "earlier", "behind", "undone", "asked", "refused", "failed"]
+    of: list[int]
 
 
 class CodeOut(ResponseModel):
-    """The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy of the
-    repository is, and the milestones that are only there; others get their tasks alone."""
+    """The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy is, where
+    the `repository` of the user is, and the milestones that are only there; others get their tasks alone. `made`:
+    orbit made the repository, which is at `copy_path`, and merges an approved milestone itself. `merged`: the finished
+    milestones that are in the base branch. `tasks`: those whose branch, `orylunex/task-<id>`, is in the copy."""
 
     branch: str
     commit: str
     at: int
     copy_path: str
+    repository: str
+    made: bool
     milestones: list[MilestoneOut]
+    merged: list[int]
+    tasks: list[int]
 
 
 class OrbitOut(ResponseModel):
@@ -100,9 +112,10 @@ def _code(said: dict[str, Any] | None, *, admin: bool) -> dict[str, Any] | None:
         return None
     milestones = said["milestones"]
     if not admin:
-        milestones = [m | {"commit": "", "base": "", "ci": []} for m in milestones]
-    base = {k: said[k] for k in ("branch", "commit", "at")}
-    return base | {"copy_path": said["copy"] if admin else "", "milestones": milestones}
+        milestones = [m | {"commit": "", "base": "", "ci": [], "conflicts": []} for m in milestones]
+    base = {k: said[k] for k in ("branch", "commit", "at", "made", "merged", "tasks")}
+    paths = {"copy_path": said["copy"], "repository": said["repository"]}
+    return base | (paths if admin else dict.fromkeys(paths, "")) | {"milestones": milestones}
 
 
 def orbit_out(orbit: OrbitService, project_id: int, wire: Wire, asks: int, *, admin: bool) -> dict[str, Any]:

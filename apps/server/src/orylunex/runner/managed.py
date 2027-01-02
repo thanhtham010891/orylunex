@@ -35,6 +35,7 @@ from orylunex.runner.ending import TeamEndsError
 from orylunex.runner.gate import Gate
 from orylunex.runner.leftover import end_leftovers
 from orylunex.runner.loop import Runner
+from orylunex.runner.made import Made, Standing
 from orylunex.runner.outside import Outside
 from orylunex.runner.owner import plain
 from orylunex.runner.pipe import LONGEST, Out, Reports, Stopper, listen
@@ -179,7 +180,9 @@ class _Managed:
         owner.goes_on_with(self._begin.get("asked", []))
         store.save(state)
         carried.mark(state.copy, owner.say)
-        follower = Follower(workspace.copy, owner)
+        follower = (
+            Standing(workspace.copy, owner) if isinstance(workspace.copy, Made) else Follower(workspace.copy, owner)
+        )
         shown = Shown(store.folder, workspace.copy.path, follower)
         outside = _OnTheWeb(self._gate, follower, shown, self._show, self._stopper)
         if workspace.unread is not None:
@@ -286,6 +289,9 @@ class _OnTheWeb(Outside):
 
     def milestone_finished(self) -> None:
         self.follower.due = True  # whoever approved it may have merged it before
+
+    def is_reading(self) -> bool:
+        return self.follower.is_reading
 
     def stopping(self, runner: Runner) -> None:
         self._stopper.stopping()

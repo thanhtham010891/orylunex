@@ -92,6 +92,7 @@ test("an invite link makes one member, who does everything but what an admin alo
   await theirs.getByRole("button", { name: "Create task" }).click();
   await expect(theirs.getByRole("heading", { name: `Theirs ${name}` })).toBeVisible();
   await page.goto("/activity");
+  await page.getByRole("button", { name: "Everybody" }).click();
   await expect(page.getByRole("heading", { name: `${name} person` })).toBeVisible();
   await expect(page.getByRole("heading", { name: `${ADMIN.name} you` })).toBeVisible();
 
@@ -252,7 +253,7 @@ test("a file is read in a tab of its own, and one added to a comment or the desc
   });
   await expect(box).toHaveValue(/!\[image\.png\]\(attachment:\d+\) $/);
   await page.getByRole("button", { name: "Comment", exact: true }).click();
-  const comments = page.getByRole("region", { name: "Comments" });
+  const comments = page.getByRole("region", { name: "History" });
   const image = comments.getByRole("img", { name: "image.png" });
   await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(300);
   // Dragged from the top of the page to the description being written, a file keeps its editor open.
@@ -285,6 +286,10 @@ test("a file is read in a tab of its own, and one added to a comment or the desc
   const team = await page.context().newPage();
   await team.goto("/activity");
   const activity = team.getByRole("region", { name: "Activity" });
+  await activity
+    .getByText(/^\d more, /)
+    .first()
+    .click();
   await expect(activity.getByRole("link", { name: "plan.md" })).toHaveCount(2);
   // At a phone's width nothing is wider than the screen.
   for (const shown of [file, page, team]) {

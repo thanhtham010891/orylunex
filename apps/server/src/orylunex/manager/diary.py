@@ -69,6 +69,8 @@ class Diary:
             bad=said.get("bad") is True,
             then=str(said.get("then", "")),
             step=said.get("step") is True,
+            failed=said.get("failed") is True,
+            how=str(said.get("how", "")),
         )
 
     def asks(self, said: Mapping[str, Any]) -> None:

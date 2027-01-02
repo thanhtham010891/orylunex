@@ -134,7 +134,8 @@ class Runner:
             return
         self.runs.end_strangers(choose.members(view, self.team))
         self._look(view)
-        if self.runs.places.base.say_unmerged({m["id"] for m in view["milestones"]}):
+        unfinished = {m["id"] for m in view["milestones"]}
+        if self.runs.places.base.look(set(view["finished"]), unfinished, wait=self._outside.is_reading()):
             self._outside.milestone_finished()
         self._pause(view)
         pass_notes(view, self.runs.live, self.client, self.asking)
@@ -270,7 +271,7 @@ class Runner:
     def _stick(self, start: Start, view: View, why: Exception) -> None:
         if start.task is None:
             self.state.lead.end, self.state.lead.after = "again", self._clock() + choose.LEAD_RETRY_AFTER[-1]
-            self.owner.say(f"the lead cannot start: {why}", bad=True)
+            self.owner.say(f"{view['name']} cannot start: {why}", bad=True)
             return
         tip, said = self.runs.places.tip_of(start.task), why.said if isinstance(why, StuckError) else ""
         choose.stick(self.state, view, start.task, start.turn, str(why), tip, said)
@@ -278,14 +279,14 @@ class Runner:
 
     def _say_stuck(self, task_id: int) -> None:
         stuck = self.state.task(task_id).stuck or {}
-        then = "Comment on it, or change it, to try again" if stuck["only_person"] else "The lead is told"
+        then = "Comment on it, or change it, to try again" if stuck["only_person"] else "The PM is told"
         self.owner.say(f"task {task_id} is stuck: {stuck['reason']}", task=task_id, bad=True, then=then)
 
     def _tell_people(self) -> None:
         """Of the tasks that nobody but a person moves on now."""
         for task_id in choose.for_people(self.state):
             if not (self.state.task(task_id).stuck or {})["only_person"]:
-                words = f"task {task_id} is stuck, and the lead left it so"
+                words = f"task {task_id} is stuck, and the PM left it so"
                 self.owner.say(words, task=task_id, bad=True, then="Comment on it, or change it")
             self._save()
         self._telling.people(self.view, self.code.for_people())

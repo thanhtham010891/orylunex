@@ -1,12 +1,12 @@
-import { useParams } from "react-router";
+import { useEffect, useRef } from "react";
+import { Link, useLocation, useParams } from "react-router";
 import { useIsAdmin } from "../../features/account";
 import { ConfigurationForm, OrbitLog, OrbitNow, useOrbit, useOrbitConfiguration } from "../../features/orbit";
 import { useProject } from "../../features/projects";
 import { ColorDot } from "../../features/tasks";
 import { blockingError } from "../../shared/api/refresh";
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
-import { PageHeader, QueryError, Section, SkeletonList } from "../../shared/ui/Feedback";
-import { TabbedSection } from "../../shared/ui/TabbedSection";
+import { PageHeader, QueryError, SkeletonList } from "../../shared/ui/Feedback";
 
 /** A project's orbit: what its team does now, for everybody, and its configuration and its log, for admins. */
 export function OrbitPage() {
@@ -15,6 +15,12 @@ export function OrbitPage() {
   const project = useProject(id);
   const orbit = useOrbit(id, { watched: true });
   useDocumentTitle(project.data ? `Orbit · ${project.data.name}` : "Orbit");
+  const log = useRef<HTMLElement>(null);
+  const { hash, key } = useLocation();
+  const there = !!orbit.data && !!project.data;
+  useEffect(() => {
+    if (there && hash === "#log") log.current?.scrollIntoView?.({ block: "start" });
+  }, [there, hash, key]);
   const error = blockingError(project.error, project.data) ?? blockingError(orbit.error, orbit.data);
   if (error) return <QueryError error={error} what="Project" id={id} />;
   if (!project.data || !orbit.data) return <SkeletonList count={2} />;
@@ -24,37 +30,44 @@ export function OrbitPage() {
       {project.data.name}
     </>
   );
-  const now = (
-    <Section id="orbit-now" icon="play" title="Now" bodyClassName="">
-      <OrbitNow key={id} project={id} orbit={orbit.data} admin={admin} />
-    </Section>
-  );
+  const configuring = admin && hash === "#configuration";
   return (
-    <>
-      <PageHeader title="Orbit" crumbs={[{ label: name, to: `/projects/${id}` }, { label: "Orbit" }]} />
-      {admin ? (
-        <TabbedSection
-          label="Orbit"
-          tabs={[
-            { id: "now", icon: "play", title: "Now", content: now },
-            {
-              id: "configuration",
-              icon: "settings",
-              title: "Configuration",
-              content: <Configuration key={id} id={id} />,
-            },
-            {
-              id: "log",
-              icon: "list",
-              title: "Log",
-              content: <OrbitLog key={id} project={id} on={orbit.data.doing !== "off"} />,
-            },
-          ]}
-        />
-      ) : (
-        now
+    <div className="mx-auto max-w-[960px]">
+      <PageHeader
+        title={configuring ? "Configuration of orbit" : "Orbit"}
+        crumbs={[
+          { label: name, to: `/projects/${id}` },
+          configuring ? { label: "Orbit", to: "#" } : { label: "Orbit" },
+          ...(configuring ? [{ label: "Configuration" }] : []),
+        ]}
+        actions={
+          admin && (
+            <Link className="btn" to={configuring ? "#" : "#configuration"}>
+              {configuring ? "Back to orbit" : "Configuration"}
+            </Link>
+          )
+        }
+      />
+      {/* Both stay: what is written in one is there when somebody comes back from the other. */}
+      <div key={`now ${id}`} hidden={configuring}>
+        <OrbitNow project={id} orbit={orbit.data} admin={admin} />
+      </div>
+      {admin && !configuring && orbit.data.installed && (
+        <section key={`log ${id}`} id="log" ref={log} aria-labelledby="log-heading" className="mt-8 scroll-mt-4">
+          <OrbitLog project={id} on={orbit.data.doing !== "off"} />
+        </section>
       )}
-    </>
+      {admin && (
+        <section
+          key={`configuration ${id}`}
+          aria-label="Configuration"
+          className="card overflow-clip"
+          hidden={!configuring}
+        >
+          <Configuration id={id} />
+        </section>
+      )}
+    </div>
   );
 }
 

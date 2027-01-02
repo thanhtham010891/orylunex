@@ -101,7 +101,7 @@ def test_a_long_log_leaves_out_steps_first_and_keeps_the_errors(folder, monkeypa
     made = written(folder, longest=5000)
     for n in range(100):
         made.write(f"step {n}", who="dev", step=True)
-    made.write("a step that failed", who="dev", step=True, bad=True)
+    made.write("a step that failed", who="dev", step=True, failed=True)
     made.write("merged #1")
     (run,) = runs(folder, COPY)
     found = texts(page(folder, run["id"], COPY))

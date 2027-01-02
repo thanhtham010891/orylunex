@@ -55,9 +55,9 @@ def check_project(client: Client, team: Team) -> View:
     try:
         answer = client.ready(team.project)
     except RefusedError:
-        raise TeamEndsError("Orylunex refuses the token of the lead: start again", "token") from None
+        raise TeamEndsError("Orylunex refuses the token of the PM agent: start again", "token") from None
     except NotFoundError:
-        raise TeamEndsError(f"The lead has no project {team.project}: is it still its PM?", "pm") from None
+        raise TeamEndsError(f"The PM agent has no project {team.project} any more: is it still its PM?", "pm") from None
     except NoAnswerError:
         raise TeamEndsError(_no_answer(team.server), "server") from None
     except UnavailableError as exc:
@@ -85,7 +85,7 @@ def introduce(team: Team, view: View, owner: Owner) -> None:
     there = members(view, team).values()
     owner.say(f"the team of {team.project}: {', '.join(f'{m.name} ({m.model})' for m in there)}")
     if len(there) == 1:
-        owner.say("nobody is in it yet: the lead forms it")
+        owner.say("nobody else is in it yet: the PM forms it")
     _name_closed_tools(team, owner)
 
 

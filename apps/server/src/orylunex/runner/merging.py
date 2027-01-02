@@ -171,7 +171,7 @@ class Code:
             return True
         if max(self._given_back[commit], self._given_back[commit + home]) >= GIVE_BACKS:  # or it would go on for ever
             raise StuckError(
-                f"it was given back {GIVE_BACKS} times as it is: assign it to a teammate, or call the lead in a comment"
+                f"it was given back {GIVE_BACKS} times as it is: assign it to a teammate, or call the PM in a comment"
             )
         try:
             refused = self._places.may_merge(task, commit, milestone)

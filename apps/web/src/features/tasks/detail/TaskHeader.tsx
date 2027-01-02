@@ -18,7 +18,7 @@ export function TaskHeader({ task }: { task: Task }) {
   const [confirmTrash, setConfirmTrash] = useState(false);
   const title = useInlineEdit();
   const navigate = useNavigate();
-  const home = task.project ? `/projects/${task.project.id}/tasks` : "/";
+  const home = task.project ? `/projects/${task.project.id}` : "/";
   return (
     <>
       <Breadcrumbs
@@ -105,7 +105,11 @@ export function TaskHeader({ task }: { task: Task }) {
         </div>
       </div>
       {confirmTrash && (
-        <TrashTaskDialog task={task} onClose={() => setConfirmTrash(false)} onTrashed={() => void navigate(home)} />
+        <TrashTaskDialog
+          task={task}
+          onClose={() => setConfirmTrash(false)}
+          onTrashed={() => void navigate(task.project ? `${home}/tasks` : home)}
+        />
       )}
     </>
   );

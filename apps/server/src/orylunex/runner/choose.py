@@ -45,7 +45,7 @@ class Member:
 
 def members(view: View, team: Team) -> dict[str, Member]:
     """Who is in the team now, by agent id: the lead, and the teammates it made."""
-    lead = Member(team.lead.id, view["actor"], "lead", team.lead.model)
+    lead = Member(team.lead.id, view["actor"], view["name"], team.lead.model)
     mates = [Member(m["agent"], m["id"], m["name"], m["model"] or "") for m in view["team"]["teammates"]]
     return {m.id: m for m in (lead, *mates)}
 

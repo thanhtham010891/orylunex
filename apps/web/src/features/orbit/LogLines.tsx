@@ -1,116 +1,221 @@
-import { Fragment, memo, type RefObject, useLayoutEffect, useRef } from "react";
-import { clock, iso, newDay } from "./logText";
+import { Fragment, type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
+import { plural } from "../../shared/lib/format";
+import { Icon } from "../../shared/ui/Icon";
+import { useNamedTasks } from "../tasks";
+import { type LogEntry, logEntries, type LogSession, sessionKeys } from "./logEntries";
+import { clock, iso, newDay, shortClock } from "./logText";
+import { Failed, OnlyTask, Step } from "./LogStep";
 import type { LogLine, LogPage, LogRun } from "./types";
 import { type LogFilter, useEarlierLines } from "./useOrbitLog";
 
-const NEAR_THE_END = 40;
+const STEPS_FIRST = 5;
 
 interface LinesProps {
   part: { project: number; run: string; filter: LogFilter };
   run: LogRun;
   page: LogPage;
-  /** The line to begin at, and the keyboard with it: its button is gone. -1: at the end. */
-  goTo: number | null;
+  /** The run goes on. */
+  live: boolean;
+  /** Whether the oldest lines may leave the page as new ones come: not once somebody asked for them. */
   following: RefObject<boolean>;
-  onTask: (task: number, place: number) => void;
+  onTask: (task: number) => void;
 }
 
-/** The lines of a run in a box of their own, which stays at its end until somebody reads further up. */
-export function LogLines({ part, run, page, goTo, following, onTask }: LinesProps) {
-  const box = useRef<HTMLDivElement>(null);
-  const before = useRef<{ start: number; height: number } | null>(null);
+/** The lines of a run, the newest first: those of a session under one head, which opens them. */
+export function LogLines({ part, run, page, live, following, onTask }: LinesProps) {
+  const list = useRef<HTMLOListElement>(null);
   const earlier = useEarlierLines(part);
   const { filter } = part;
-
-  // It follows what comes, as long as its end is in sight; earlier lines leave the reader where they are.
-  useLayoutEffect(() => {
-    const at = box.current;
-    if (!at) return;
-    const last = before.current;
-    if (!last) {
-      const line = goTo === null ? null : at.querySelector<HTMLElement>(`[data-place="${goTo}"]`);
-      following.current = !line;
-      if (goTo !== null) at.focus({ preventScroll: true });
-      if (line) at.scrollTop = line.offsetTop - at.clientHeight / 2;
-    } else if (page.start < last.start) at.scrollTop += at.scrollHeight - last.height;
-    if (following.current) at.scrollTop = at.scrollHeight;
-    before.current = { start: page.start, height: at.scrollHeight };
-  }, [page, goTo, following]);
+  const entries = useMemo<LogEntry[]>(
+    () =>
+      filter.errors
+        ? page.lines.map((line) => ({ kind: "line" as const, place: line.place, at: line.at, line })).reverse()
+        : logEntries(page.lines),
+    [page.lines, filter.errors],
+  );
+  const [keys, setKeys] = useState(() => sessionKeys(entries, new Map()));
+  const keysNow = useMemo(() => sessionKeys(entries, keys), [entries, keys]);
+  if (keysNow !== keys) setKeys(keysNow);
+  const named = useNamedTasks(entries.flatMap((e) => (taskOf(e) === undefined ? [] : [`#${taskOf(e)}`])));
+  const newest = entries.find((e) => e.kind === "session");
 
   function showEarlier() {
     if (earlier.isPending) return;
     following.current = false;
-    earlier.mutate(undefined, { onSuccess: () => box.current?.focus({ preventScroll: true }) });
+    earlier.mutate(undefined, { onSuccess: () => list.current?.focus({ preventScroll: true }) });
   }
 
   return (
-    <div
-      ref={box}
-      role="log"
-      aria-label="Log of orbit"
-      aria-live="off"
-      tabIndex={0}
-      onScroll={({ currentTarget: at }) => {
-        following.current = at.scrollHeight - at.scrollTop - at.clientHeight < NEAR_THE_END;
-      }}
-      className="relative max-h-[65vh] overflow-y-auto overscroll-contain py-1.5 text-[13px] [overflow-anchor:none]"
-    >
-      {page.earlier && (
-        <div className="px-4 pb-1.5">
-          <button type="button" className="btn btn-sm" aria-disabled={earlier.isPending} onClick={showEarlier}>
-            Show earlier lines
-          </button>
-          {earlier.isError && <span className="ml-2 text-danger">They could not be read. Try again.</span>}
-        </div>
-      )}
-      {page.lines.length === 0 && !page.earlier && (
-        <p className="px-4 py-2 text-muted">
+    <>
+      {entries.length === 0 && !page.earlier && (
+        <p className="border-t border-line py-3 text-[13px] text-muted">
           {filter.errors ? "No errors." : filter.task === undefined ? "Nothing yet." : "Nothing about it in this run."}
         </p>
       )}
-      {page.lines.map((line, index) => {
-        const date = newDay(page.lines, index, run);
-        return (
-          <Fragment key={line.place}>
-            {date && <p className="px-4 pt-2.5 pb-1 text-xs font-medium text-muted">{date}</p>}
-            <Line line={line} onTask={onTask} />
-          </Fragment>
-        );
-      })}
-    </div>
+      <ol ref={list} tabIndex={-1} aria-label="Log of orbit" className="text-sm outline-none">
+        {entries.map((entry, index) => {
+          const date = newDay(entries[index - 1]?.at ?? run.at, entry.at);
+          const task = taskOf(entry);
+          const name = task === undefined ? null : named(task);
+          return (
+            <Fragment key={`${entry.kind} ${keysNow.get(entry.place) ?? entry.place}`}>
+              {date && <li className="border-t border-line pt-3 pb-1 text-xs font-medium text-muted">{date}</li>}
+              {entry.kind === "line" ? (
+                <Alone line={entry.line} name={name} by={run.by} onTask={filter.errors ? onTask : undefined} />
+              ) : (
+                <Session
+                  session={entry}
+                  name={name}
+                  begun={live && entry === newest && !entry.end}
+                  live={live}
+                  onTask={onTask}
+                  onRead={() => {
+                    following.current = false;
+                  }}
+                />
+              )}
+            </Fragment>
+          );
+        })}
+      </ol>
+      {page.earlier && (
+        <div className="border-t border-line py-3">
+          <button type="button" className="btn btn-sm" aria-disabled={earlier.isPending} onClick={showEarlier}>
+            Show earlier lines
+          </button>
+          {earlier.isError && <span className="ml-2 text-[13px] text-danger">They could not be read. Try again.</span>}
+        </div>
+      )}
+    </>
   );
 }
 
-const Line = memo(function Line({ line, onTask }: { line: LogLine; onTask: LinesProps["onTask"] }) {
-  const { at, who, task, text, then, bad, step } = line;
+const taskOf = (entry: LogEntry) => (entry.kind === "line" ? (entry.line.task ?? undefined) : entry.task);
+
+const Time = ({ at }: { at: number }) => (
+  <time dateTime={iso(at)} title={clock(at)} className="text-[13px] whitespace-nowrap text-muted tabular-nums">
+    {shortClock(at)}
+  </time>
+);
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** What orbit says of itself, or what somebody did with it. */
+function Alone({
+  line,
+  name,
+  by,
+  onTask,
+}: {
+  line: LogLine;
+  name: ReactNode;
+  by: string;
+  /** Opens all of its task: for an error, which shows alone. */
+  onTask?: (task: number) => void;
+}) {
+  const { at, who, task, text, then, bad, step, failed, how } = line;
   return (
-    <div
+    <li
       data-place={line.place}
-      className={`grid grid-cols-[4rem_minmax(0,7rem)_3rem_minmax(0,1fr)] items-baseline gap-x-2.5 px-4 py-1 max-sm:grid-cols-[4rem_minmax(0,1fr)_auto] ${bad ? "bg-danger-soft" : ""}`}
+      className="grid grid-cols-[14px_4.25rem_minmax(0,1fr)] items-baseline gap-x-2.5 border-t border-line px-1 py-3"
     >
-      <time dateTime={iso(at)} className="font-mono text-xs text-muted tabular-nums">
-        {clock(at)}
-      </time>
-      <span className={`truncate ${who ? "font-medium" : "text-muted"}`}>{who || "orbit"}</span>
-      {typeof task !== "number" ? (
-        <span />
-      ) : (
+      <span />
+      <Time at={at} />
+      <div className={`min-w-0 break-words whitespace-pre-wrap ${bad ? "text-danger" : ""}`}>
+        {bad && <span className="sr-only">Error: </span>}
+        {who && <b className="font-semibold">{who} </b>}
+        <span className={step ? "font-mono text-xs" : ""}>
+          {who && who === by && text === "starts" ? "started orbit" : who ? text : capital(text)}
+        </span>
+        {/* The text of orbit itself names its task already. */}
+        {who && name && <span className="text-fg-2"> · {name}</span>}
+        {failed && <Failed how={how} />}
+        {then && <span className="block text-[13px] text-fg-2">{then}</span>}
+        {onTask && typeof task === "number" && <OnlyTask task={task} onTask={onTask} />}
+      </div>
+    </li>
+  );
+}
+
+interface SessionProps {
+  session: LogSession;
+  name: ReactNode;
+  /** Open at first. */
+  begun: boolean;
+  live: boolean;
+  onTask: (task: number) => void;
+  /** Somebody opened it to read. */
+  onRead: () => void;
+}
+
+function Session({ session, name, begun, live, onTask, onRead }: SessionProps) {
+  const { who, task, at, lines, end, bad } = session;
+  const [open, setOpen] = useState(begun);
+  const [all, setAll] = useState(false);
+  const count = lines.filter((l) => l.step).length;
+  const inside = lines.filter((l) => l.text !== "starts" && (l !== end || l.bad)).reverse();
+  const shown = all ? inside : inside.slice(0, STEPS_FIRST);
+  const minutes = end ? Math.round((end.at - at) / 60) : 0;
+  const took = end ? (minutes ? `${minutes} min` : "under 1 min") : live ? "now" : "";
+  const result = end && !end.bad ? end.text.replace(/^ended:? ?/, "") : "";
+  return (
+    <li data-place={session.place} className="border-t border-line">
+      <div className="relative grid grid-cols-[14px_4.25rem_9rem_minmax(0,1fr)_auto] items-baseline gap-x-2.5 px-1 py-3 hover:bg-surface-2 max-sm:grid-cols-[14px_4.25rem_minmax(0,1fr)_auto]">
+        <Icon
+          name="chevronRight"
+          className={`size-3.5 self-center text-muted transition-transform ${open ? "rotate-90" : ""}`}
+        />
+        <Time at={at} />
+        {/* The whole row opens it, but for the link to its task. */}
         <button
           type="button"
-          className="cursor-pointer text-left font-mono text-xs text-primary tabular-nums hover:underline"
-          title="Show only this task"
-          onClick={() => onTask(task, line.place)}
+          aria-expanded={open}
+          aria-label={`Session of ${who}, ${clock(at)}`}
+          onClick={() => {
+            if (!open) onRead();
+            setOpen(!open);
+          }}
+          className="min-w-0 cursor-pointer truncate text-left font-semibold after:absolute after:inset-0"
         >
-          #{task}
+          {who}
         </button>
+        <span className="min-w-0 break-words max-sm:col-start-3 max-sm:col-end-5 max-sm:row-start-2 [&_a]:relative">
+          {bad && (
+            <span className="font-medium text-danger">
+              <span className="sr-only">Error: </span>
+              {capital(bad.text.replace(/^ended: /, ""))}{" "}
+            </span>
+          )}
+          {task === undefined ? "Leads the team" : name}
+          {result && <span className="text-muted"> · {result}</span>}
+        </span>
+        <span className="text-[13px] whitespace-nowrap text-muted max-sm:col-start-4 max-sm:row-start-1">
+          {[plural(count, "step"), took].filter(Boolean).join(", ")}
+        </span>
+      </div>
+      {open && (
+        <div className="pb-4 pl-[6.5rem] max-sm:pl-6">
+          <ol aria-label={`Steps of ${who}`}>
+            {shown.map((line) => (
+              <Step key={line.place} line={line} />
+            ))}
+          </ol>
+          <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+            {inside.length > shown.length && (
+              <button
+                type="button"
+                className="cursor-pointer font-medium text-primary hover:underline"
+                onClick={() => {
+                  onRead();
+                  setAll(true);
+                }}
+              >
+                {plural(inside.length - shown.length, "earlier step")}
+              </button>
+            )}
+            {task !== undefined && <OnlyTask task={task} onTask={onTask} />}
+          </p>
+        </div>
       )}
-      <p
-        className={`min-w-0 break-words whitespace-pre-wrap max-sm:col-span-3 ${bad ? "text-danger" : step ? "text-fg-2" : ""} ${step ? "font-mono text-xs" : ""}`}
-      >
-        {bad && <span className="sr-only">Error: </span>}
-        {text}
-        {then && <span className="block text-xs text-fg-2">{then}</span>}
-      </p>
-    </div>
+    </li>
   );
-});
+}

@@ -309,16 +309,15 @@ test("a project in the sidebar opens its views, which show its work only", async
   await page.goto("/");
   const projects = page.getByRole("navigation", { name: "Projects" });
   await projects.getByRole("link", { name: new RegExp(`^Site ${stamp}`) }).click();
-  // The project's link opens its tasks.
-  await expect(page).toHaveURL(new RegExp(`/projects/${project.id}/tasks$`));
-  await expect(page.getByRole("link", { name: `Inside ${stamp}`, exact: true })).toBeVisible();
-  // Its Overview: what it is, in markdown.
-  await projects.getByRole("link", { name: /^Overview\b/ }).click();
+  // The project's link opens its Overview: what it is, in markdown.
   await expect(page).toHaveURL(new RegExp(`/projects/${project.id}$`));
   await expect(page.getByRole("tabpanel", { name: "Description" }).getByText("new")).toHaveJSProperty(
     "tagName",
     "STRONG",
   );
+  await projects.getByRole("link", { name: /^Tasks\b/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${project.id}/tasks$`));
+  await expect(page.getByRole("link", { name: `Inside ${stamp}`, exact: true })).toBeVisible();
   await projects.getByRole("link", { name: "Milestones" }).click();
   await expect(page).toHaveURL(new RegExp(`/milestones\\?project=${project.id}$`));
   const ahead = page.getByRole("main");

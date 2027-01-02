@@ -10,7 +10,7 @@ from pathlib import Path
 from shlex import quote
 
 from orylunex.runner import guard
-from orylunex.runner.base import Base
+from orylunex.runner.approved import Approved
 from orylunex.runner.choose import Start
 from orylunex.runner.commits import ConflictError, GitError, milestone_branch, task_branch
 from orylunex.runner.git import Repo, Worktree, identity
@@ -47,8 +47,8 @@ def place_name(start: Start) -> str:
 class Places:
     def __init__(self, repo: Repo, team: Team, state: State, owner: Owner):
         self.repo, self.team, self.state, self.owner = repo, team, state, owner
-        self.identity = identity(repo, team.author)
-        self.base = Base(repo, team, state, owner, self.identity)
+        self.identity = identity(repo.own, team.author)
+        self.base = Approved(repo, team, state, owner, self.identity)
         self.look = Look(repo, team, state, self.identity)
         self.outputs: Path | None = None  # the folder for what `setup` prints
         self.save: Callable[[], None] = lambda: None
@@ -107,7 +107,7 @@ class Places:
         for earlier in reversed(
             state.order[: state.order.index(milestone)] if milestone in state.order else state.order
         ):
-            before = self.repo.commit_of(milestone_branch(earlier))
+            before = self._left_at(milestone_branch(earlier))
             if before is not None:
                 start = start if self.repo.has(before, start) else before
                 break
@@ -118,6 +118,12 @@ class Places:
         self.owner.say(f"{branch} begins at {start[:10]}")
         return start
 
+    def _left_at(self, branch: str) -> str | None:
+        """The commit the team left the branch of another milestone at, None without one. What somebody pushed there
+        since is asked about with that milestone, and no other takes it in before."""
+        tip = self.repo.commit_of(branch)
+        return tip and (self.repo.commit_of(self.state.tips.get(branch, "")) or tip)
+
     def behind(self, milestone: int, tip: str) -> list[tuple[str, str]]:
         """What a milestone's branch does not hold yet, in the order to bring it in: the base, the one before it. Each
         with the name people know it by."""
@@ -127,7 +133,7 @@ class Places:
         place = self.state.order.index(milestone)
         if place:
             before = milestone_branch(self.state.order[place - 1])
-            commit = self.repo.commit_of(before)
+            commit = self._left_at(before)
             if commit is not None and not self.repo.has(commit, tip) and not self.repo.has(commit, self.state.base):
                 found.append((commit, before))
         return found
@@ -306,7 +312,7 @@ class Places:
             shown = f"git log {home[:10]}..{shared[:10]}"
             begun = self.repo.merge_base(home, shared) or home
             its = partial(between, self.repo, begun, shared)
-            asked[f"later:{task_branch(task_id)}:{shared}"] = (later, title, shown, its)
+            asked[f"later:{task_branch(task_id)}:{milestone}:{later}:{shared}"] = (later, title, shown, its)
         refused, waits, self.owner.about = [], False, task_id
         try:
             for digest, (_, title, shown, more) in asked.items():
@@ -328,9 +334,10 @@ class Places:
         order, found = self.state.order, []
         for later in order[order.index(milestone) + 1 :]:
             theirs = self.repo.commit_of(milestone_branch(later))
-            shared = self.repo.merge_base(commit, theirs) if theirs else None
-            if shared and not self.repo.has(shared, home) and not self.repo.has(shared, self.state.base):
-                found.append((milestone_branch(later), shared))
+            for shared in self.repo.merge_bases(commit, theirs) if theirs else []:
+                if not self.repo.has(shared, home) and not self.repo.has(shared, self.state.base):
+                    found.append((milestone_branch(later), shared))
+                    break
         return found
 
     # ---------------- files and packages ----------------

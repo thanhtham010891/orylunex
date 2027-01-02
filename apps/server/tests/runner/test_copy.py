@@ -1,6 +1,7 @@
 """Orbit's own copy of the user's repository: how it is made, and what is new brought into it."""
 
 import os
+import shlex
 import shutil
 import sys
 import time
@@ -88,7 +89,7 @@ def test_nothing_of_the_user_s_git_is_used(copy, shop, tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(settings))
     copy.make(wait)
     repo = Repo(copy.path, is_copy=True)
-    who = identity(repo, Author())
+    who = identity(repo.own, Author())
     assert {who["GIT_AUTHOR_NAME"], who["GIT_COMMITTER_EMAIL"]} == {"Orylunex", "orbit@orylunex.invalid"}
     assert who["GIT_CONFIG_GLOBAL"] == "/dev/null"
     assert not ran.exists()
@@ -130,6 +131,18 @@ def test_a_repository_that_cannot_be_read_says_why(copy, shop, tmp_path, how, re
     assert said.value.reason == reason
     assert not copy.is_there()
     assert not list(copy.workspace.iterdir())
+
+
+def test_a_repository_without_a_commit_says_how_to_make_one(copy, shop):
+    shutil.rmtree(shop)
+    shop.mkdir()
+    git(shop, "init", "-q", "-b", "main")
+    with pytest.raises(CopyError, match="has no commit yet") as found:
+        copy.make(wait)
+    assert (found.value.reason, found.value.kind) == ("empty", "base")
+    git(shop, *shlex.split(str(found.value).partition("first commit: git ")[2]))
+    copy.make(wait)
+    assert copy.is_there()
 
 
 def test_a_folder_inside_a_repository_is_none(shop, tmp_path):

@@ -15,7 +15,7 @@ def idle_line(state: State, view: View, why: str) -> str:
     stuck = sum(1 for i, t in state.tasks.items() if t.stuck is not None and i in tasks)
     parts = [f"{n} for {'an answer' if w == 'question' else 'a ' + w}" for w, n in sorted(waits.items())]
     parts += [f"{stuck} stuck"] * bool(stuck)
-    parts += [f"{left} for the lead, whose session ended: mention it in a comment to start it again"] * bool(left)
+    parts += [f"{left} for the PM, whose session ended: mention it in a comment to start it again"] * bool(left)
     proposed = view["team"]["waits_person"]
     parts += [f"{proposed} proposal{'s' * (proposed != 1)} for you, in Waiting for you"] * bool(proposed)
     parts += [why] * bool(why)
@@ -30,7 +30,7 @@ def idle_line(state: State, view: View, why: str) -> str:
     ]
     parts += [f"{len(later)} for an earlier milestone"] * bool(later)
     done = [str(m["id"]) for m in view["milestones"] if _to_propose(m, view)]
-    parts += [f"the lead to propose the end of milestone {', '.join(done)}"] * bool(done)
+    parts += [f"the PM to propose the end of milestone {', '.join(done)}"] * bool(done)
     many = "s" * (len(tasks) != 1)
     return f"nothing runs; {len(tasks)} open task{many}" + (f" ({', '.join(parts)})" if parts else "")
 

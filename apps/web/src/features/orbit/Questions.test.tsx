@@ -1,9 +1,12 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { Panes } from "../../shared/test/panes";
 import { fakeApi, renderApp, type Routes } from "../../shared/test/render";
-import { WaitingOrbitQuestions } from "./Questions";
+import { useOrbitItems } from "./Questions";
 import { makeOrbitQuestion } from "./testing";
 import type { OrbitQuestionDetail } from "./types";
+
+const Asked = ({ admin = true }) => <Panes source={useOrbitItems(3, admin)} />;
 
 /** The questions of project 3; each answer is taken, and closes its question. */
 function show(...asked: OrbitQuestionDetail[]) {
@@ -27,7 +30,7 @@ function show(...asked: OrbitQuestionDetail[]) {
     ) as Routes),
   };
   const calls = fakeApi(routes);
-  renderApp(<WaitingOrbitQuestions project={3} admin />);
+  renderApp(<Asked />);
   return calls;
 }
 const button = (name: string) => screen.findByRole<HTMLButtonElement>("button", { name });
@@ -64,15 +67,11 @@ describe("what orbit asks", () => {
     expect((await button("Allow")).disabled).toBe(false);
   });
 
-  it("allows nothing unseen: the fourth is opened first", async () => {
-    show(...[1, 2, 3, 4].map((id) => makeOrbitQuestion({ id, title: `question ${id}` })));
-    const about = await button("Show what it is about");
-    const allow = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "Allow" })[3];
-    expect(allow()?.disabled).toBe(true);
-    about.focus();
-    fireEvent.click(about);
-    await waitFor(() => expect(allow()?.disabled).toBe(false));
-    expect(document.activeElement?.textContent).toContain("What changes"); // not lost with the button
+  it("allows nothing unseen", async () => {
+    const q = makeOrbitQuestion();
+    fakeApi({ "GET /api/orbit/questions": () => [q], "GET /api/orbit/questions/1": () => new Promise(() => {}) });
+    renderApp(<Asked />);
+    expect([(await button("Allow")).disabled, (await button("Refuse")).disabled]).toEqual([true, false]);
   });
 
   it("counts what it does not name, and sends nobody to a command that is not there", async () => {
@@ -111,7 +110,7 @@ describe("what orbit asks", () => {
         body: { code: "orbit_question_closed", detail: "x" },
       }),
     });
-    renderApp(<WaitingOrbitQuestions project={3} admin />);
+    renderApp(<Asked />);
     await screen.findByText("two");
     fireEvent.click(await button("Allow"));
     expect(await screen.findByText(/It was answered in the meantime/)).toBeTruthy();
@@ -119,7 +118,7 @@ describe("what orbit asks", () => {
 
   it("asks nothing for who may not answer", () => {
     const calls = fakeApi({});
-    renderApp(<WaitingOrbitQuestions project={3} admin={false} />);
+    renderApp(<Asked admin={false} />);
     expect(calls).toEqual([]);
   });
 });

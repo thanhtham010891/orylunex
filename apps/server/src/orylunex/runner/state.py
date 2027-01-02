@@ -110,6 +110,9 @@ class State:
     tips: dict[str, str] = field(default_factory=dict)  # branch -> its commit as the runner last left it
     base: str = ""  # the commit of the base branch the owner agreed to
     seen: str = ""  # the commit of the base branch `base` was made from, empty: `base` itself
+    merged: list[str] = field(default_factory=list)  # milestones that are, or were, in the base branch: their commits
+    merged_at: dict[str, str] = field(default_factory=dict)  # each of them -> the commit of the base branch it was in
+    dropped: list[str] = field(default_factory=list)  # commits of the base branch from before it was rewritten
     agreed: list[str] = field(default_factory=list)  # digests of what the owner agreed to
     refused: list[str] = field(default_factory=list)  # and of what they refused, while a task is stuck on it
     to_undo: list[str] = field(default_factory=list)  # of those, what a teammate is to be told to do without
@@ -175,6 +178,8 @@ def folder_before(team: Team) -> Path:
     """Where the state of a team is that was started in a terminal, up to 0.2.4: a second repository whose project has
     the same code had its own, and kept it also once the first one's was gone."""
     usual = Path.home() / ".orylunex" / "orbit" / team.project
+    if team.made:  # it names none: an admin is asked about the one of before
+        return usual
     real = team.repository.resolve()
     own = usual.with_name(f"{team.project}_{hashlib.sha256(str(real).encode()).hexdigest()[:8]}")
     if (own / "state.json").exists():

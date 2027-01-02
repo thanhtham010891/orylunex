@@ -7,14 +7,16 @@ import { Markdown } from "../../shared/ui/Markdown";
 import { allShown } from "../../shared/lib/allShown";
 import { Answer } from "./Answer";
 import { useProposal } from "./api";
-import { about, notTried, proposes, waits } from "./describe";
+import { about, asksFor, notTried, ofMilestone, proposes, titled, waits } from "./describe";
+import { MilestoneTasks } from "./MilestoneTasks";
 import { ProposalChanges } from "./ProposalChanges";
 import type { ProjectOfProposals, Proposal, ProposalDetail } from "./types";
 
 /**
  * One decision of a PM: what it proposes and why, what would change, and the two answers of a person. `opened`: what would
  * change is shown at once; else a button asks for it, and only then can it be approved. `gone`: it no longer waits: it
- * stays as it was, with what became of it in place of the answers. `plain`: in a section, which is a card already.
+ * stays as it was, with what became of it in place of the answers. `plain`: among others in a section;
+ * else it is what the page is about.
  */
 export function ProposalCard({
   proposal,
@@ -39,23 +41,42 @@ export function ProposalCard({
   const problem = now && waits(now) ? now.problem : null;
   const labelId = `proposal-${proposal.id}`;
   const untried = notTried(proposal);
+  const { title, rest } = plain ? { title: "", rest: proposal.why } : titled(proposal);
+  const Box = plain ? "li" : "article";
+  // On the page of a milestone, its tasks are there already.
+  const milestones = open === null ? [] : proposal.milestones.filter((m) => m !== task);
+  const [read, setRead] = useState<number[]>([]);
+  const tasksRead = milestones.every((m) => read.includes(m));
   return (
-    <li className={plain ? "min-w-0" : "card min-w-0 px-4 py-3.5"} aria-labelledby={labelId}>
-      <p className="text-xs break-words text-muted">
-        <span id={labelId} className="font-medium text-fg-2">
-          {proposes(proposal)}
-          {about(proposal, task)}
+    <Box className="min-w-0" aria-labelledby={labelId}>
+      <p className={`${plain ? "text-xs" : "text-[13px]"} break-words text-muted`}>
+        <span id={labelId} className={plain ? "font-medium text-fg-2" : ""}>
+          {!plain && ofMilestone(proposal) && proposal.state !== "waits_merge"
+            ? asksFor(proposal)
+            : `${proposes(proposal)}${about(proposal, task)}`}
         </span>
-        , {formatDateTime(proposal.created_at)}
+        , {formatDateTime(proposal.created_at)} · proposal {proposal.id}
         {!gone && proposal.waits_for && proposal.state !== "waits_person" && ` · waits for ${proposal.waits_for}`}
       </p>
-      <div className="my-2 text-[13px]">
-        <Markdown text={proposal.why} plugin={allShown} />
-      </div>
+      {title && <h2 className="mt-1 text-lg leading-snug font-semibold tracking-tight break-words">{title}</h2>}
+      {rest && (
+        <div className={plain ? "my-2 text-[13px]" : "mt-3 mb-4 [&_.md]:text-[15px]"}>
+          <Markdown text={rest} plugin={allShown} byAgent />
+        </div>
+      )}
+      {milestones.map((m) => (
+        <MilestoneTasks
+          key={m}
+          of={m}
+          onRead={() => setRead((all) => (all.includes(m) ? all : [...all, m]))}
+          name={proposal.milestones.length > 1 ? (proposal.tasks.find((t) => t.id === m)?.title ?? "") : undefined}
+        />
+      ))}
       {untried && (
-        <p className="mb-3 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-[13px] break-words whitespace-pre-line text-warning">
-          <span className="font-semibold">Not tried yet:</span> {untried}
-        </p>
+        <div className="my-4 border-l-[3px] border-warning py-0.5 pl-3.5 text-[13px]">
+          <p className="font-semibold text-warning">Not tried yet</p>
+          <Markdown text={untried} plugin={allShown} byAgent />
+        </div>
       )}
       {open === null ? (
         <button type="button" className="btn btn-sm" disabled={gone} onClick={() => setOpen("asked")}>
@@ -95,8 +116,8 @@ export function ProposalCard({
         gone={gone}
         now={now}
         // Nothing is approved unseen, nor when it could not be done.
-        ready={!!now && now === shown && !problem && !project?.agents_paused_at}
+        ready={!!now && now === shown && !problem && !project?.agents_paused_at && tasksRead}
       />
-    </li>
+    </Box>
   );
 }

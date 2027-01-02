@@ -88,6 +88,10 @@ def test_the_history_is_read_as_a_conversation_and_as_changes(client, add_task, 
     assert types(part="conversation") == (["answered", "asked", "commented"], "3")
     assert types(part="changes") == (["updated", "created"], "2")
     assert types()[1] == "5"
+    assert types(part="story") == (["answered", "asked", "commented", "created"], "4")  # not the edit of its title
+    version = client.get(f"/api/tasks/{task['id']}").json()["version"]
+    client.patch(f"/api/tasks/{task['id']}", json={"version": version, "status": "in_progress"})
+    assert types(part="story", limit=1) == (["updated"], "5")
     assert types(part="conversation", limit=1, offset=1) == (["asked"], "3")
     assert client.get(f"/api/tasks/{task['id']}/history", params={"part": "comments"}).status_code == 422
 

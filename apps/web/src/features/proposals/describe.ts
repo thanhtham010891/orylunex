@@ -1,6 +1,7 @@
 /** The words of a proposal and of what it would change. */
 import { formatDay, plural } from "../../shared/lib/format";
 import { visible } from "../../shared/lib/allShown";
+import { headline } from "../../shared/lib/headline";
 import type { Change, Proposal, ProjectOfProposals } from "./types";
 
 /** By the agents' tool that was called. */
@@ -32,8 +33,28 @@ export function about({ tool, state, tasks }: Proposal, page?: number): string {
   return `: #${first.id} ${visible(first.title)}${more.length ? ` and ${more.length} more` : ""}`;
 }
 
-/** What nobody ran or looked at of the work it finishes, as its PM says; else nothing. */
-export const notTried = ({ not_tried }: Pick<Proposal, "not_tried">) => visible(not_tried ?? "").trim();
+/** What one is called in a list, and above it: the first line of its reasons when that is a title, and what is left of
+ * them to read below. */
+export function titled(proposal: Proposal): { title: string; rest: string } {
+  const own = headline(proposal.why);
+  if (own) return { ...own, title: visible(own.title) };
+  const { title } = proposal.tasks[0] ?? {};
+  const short = proposal.tasks.length === 1 && title ? visible(title) : `${proposes(proposal)}${about(proposal)}`;
+  return { title: short, rest: proposal.why };
+}
+
+/** Whether it finishes a milestone. */
+export const ofMilestone = ({ milestones }: Pick<Proposal, "milestones">) => milestones.length > 0;
+
+/** "pm asks you to approve a milestone: #9 Payments": always with its number, as its PM may call it anything. */
+export function asksFor({ proposer, milestones, tasks }: Proposal): string {
+  const named = milestones.map((id) => `#${id} ${visible(tasks.find((t) => t.id === id)?.title ?? "")}`.trim());
+  const what = named.length === 1 ? "a milestone" : plural(named.length, "milestone");
+  return `${proposer.name} asks you to approve ${what}: ${named.join(", ")}`;
+}
+
+/** What nobody ran or looked at of the work it finishes, as its PM says, in markdown; else nothing. */
+export const notTried = ({ not_tried }: Pick<Proposal, "not_tried">) => (not_tried ?? "").trim();
 
 /** What became of one that no longer waits. */
 export function outcome({ state, decided_by, reason }: Proposal): string {

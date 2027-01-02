@@ -6,7 +6,7 @@ import { pagesQuery, usePages } from "../../shared/api/usePages";
 import type { ActivityEvent, ActivityFilters, HistoryPart, TaskEvent } from "./types";
 
 export const historyApi = {
-  list: (taskId: number, query: { limit?: number; offset?: number; part?: HistoryPart } = {}, signal?: AbortSignal) =>
+  list: (taskId: number, query: { limit?: number; offset?: number; part?: "story" } = {}, signal?: AbortSignal) =>
     page<TaskEvent>(`/api/tasks/${taskId}/history${qs(query)}`, { signal }),
   comment: (taskId: number, body: string) => json<TaskEvent>(`/api/tasks/${taskId}/comments`, send("POST", { body })),
   /** The events of every task older than the event `before`, or newer than the event `after`, newest first. */
@@ -31,11 +31,15 @@ const HISTORY_PAGE = 20;
 type TaskHistory = [queryKey: QueryKey, fetchPage: (offset: number, signal: AbortSignal) => Promise<Page<TaskEvent>>];
 const taskHistory = (taskId: number, part: HistoryPart): TaskHistory => [
   keys.history(taskId, part),
-  (offset, signal) => historyApi.list(taskId, { limit: HISTORY_PAGE, offset: offset || undefined, part }, signal),
+  (offset, signal) =>
+    historyApi.list(
+      taskId,
+      { limit: HISTORY_PAGE, offset: offset || undefined, part: part === "all" ? undefined : part },
+      signal,
+    ),
 ];
 
-/** A part of a task's history, newest first, loaded page by page: its conversation (comments, questions and
- * answers) or its changes. */
+/** A part of a task's history, newest first, loaded page by page. */
 export const useTaskHistory = (taskId: number, part: HistoryPart) => usePages(...taskHistory(taskId, part));
 export const taskHistoryQuery = (taskId: number, part: HistoryPart) => pagesQuery(...taskHistory(taskId, part));
 

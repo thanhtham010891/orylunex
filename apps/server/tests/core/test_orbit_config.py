@@ -162,11 +162,17 @@ def test_a_wrong_value_is_named_by_its_key_and_line_never_by_itself(line, key):
 
 def test_all_that_is_wrong_is_said_at_once():
     assert problems("chek = 'npm test'\nsandbox = 1\n") == [
-        ("repository", None),
-        ("base_branch", None),
         ("chek", 1),
         ("sandbox", 2),
     ]
+
+
+def test_a_repository_that_is_left_out_is_made_and_an_empty_name_is_a_mistake():
+    made = check("check = 'npm test'\nsetup = 'npm ci --ignore-scripts'")
+    assert (made.configuration.repository, made.configuration.base_branch) == (None, "main")
+    assert [s.key for s in made.suggestions] == ["repository"]
+    assert problems('repository = ""\n') == [("repository", 1)]
+    assert problems('repository = "~/.orylunex-workspaces/3/repository"\n') == [("repository", 1)]
 
 
 def test_a_misspelled_key_gets_the_nearest_name():

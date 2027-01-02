@@ -1,8 +1,9 @@
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { makeOrbit } from "../../features/orbit/testing";
+import { makeOrbitCode, makeOrbit } from "../../features/orbit/testing";
 import { ALICE, makeChange, makeDetail, makeProposal } from "../../features/proposals/testing";
+import { makeTask } from "../../features/tasks/testing";
 import { keys } from "../../shared/api/keys";
 import { fakeApi, renderApp, type Routes } from "../../shared/test/render";
 import { WaitingPage } from "./WaitingPage";
@@ -22,6 +23,9 @@ function open(waiting: () => ReturnType<typeof makeProposal>[], routes: Routes =
   return calls;
 }
 const button = (name: string) => screen.findByRole<HTMLButtonElement>("button", { name });
+const rows = () => within(screen.getByRole("list", { name: "What waits" })).getAllByRole("button");
+/** Opens what stands there in the list. */
+const pick = (place: number) => fireEvent.click(rows()[place - 1] as HTMLElement);
 
 describe("the proposals on Waiting for you", () => {
   it("show what a plan would make and what it comes to, and make it once approved", async () => {
@@ -57,13 +61,13 @@ describe("the proposals on Waiting for you", () => {
         return makeProposal({ state: "applied", decided_by: ALICE });
       },
     });
-    const card = await screen.findByRole("listitem", { name: "lead-bot proposes a plan" });
-    expect(within(card).getByText("search").tagName).toBe("STRONG");
+    const card = await screen.findByRole("article", { name: "lead-bot proposes a plan" });
+    expect(within(card).getByRole("heading", { name: "The site needs search" })).toBeTruthy();
     const changes = await within(card).findByRole("list", { name: "What would change" });
-    const rows = within(changes).getAllByRole("listitem");
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent).toBe("NewMilestoneSearch worksWaits for Index the pages");
-    expect(rows[1]?.textContent).toBe("NewIndex the pagesPriority: High · Assignee: web-1");
+    const made = within(changes).getAllByRole("listitem");
+    expect(made).toHaveLength(2);
+    expect(made[0]?.textContent).toBe("NewMilestoneSearch worksWaits for Index the pages");
+    expect(made[1]?.textContent).toBe("NewIndex the pagesPriority: High · Assignee: web-1");
     expect(within(card).getByText("4 working days on the longest path · 1 task without a due date")).toBeTruthy();
     expect(within(card).getByText(/Longest path:/).textContent).toBe("Longest path: Index the pages → Search works");
     const misfits = within(card).getByRole("list", { name: "Dates that do not fit" });
@@ -174,12 +178,12 @@ describe("the proposals on Waiting for you", () => {
       "POST /api/proposals/1/approve": () => ({ status: 409, body: { code: "agents_paused", detail: "x" } }),
       "POST /api/proposals/1/send-back": () => ({ status: 409, body: { code: "already_decided", detail: "x" } }),
     });
-    const approves = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "Approve" });
-    await waitFor(() => expect(approves().map((b) => b.disabled)).toEqual([false, false]));
-    approves()
-      .slice(1)
-      .forEach((b) => fireEvent.click(b));
+    await button("Approve");
+    pick(2);
+    await waitFor(async () => expect((await button("Approve")).disabled).toBe(false));
+    fireEvent.click(await button("Approve"));
     expect(await screen.findByText("Nothing was changed. Task 7 is finished")).toBeTruthy();
+    pick(1);
     await waitFor(async () => expect((await button("Approve")).disabled).toBe(false));
     fireEvent.click(await button("Approve"));
     expect(await screen.findByText(/agents of this project are paused/)).toBeTruthy();
@@ -192,13 +196,74 @@ describe("the proposals on Waiting for you", () => {
   });
 
   it("say first what nobody tried, and nothing once all was", async () => {
-    const of = makeProposal({ tool: "update_tasks", not_tried: "Nobody opened it on a phone" });
-    const all = [of, makeProposal({ id: 2, tool: "update_tasks", not_tried: "" })];
+    const of = makeProposal({
+      tool: "update_tasks",
+      not_tried: "Nobody opened it on `a phone`",
+      milestones: [7],
+      tasks: [{ id: 7, title: "M1" }],
+    });
+    const all = [
+      of,
+      makeProposal({ id: 2, tool: "update_tasks", milestones: [8, 9], tasks: [{ id: 8, title: "M2" }] }),
+    ];
     open(() => all, Object.fromEntries(all.map((p) => [`GET /api/proposals/${p.id}`, () => makeDetail(p)])));
-    const said = await screen.findAllByText("Not tried yet:");
-    expect(said.map((s) => s.parentElement?.textContent)).toEqual(["Not tried yet: Nobody opened it on a phone"]);
-    const show = screen.getAllByRole("button", { name: "Approve" })[0];
-    expect(said[0]?.compareDocumentPosition(show ?? document.body)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const said = await screen.findByText("Not tried yet");
+    expect(said.nextElementSibling?.querySelector("code")?.textContent).toBe("a phone");
+    expect(said.compareDocumentPosition(await button("Approve"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    pick(2);
+    expect(screen.getByRole("article", { name: "lead-bot asks you to approve 2 milestones: #8 M2, #9" })).toBeTruthy();
+    expect(screen.getAllByText("Not tried yet")).toEqual([said]);
+  });
+
+  it("show the tasks that led to a milestone, and fold what its approval changes", async () => {
+    const title = "M1";
+    const of = makeProposal({
+      tool: "update_tasks",
+      why: "M1 is ready\n\nAll of it",
+      milestones: [7],
+      tasks: [{ id: 7, title }],
+    });
+    const fields = [{ name: "status", before: "To do", after: "done" }];
+    open(() => [of], {
+      "GET /api/proposals/1": () =>
+        makeDetail(of, { changes: [makeChange({ task: 7, title, milestone: true, fields })] }),
+      "GET /api/tasks/7/dependencies": () => ({
+        body: {
+          blocked_by: [makeTask({ id: 8, title: "Search", status: "done" }), makeTask({ id: 9, title: "Filter" })],
+          blocking: [],
+        },
+      }),
+    });
+    expect(await screen.findByRole("heading", { name: "M1 is ready" })).toBeTruthy();
+    expect(screen.getByRole("article", { name: "lead-bot asks you to approve a milestone: #7 M1" })).toBeTruthy();
+    const led = await screen.findByRole("list", { name: "Its tasks" });
+    expect(
+      within(led)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["✓Search", "○Filter (not done)"]);
+    const all = (await screen.findByText("See everything that changes")).closest("details");
+    expect(all?.open).toBe(false);
+    expect(within(all ?? document.body).getByText("To do")).toBeTruthy();
+  });
+
+  it("approve no milestone before its tasks are on screen", async () => {
+    const of = makeProposal({ tool: "update_tasks", milestones: [7], tasks: [{ id: 7, title: "M1" }] });
+    let read = () => {};
+    const led = new Promise<void>((resolve) => (read = resolve));
+    open(() => [of], {
+      "GET /api/proposals/1": () => makeDetail(of),
+      "GET /api/tasks/7/dependencies": async () => {
+        await led;
+        return { blocked_by: [makeTask({ id: 9, title: "Filter" })], blocking: [] };
+      },
+    });
+    expect(await screen.findByText("Loading its tasks")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Loading what would change")).toBeNull());
+    expect((await button("Approve")).disabled).toBe(true);
+    read();
+    expect(await screen.findByText("Filter")).toBeTruthy();
+    expect((await button("Approve")).disabled).toBe(false);
   });
 
   it("show another description of the project beside the one it has", async () => {
@@ -207,7 +272,7 @@ describe("the proposals on Waiting for you", () => {
     open(() => [of], {
       "GET /api/proposals/1": () => makeDetail(of, { changes: [makeChange({ act: "brief", fields })] }),
     });
-    const card = await screen.findByRole("listitem", {
+    const card = await screen.findByRole("article", {
       name: "lead-bot proposes another description of the project",
     });
     expect((await within(card).findByText("Description of the project now")).parentElement?.textContent).toContain(
@@ -258,18 +323,17 @@ describe("the proposals on Waiting for you", () => {
     expect(await screen.findByText("The line endings change too (CRLF or LF).")).toBeTruthy();
   });
 
-  it("are tried by the server only for the first few; the others wait to be opened, and cannot be approved unseen", async () => {
-    const all = [1, 2, 3, 4].map((id) => makeProposal({ id }));
+  it("are tried by the server only once they are open, and cannot be approved unseen", async () => {
+    const all = [1, 2].map((id) => makeProposal({ id }));
     const calls = open(
       () => all,
       Object.fromEntries(all.map((p) => [`GET /api/proposals/${p.id}`, () => makeDetail(p)])),
     );
-    const show = await button("Show what changes");
-    const last = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "Approve" })[3];
-    expect(last()?.disabled).toBe(true);
-    expect(calls.some((c) => c.path === "/api/proposals/4")).toBe(false);
-    fireEvent.click(show);
-    await waitFor(() => expect(last()?.disabled).toBe(false));
+    await waitFor(async () => expect((await button("Approve")).disabled).toBe(false));
+    expect(calls.some((c) => c.path === "/api/proposals/2")).toBe(false);
+    pick(2);
+    expect((await button("Approve")).disabled).toBe(true);
+    await waitFor(async () => expect((await button("Approve")).disabled).toBe(false));
   });
 
   it("are not asked for in Home, which has no agents; one that cannot be read says so", async () => {
@@ -292,9 +356,8 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
     makeProposal({ id, tool: "trash_tasks", tasks: [{ id: id + 10, title: `M${id}` }], why: `Why ${id}` });
   const changes = (id: number) => [makeChange({ act: "trash", task: id + 10, title: `M${id}` })];
   const name = (id: number) => `lead-bot proposes to move tasks to the trash: #${id + 10} M${id}`;
-  const card = (id: number) => screen.getByRole("listitem", { name: name(id) });
-  const order = () =>
-    screen.getAllByRole("listitem").flatMap((li) => /^lead-bot proposes .* M(\d)/.exec(li.textContent)?.[1] ?? []);
+  const card = (id: number) => screen.getByRole("article", { name: name(id) });
+  const order = () => rows().map((row) => /Why (\d)$/.exec(row.textContent)?.[1]);
   const approve = (id: number) => within(card(id)).getByRole<HTMLButtonElement>("button", { name: "Approve" });
   const refresh = (client: QueryClient) => act(() => client.invalidateQueries({ queryKey: keys.proposals }));
 
@@ -333,7 +396,7 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
 
   it("keep a decided one in its place, as it was, so that no other comes under the pointer", async () => {
     const { calls } = serve([1, 2]);
-    await screen.findByRole("listitem", { name: name(1) });
+    await screen.findByRole("article", { name: name(1) });
     await ready(1);
     fireEvent.click(approve(1));
     expect(await within(card(1)).findByText("Approved by alice")).toBeTruthy();
@@ -347,7 +410,7 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
 
   it("keep a replaced one in its place, and add the new one last", async () => {
     const { now, client } = serve([1, 2]);
-    await screen.findByRole("listitem", { name: name(1) });
+    await screen.findByRole("article", { name: name(1) });
     await ready(1);
     now.set(1, makeDetail(trash(1), { state: "replaced", decided_at: DECIDED.decided_at }));
     now.set(3, makeDetail(trash(3), { changes: changes(3) }));
@@ -366,7 +429,7 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
         },
       },
     });
-    await screen.findByRole("listitem", { name: name(1) });
+    await screen.findByRole("article", { name: name(1) });
     await ready(1);
     fireEvent.click(approve(1));
     expect(await within(card(1)).findByText("Approved by alice")).toBeTruthy();
@@ -388,19 +451,21 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
 
   it("show the note somebody else approved one with, and send none that was not written", async () => {
     const { now, client, calls } = serve([1, 2]);
-    await screen.findByRole("listitem", { name: name(1) });
+    await screen.findByRole("article", { name: name(1) });
+    pick(2);
     await ready(2);
     fireEvent.click(approve(2));
     expect(await within(card(2)).findByText("Approved by alice")).toBeTruthy();
     expect(calls.find((c) => c.method === "POST")?.body).toBeUndefined();
     now.set(1, makeDetail(trash(1), { ...DECIDED, state: "applied", reason: "Keep its files" }));
     await refresh(client);
+    pick(1);
     expect(await within(card(1)).findByText("Keep its files")).toBeTruthy();
   });
 
   it("keep a note that was being written when something stops the proposal", async () => {
     const { now, client } = serve([1]);
-    await screen.findByRole("listitem", { name: name(1) });
+    await screen.findByRole("article", { name: name(1) });
     await ready(1);
     fireEvent.click(await button("Approve with a note"));
     const box = screen.getByLabelText<HTMLTextAreaElement>(/^Note for/);
@@ -418,7 +483,7 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
     serve([1], {
       routes: { "POST /api/proposals/1/approve": () => ({ ...trash(1), ...DECIDED, state: "void", reason: fault }) },
     });
-    await screen.findByRole("listitem", { name: name(1) });
+    await screen.findByRole("article", { name: name(1) });
     await ready(1);
     fireEvent.click(await button("Approve with a note"));
     const box = screen.getByLabelText(/^Note for/);
@@ -463,7 +528,7 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
         },
       },
     });
-    await screen.findByRole("listitem", { name: name(1) });
+    await screen.findByRole("article", { name: name(1) });
     await ready(1);
     onlineManager.setOnline(false);
     fireEvent.click(approve(1));
@@ -472,9 +537,19 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
   });
 
   it("say where the code of a milestone they finish is", async () => {
-    const milestones = [{ task: 40, branch: "orylunex/m-40", commit: "a".repeat(40), base: "b".repeat(40), ci: [] }];
-    const code = { branch: "main", commit: "c".repeat(40), at: 1_800_000_000, copy_path: "/copy", milestones };
-    const { now, client } = serve([1], { routes: { "GET /api/projects/3/orbit": () => makeOrbit({ code }) } });
+    const milestones = makeOrbitCode().milestones.map((m) => ({ ...m, task: 40 }));
+    let code = makeOrbitCode({ milestones });
+    const orbit = () => makeOrbit({ doing: "waiting", code });
+    const { now, client } = serve([1], {
+      routes: {
+        "GET /api/projects/3/orbit": orbit,
+        "POST /api/projects/3/orbit/fetch": () => {
+          code = makeOrbitCode({ milestones: code.merged.length ? [] : milestones, at: code.at + 1, merged: merges });
+          return orbit();
+        },
+      },
+    });
+    let merges: number[] = [];
     const status = (after: string) =>
       makeDetail(trash(1), {
         changes: [
@@ -492,6 +567,12 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
     now.set(1, status("Shipped"));
     await refresh(client);
     expect(await screen.findByText("git switch main && git merge aaaaaaaaaaaa")).toBeTruthy();
+    fireEvent.click(await button("I merged it"));
+    expect(await screen.findByText("It is not in main yet.")).toBeTruthy();
+    merges = [40];
+    fireEvent.click(await button("I merged it"));
+    expect(await screen.findByText("Merged into main.")).toBeTruthy();
+    expect(screen.queryByText(/git merge/)).toBeNull();
   });
 
   it("put the milestones first, and say how much there is", async () => {
@@ -500,14 +581,13 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
       makeChange({ act: "make", new: place, title: `T${place}`, milestone });
     now.set(1, makeDetail(trash(1), { changes: [made(1, false), made(2, false), made(3, true)] }));
     expect(await screen.findByText("2 new tasks, 1 new milestone")).toBeTruthy();
-    const rows = within(screen.getByRole("list", { name: "What would change" })).getAllByRole("listitem");
-    expect(rows.map((r) => r.textContent)).toEqual(["NewMilestoneT3", "NewT1", "NewT2"]);
+    const listed = within(screen.getByRole("list", { name: "What would change" })).getAllByRole("listitem");
+    expect(listed.map((r) => r.textContent)).toEqual(["NewMilestoneT3", "NewT1", "NewT2"]);
   });
 
   it("keep the focus where the button that was used stood", async () => {
-    serve([1, 2, 3, 4]);
-    fireEvent.click(await button("Show what changes"));
-    expect(card(4).contains(document.activeElement)).toBe(true);
+    serve([1]);
+    await button("Send back");
     const back = () => within(card(1)).getByRole("button", { name: "Send back" });
     fireEvent.click(back());
     fireEvent.click(within(card(1)).getByRole("button", { name: "Cancel" }));
@@ -535,17 +615,35 @@ describe("the tasks agents are stuck on", () => {
     const calls = open(() => [], {
       "GET /api/team/stuck": () => [stuck(), stuck({ task: { id: 8, title: "Test it" }, reason: null })],
     });
-    const list = await screen.findByRole("list", { name: "Stuck tasks" });
-    const [first, second] = within(list).getAllByRole("listitem");
-    expect(first?.textContent).toMatch(/^#7 Build the search · ann\.web is stuck, .*The setup command .* fails\.$/);
-    expect(
-      within(first as HTMLElement)
-        .getByRole("link")
-        .getAttribute("href"),
-    ).toBe("/tasks/7#comments");
-    expect(second?.textContent).toContain("Write a comment on the task, or change it, and they try again.");
+    const first = await screen.findByRole("article", { name: "Build the search" });
+    expect(first.textContent).toMatch(/^ann\.web is stuck on #7, .*The setup command .* fails\./);
+    expect(within(first).getByRole("link", { name: "Open the task" }).getAttribute("href")).toBe("/tasks/7#comments");
+    pick(2);
+    expect(screen.getByRole("article", { name: "Test it" }).textContent).toContain(
+      "Write a comment on the task, or change it, and they try again.",
+    );
     expect(screen.queryByText("Nothing waits for you")).toBeNull();
     expect(calls.find((c) => c.path === "/api/team/stuck")?.search.toString()).toBe("project=3");
+  });
+
+  it("keep what is written while those that could not be read are asked for again", async () => {
+    let asked = 0;
+    const no = { status: 500, body: { detail: "No" } };
+    fakeApi({
+      "GET /api/projects": () => [],
+      "GET /api/questions": () => ({ body: [], total: 0 }),
+      "GET /api/orbit/questions": () => [],
+      "GET /api/proposals": () => [makeProposal()],
+      "GET /api/proposals/1": () => makeDetail(makeProposal()),
+      "GET /api/team/stuck": () => (asked++ ? new Promise(() => {}) : no),
+    });
+    renderApp(<WaitingPage />, { route: "/waiting?project=3" });
+    fireEvent.click(await button("Send back"));
+    const note = screen.getByLabelText<HTMLTextAreaElement>(/^Why proposal/);
+    fireEvent.change(note, { target: { value: "Half a" } });
+    fireEvent.click(await button("Retry"));
+    await waitFor(() => expect(asked).toBe(2));
+    expect([note.isConnected, note.value]).toEqual([true, "Half a"]);
   });
 
   it("say so when they cannot be read, and not that nothing waits", async () => {

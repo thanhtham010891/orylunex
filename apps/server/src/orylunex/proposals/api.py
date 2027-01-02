@@ -28,7 +28,7 @@ class ProposalOut(ResponseModel):
     """A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
     its call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if
     any, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran
-    or looked at, if anything."""
+    or looked at, if anything. `milestones`: those it finishes."""
 
     id: int
     project_id: int
@@ -39,6 +39,7 @@ class ProposalOut(ResponseModel):
     state: State
     waits_for: str | None
     tasks: list[ProposalTaskOut]
+    milestones: list[int]
     created_at: datetime
     decided_by: ProposalActorOut | None
     decided_at: datetime | None
@@ -137,6 +138,7 @@ def router(proposals: ProposalService, titles: Titles, guarded: Guard) -> APIRou
                 "tasks": [
                     {"id": t, "title": named[t]} for t in sorted(p.basis.task_ids if p.basis else ()) if t in named
                 ],
+                "milestones": sorted(p.basis.milestones if p.basis else ()),
                 "created_at": p.created_at,
                 "decided_by": p.decided_by,
                 "decided_at": p.decided_at,

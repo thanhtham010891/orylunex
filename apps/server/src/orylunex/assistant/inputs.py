@@ -41,7 +41,8 @@ Why = Annotated[
         min_length=1,
         max_length=MAX_WHY_LENGTH,
         description="Required when somebody has to agree first, as a person does to a milestone made, trashed,"
-        " finished, reopened, or given another date, title or text: your reasons, for whoever decides",
+        " finished, reopened, or given another date, title or text: your reasons, for whoever"
+        " decides, after a first line of its own that sums it up in at most twelve words",
     ),
 ]
 Ref = Annotated[StrictStr, Field(min_length=1, max_length=50)]

@@ -1,4 +1,5 @@
 import { formatTime } from "../../shared/lib/format";
+import { formatWhen } from "../../shared/lib/when";
 import { nowMs } from "../../shared/lib/orgDate";
 import type { Orbit } from "./types";
 
@@ -62,8 +63,9 @@ const REASONS: Record<string, Reason> = {
     todo: `Correct base_branch under Configuration, or make the branch, ${START_AGAIN}`,
     said: true,
   },
+  behind: { title: "The named repository lacks code", todo: `Bring it over, ${START_AGAIN}`, said: true },
   unsupported: { title: "Orbit cannot work with this repository", todo: "", said: true },
-  folder: { title: "The configuration names another repository", todo: "" },
+  folder: { title: "The repository is not the one of before", todo: "" },
   branches: { title: "Work of the team is missing in its copy of the repository", todo: "" },
   programs: { title: "A program is missing or too old", todo: `Correct that, ${START_AGAIN}`, said: true },
   sandbox: { title: "The sandbox does not hold", todo: `Correct that, ${START_AGAIN}`, said: true },
@@ -73,7 +75,17 @@ const REASONS: Record<string, Reason> = {
 };
 const UNKNOWN: Reason = { title: "Orbit ended by itself several times", todo: "Start again.", said: true };
 
-export const reasonOf = (code: string): Reason => REASONS[code] ?? UNKNOWN;
+const EMPTY: Reason = {
+  title: "The repository has no commit yet",
+  todo: "Then start again. Or delete the line repository under Configuration, and orbit makes a repository itself.",
+  said: true,
+};
+
+const reasonOf = (code: string): Reason => REASONS[code] ?? UNKNOWN;
+
+/** Why one stopped. */
+export const whyOf = ({ reason, about }: Pick<Orbit, "reason" | "about">): Reason =>
+  reason === "base" && about.reason === "empty" ? EMPTY : reasonOf(reason);
 
 /** `text` of what orbit sent, or nothing when it is no text. */
 export const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -92,17 +104,22 @@ function starting({ step, waits, until }: Orbit): string {
 }
 
 /** The usage of the Claude account, as far as it is known: of a window that is over, nothing is. */
-export function usageOf({ usage }: Orbit): string {
+export function usageOf({ usage }: Orbit): { name: string; used: number; until: string }[] {
   const parts = [
     ["5 hours", usage.five_hour],
-    ["week", usage.seven_day],
+    ["Week", usage.seven_day],
   ] as const;
-  const known = parts.flatMap(([name, w]) =>
+  return parts.flatMap(([name, w]) =>
     typeof w?.used === "number" && !(w.until !== null && w.until * 1000 <= nowMs())
-      ? [`${name} ${Math.round(w.used)}%`]
+      ? [
+          {
+            name,
+            used: Math.round(w.used),
+            until: w.until === null ? "" : formatWhen(new Date(w.until * 1000).toISOString()),
+          },
+        ]
       : [],
   );
-  return known.length ? `Claude used: ${known.join(", ")}` : "";
 }
 
 /** The state in words, the same for everybody. */
@@ -111,12 +128,12 @@ export function wordsOf(orbit: Orbit): Words {
     case "starting":
       return { look: "busy", title: "Starting", more: starting(orbit) };
     case "running":
-      return { look: "good", title: "Running", more: usageOf(orbit) };
+      return { look: "good", title: "Working" };
     case "waiting":
       return {
         look: "held",
         title: "Waiting",
-        more: [capital(orbit.waits), usageOf(orbit)].filter(Boolean).join(". "),
+        more: capital(orbit.waits),
       };
     case "restarting":
       return {
@@ -129,7 +146,7 @@ export function wordsOf(orbit: Orbit): Words {
     case "forcing":
       return { look: "busy", title: "Force stopping", more: "Ending everything it started…" };
     case "off":
-      if (orbit.reason) return { look: "bad", title: "Stopped", more: reasonOf(orbit.reason).title };
+      if (orbit.reason) return { look: "bad", title: "Stopped", more: whyOf(orbit).title };
       return orbit.missing
         ? {
             look: "quiet",

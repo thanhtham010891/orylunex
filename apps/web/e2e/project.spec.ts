@@ -97,7 +97,7 @@ test("an admin writes the configuration of orbit, is led to what is wrong, and a
   expect((await page.reload())?.status()).toBe(200);
   await expect(text).toHaveValue('repository = "/work/shop"\nbase_branch = "main"\ncheck = "npm test"\n');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
-  await page.getByRole("tab", { name: "Log" }).click();
+  await page.getByRole("link", { name: "Back to orbit" }).click();
   await expect(page.getByText("It begins with the first start")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 });

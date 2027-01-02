@@ -50,6 +50,9 @@ function LiveActivityPage() {
   return <ActivityPage />;
 }
 
+/** Opens the cards of who works there. */
+const choose = async () => fireEvent.click(await screen.findByRole("button", { name: "Everybody" }));
+
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -59,6 +62,7 @@ describe("ActivityPage", () => {
   it("shows each actor's work, and the activity of one of them", async () => {
     const calls = fakeApi({
       "GET /api/team": () => team,
+      "GET /api/actors": () => team.map((m) => m.actor),
       "GET /api/projects": () => [{ id: 3, name: "Web", color: "blue", description: "A site" }],
       "GET /api/activity/latest": () => ({ id: 30 }),
       "GET /api/activity": ({ search }) => {
@@ -69,6 +73,7 @@ describe("ActivityPage", () => {
     });
     renderApp(<ActivityPage />, { route: "/activity" });
 
+    await choose();
     const dev = await screen.findByRole("listitem", { name: /^dev-bot/ });
     expect(dev.textContent).toContain("In progress4");
     expect(dev.textContent).toContain("Done today2");
@@ -87,7 +92,12 @@ describe("ActivityPage", () => {
     fireEvent.click(toggle);
     const lastActivity = () => calls.filter((c) => c.path === "/api/activity").at(-1)?.search;
     await waitFor(() => expect(lastActivity()?.get("actor")).toBe("2"));
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    // The cards close, and the button names who is chosen.
+    expect(toggle.isConnected).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: "dev-bot" }));
+    expect((await screen.findByRole("button", { name: "Show activity of dev-bot" })).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
   });
 
   it("says when no agent joined yet", async () => {
@@ -98,6 +108,7 @@ describe("ActivityPage", () => {
       "GET /api/activity": () => [],
     });
     renderApp(<ActivityPage />, { route: "/activity" });
+    await choose();
     expect(await screen.findByText("No agent yet.")).toBeTruthy();
     // The person adds an agent in the settings; it no longer joins by connecting.
     expect(screen.getByRole("link", { name: "Settings → Agents" }).getAttribute("href")).toBe("/settings/agents");
@@ -137,8 +148,8 @@ describe("ActivityPage", () => {
     expect(screen.getAllByRole("region", { name: /Dec/ })).toHaveLength(1);
 
     const show = screen.getByRole("group", { name: "Show" });
-    expect(within(show).getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(within(show).getByRole("button", { name: "Comments" }));
+    expect(within(show).getByRole("button", { name: "Everything" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(show).getByRole("button", { name: "Talk" }));
     expect(await screen.findByText("Note 5")).toBeTruthy();
     expect(
       calls
@@ -146,7 +157,7 @@ describe("ActivityPage", () => {
         .at(-1)
         ?.search.get("kind"),
     ).toBe("comments");
-    expect(within(show).getByRole("button", { name: "Comments" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(show).getByRole("button", { name: "Talk" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByText("×3")).toBeNull();
   });
 
@@ -226,6 +237,7 @@ describe("ActivityPage", () => {
     renderApp(<LiveActivityPage />, { route: "/activity" });
     expect(await screen.findByText("Note 30")).toBeTruthy();
     const count = (path: string) => calls.filter((c) => c.path === path).length;
+    await choose();
     const teams = count("/api/team");
 
     await act(() => vi.advanceTimersByTimeAsync(LIVE_EVERY_MS));
@@ -265,6 +277,7 @@ describe("ActivityPage", () => {
       "GET /api/activity": () => [],
     });
     renderApp(<ActivityPage />, { route: "/activity" });
+    await choose();
     const dev = await screen.findByRole("listitem", { name: /^dev-bot/ });
     await waitFor(() => expect(dev.textContent).toContain("State: Waiting · Seen 2 min ago"));
     expect(within(dev).getByText("Waiting").className).not.toContain("text-warning");
@@ -300,6 +313,7 @@ describe("ActivityPage", () => {
       "GET /api/activity": () => [],
     });
     renderApp(<ActivityPage />, { route: "/activity?project=3" });
+    await choose();
     const dev = await screen.findByRole("listitem", { name: /^dev-bot/ });
     expect((await within(dev).findByText("Not seen")).className).not.toContain("text-warning");
     expect(dev.textContent).not.toContain("min ago");
@@ -327,6 +341,7 @@ describe("ActivityPage", () => {
       "GET /api/activity": () => [],
     });
     renderApp(<ActivityPage />, { route: "/activity" });
+    await choose();
     const dev = await screen.findByRole("listitem", { name: /^dev-bot/ });
     expect(await within(dev).findByText("Working")).toBeTruthy();
     try {
@@ -390,6 +405,7 @@ describe("ActivityPage", () => {
       </>
     );
     renderApp(page, { route: "/activity?project=3", path: "/activity" });
+    await choose();
     expect(await screen.findByText("No activity yet.")).toBeTruthy();
     const asked = (path: string) => calls.filter((c) => c.path === path).map((c) => c.search.get("project"));
     expect([asked("/api/team"), asked("/api/activity")]).toEqual([["3"], ["3"]]);

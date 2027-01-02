@@ -1,32 +1,54 @@
 import { Link } from "react-router";
 import { blockingError } from "../../shared/api/refresh";
 import { formatDateTime } from "../../shared/lib/format";
-import { QueryError } from "../../shared/ui/Feedback";
-import { useStuckTasks } from "./api";
+import { useKept } from "../../shared/lib/useKept";
+import type { InboxSource } from "../../shared/ui/Inbox";
+import { type StuckTask, useStuckTasks } from "./api";
 
-/** On Waiting for you: the tasks the agents are stuck on (in one project), each a link to where a comment frees it.
- * Nothing while there is none. */
-export function StuckTasks({ project }: { project?: number | "none" }) {
-  const { data, error } = useStuckTasks(project);
-  if (blockingError(error, data)) return <QueryError error={error} what="Stuck tasks" />;
-  if (!data?.length) return null;
+/** On Waiting for you: the tasks the agents are stuck on, and those they were stuck on since the page was opened. */
+export function useStuckItems(project: number | "none"): InboxSource {
+  const { data, error, isLoading } = useStuckTasks(project);
+  return {
+    what: "Stuck tasks",
+    isLoading,
+    error: blockingError(error, data),
+    items: useKept(data?.map((s) => ({ ...s, id: s.task.id }))).map(({ item, gone }) => ({
+      key: `stuck-${item.id}`,
+      kind: "Stuck",
+      at: item.since,
+      title: item.task.title,
+      gone,
+      pane: <Stuck stuck={item} gone={gone} />,
+    })),
+  };
+}
+
+function Stuck({ stuck: { task, actor, reason, since }, gone }: { stuck: StuckTask; gone: boolean }) {
+  const labelId = `stuck-${task.id}`;
   return (
-    <ol className="grid gap-3" aria-label="Stuck tasks">
-      {data.map(({ task, actor, reason, since }) => (
-        <li key={task.id} className="card min-w-0 px-4 py-3.5">
-          <p className="break-words text-xs text-muted">
-            <Link to={`/tasks/${task.id}#comments`} className="font-medium text-fg-2 hover:text-primary">
-              #{task.id} {task.title}
-            </Link>
-            {" · "}
-            <span className="font-semibold text-warning">{actor.name} is stuck</span>, {formatDateTime(since)}
-          </p>
-          <p className="mt-2 text-[13px]">
-            {reason ??
-              "The agents cannot go on with it. Write a comment on the task, or change it, and they try again."}
-          </p>
-        </li>
-      ))}
-    </ol>
+    <article className="min-w-0" aria-labelledby={labelId}>
+      <p className="text-[13px] text-muted">
+        <span className={gone ? "" : "font-semibold text-warning"}>
+          {actor.name} {gone ? "was" : "is"} stuck on #{task.id}
+        </span>
+        , {formatDateTime(since)}
+      </p>
+      <h2 id={labelId} className="mt-1 mb-3.5 text-lg leading-snug font-semibold tracking-tight break-words">
+        {task.title}
+      </h2>
+      <p className="text-[15px] break-words">
+        {reason ?? "The agents cannot go on with it. Write a comment on the task, or change it, and they try again."}
+      </p>
+      <p className="mt-5 flex flex-wrap items-center justify-end gap-3">
+        {gone && (
+          <span role="status" className="text-[13px] font-medium text-fg-2">
+            It is not stuck any more
+          </span>
+        )}
+        <Link to={`/tasks/${task.id}#comments`} className={gone ? "btn" : "btn btn-primary"}>
+          Open the task
+        </Link>
+      </p>
+    </article>
   );
 }

@@ -46,7 +46,7 @@ export type TaskEvent = {
   | { type: "restored"; changes: Record<string, never> }
   | { type: "dependency_added" | "dependency_removed"; changes: { task: { id: number; title: string | null } } }
   | { type: "attachment_added" | "attachment_deleted"; changes: { filename: string; size: number } }
-  | { type: "commented"; changes: { body: string } }
+  | { type: "commented"; changes: { body: string; /** An agent's, for its own next session. */ note?: true } }
   | { type: "asked"; changes: { question_id: number; question: string } }
   | { type: "answered"; changes: { question_id: number; question: string; answer: string } }
 );
@@ -66,8 +66,8 @@ export interface ActivityFilters {
   kind?: ActivityKind;
 }
 
-/** The comments, questions and answers of a task; or the rest of its history, its changes. */
-export type HistoryPart = "conversation" | "changes";
+/** The story of a task: what was said, and who had it and how far it was; or all of its history, each edit too. */
+export type HistoryPart = "story" | "all";
 
 /** Where on the task page an event shows: its conversation, its files, or its activity (the hash of the link). */
 export function taskAnchor(type: TaskEvent["type"]): "comments" | "attachments" | "activity" {
@@ -75,3 +75,8 @@ export function taskAnchor(type: TaskEvent["type"]): "comments" | "attachments" 
   if (type === "attachment_added" || type === "attachment_deleted") return "attachments";
   return "activity";
 }
+
+/** Whether an event is something said: a comment, a question or an answer. */
+export const isSaid = ({ type }: TaskEvent): boolean => type === "commented" || type === "asked" || type === "answered";
+/** Whether it is what an agent wrote for its own next session. */
+export const isNote = (event: TaskEvent): boolean => event.type === "commented" && !!event.changes.note;

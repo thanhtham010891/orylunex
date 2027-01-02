@@ -1,6 +1,5 @@
 import { useEffect } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { useOrbit } from "../../features/orbit";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { ProjectDescription, useProject } from "../../features/projects";
 import { ReportsPanel } from "../../features/reports";
 import { AddTaskButton, ColorDot, StatsPanel, useStats } from "../../features/tasks";
@@ -14,7 +13,6 @@ import { PageHeader, QueryError, SkeletonList } from "../../shared/ui/Feedback";
 export function ProjectOverviewPage() {
   const id = Number(useParams().projectId);
   const project = useProject(id);
-  const orbit = useOrbit(id, { watched: false });
   const { data: stats } = useStats(id);
   const { search } = useLocation();
   const navigate = useNavigate();
@@ -39,16 +37,7 @@ export function ProjectOverviewPage() {
             <span className="min-w-0">{p.name}</span>
           </span>
         }
-        actions={
-          <>
-            {orbit.data?.installed && (
-              <Link to={`/projects/${id}/orbit`} className="btn">
-                Orbit
-              </Link>
-            )}
-            <AddTaskButton project={id} />
-          </>
-        }
+        actions={<AddTaskButton project={id} />}
       />
       {p.agents_paused_at !== null && (
         <p

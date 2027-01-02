@@ -1,12 +1,13 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { describeError } from "../../shared/api/errors";
-import { formatDateTime, formatTime, plural } from "../../shared/lib/format";
+import { formatTime, plural } from "../../shared/lib/format";
+import { formatWhen } from "../../shared/lib/when";
 import { nowMs } from "../../shared/lib/orgDate";
 import { scoped } from "../../shared/lib/projectParam";
 import { useToast } from "../../shared/ui/Toast";
-import { useNamedTasks } from "../tasks";
 import { useOrbitCommand } from "./api";
+import { AtWork } from "./AtWork";
 import { Buttons } from "./Buttons";
 import { Code } from "./Code";
 import { Command } from "./Command";
@@ -40,60 +41,65 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
   const { look, title, more } = wordsOf(orbit);
   const busy = command.isPending;
   const stopped = orbit.doing === "off" && orbit.reason !== "";
+  const on = orbit.doing !== "off";
   return (
-    <>
-      <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5">
-        <div
-          ref={status}
-          role="status"
-          tabIndex={-1}
-          className="flex min-w-0 flex-1 basis-60 items-start gap-2.5 outline-none"
-        >
-          <span aria-hidden className={`mt-1.5 size-2.5 shrink-0 rounded-full ${DOT[look]}`} />
-          <div className="min-w-0">
-            <p className="font-semibold">{title}</p>
-            {more && <p className="text-[13px] break-words text-fg-2">{more}</p>}
-            {orbit.doing === "off" && orbit.at && (
-              <p className="text-xs text-muted">
-                Since {formatDateTime(orbit.at)}
-                {!stopped && orbit.by && `, by ${orbit.by.name}`}
-              </p>
-            )}
-            {stopped && admin && (
-              <Link className="text-[13px] font-medium text-primary hover:underline" to="#log">
-                See the log
-              </Link>
-            )}
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+      <section aria-label="State" className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3.5 px-5 py-4.5 max-sm:px-4">
+          <div
+            ref={status}
+            role="status"
+            tabIndex={-1}
+            className="flex min-w-0 flex-1 basis-60 items-center gap-3.5 outline-none"
+          >
+            <span aria-hidden className={`size-3 shrink-0 rounded-full ${DOT[look]}`} />
+            <div className="min-w-0">
+              <p className="text-lg leading-snug font-semibold tracking-tight">{title}</p>
+              {more && <p className="text-[13px] break-words text-fg-2">{more}</p>}
+              {orbit.at && orbit.wanted === on && (
+                <p className="text-[13px] text-muted">
+                  Since {formatWhen(orbit.at)}
+                  {!stopped && orbit.by && `, ${on ? "started" : "stopped"} by ${orbit.by.name}`}
+                </p>
+              )}
+              {stopped && admin && (
+                <Link className="text-[13px] font-medium text-primary hover:underline" to="#log">
+                  See the log
+                </Link>
+              )}
+            </div>
           </div>
+          {admin && (
+            <div className="ml-auto flex items-center gap-2">
+              <Buttons orbit={orbit} busy={busy} press={press} />
+            </div>
+          )}
         </div>
-        {admin && (
-          <div className="ml-auto flex items-center gap-2">
-            <Buttons orbit={orbit} busy={busy} press={press} />
-          </div>
+        {orbit.doing === "stopping" && <TimeToCommit orbit={orbit} />}
+        {orbit.doing === "off" && !stopped && admin && orbit.missing && <Missing project={project} orbit={orbit} />}
+        {stopped && admin && <Stopped orbit={orbit} busy={busy} onStart={(decided) => pressGone("start", decided)} />}
+        {orbit.asks > 0 && (
+          <Remark
+            action={
+              admin && (
+                <Link className="btn btn-sm" to={scoped("/waiting", project)}>
+                  Answer
+                </Link>
+              )
+            }
+          >
+            {admin
+              ? `Orbit asks you ${plural(orbit.asks, "question")}.`
+              : `${plural(orbit.asks, "question")} of orbit ${orbit.asks === 1 ? "waits" : "wait"} for an admin.`}
+          </Remark>
         )}
-      </div>
-      {orbit.doing === "stopping" && <TimeToCommit orbit={orbit} />}
-      {orbit.doing === "off" && !stopped && admin && orbit.missing && <Missing project={project} orbit={orbit} />}
-      {stopped && admin && <Stopped orbit={orbit} busy={busy} onStart={(decided) => pressGone("start", decided)} />}
-      {orbit.asks > 0 && (
-        <Remark
-          action={
-            admin && (
-              <Link className="btn btn-sm" to={scoped("/waiting", project)}>
-                Answer
-              </Link>
-            )
-          }
-        >
-          {admin
-            ? `Orbit asks you ${plural(orbit.asks, "question")}.`
-            : `${plural(orbit.asks, "question")} of orbit ${orbit.asks === 1 ? "waits" : "wait"} for an admin.`}
-        </Remark>
-      )}
-      <Remarks orbit={orbit} admin={admin} busy={busy} press={pressGone} />
-      <Working orbit={orbit} />
+        <Remarks orbit={orbit} admin={admin} busy={busy} press={pressGone} />
+        {!admin && <Line>Only an admin starts and stops orbit.</Line>}
+      </section>
+      <AtWork project={project} orbit={orbit} />
       {orbit.code && (
         <Code
+          project={project}
           code={orbit.code}
           fetch={
             admin &&
@@ -105,18 +111,17 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
           }
         />
       )}
-      {!admin && <Line>Only an admin starts and stops orbit.</Line>}
-    </>
+    </div>
   );
 }
 
 const Line = ({ children }: { children: ReactNode }) => (
-  <div className="border-t border-line px-4 py-3 text-[13px] text-muted">{children}</div>
+  <div className="border-t border-line px-5 py-3 text-[13px] text-muted max-sm:px-4">{children}</div>
 );
 
 function NotInstalled({ admin }: { admin: boolean }) {
   return (
-    <div className="grid gap-2.5 px-4 py-3.5 text-[13px] text-fg-2">
+    <div className="card grid gap-2.5 px-5 py-4.5 text-[13px] text-fg-2">
       <p className="text-sm font-semibold text-fg">Orbit is not installed on the machine of Orylunex</p>
       {admin && (
         <>
@@ -138,7 +143,7 @@ const AWAY = {
 function Away({ orbit, admin }: { orbit: Orbit; admin: boolean }) {
   const [title, todo, run] = AWAY[orbit.away || "away"];
   return (
-    <div role="status" className="grid gap-2.5 px-4 py-3.5 text-[13px] text-fg-2">
+    <div role="status" className="card grid gap-2.5 px-5 py-4.5 text-[13px] text-fg-2">
       <p className="text-sm font-semibold text-fg">{title}</p>
       {admin && (
         <>
@@ -228,30 +233,8 @@ function Remarks({ orbit, admin, busy, press }: RemarksProps) {
 }
 
 const Remark = ({ children, action }: { children: ReactNode; action?: ReactNode }) => (
-  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line bg-warning-soft px-4 py-2.5 text-[13px] text-warning">
+  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line bg-warning-soft px-5 py-2.5 max-sm:px-4 text-[13px] text-warning">
     <p className="min-w-0 flex-1 basis-60 break-words">{children}</p>
     {action}
   </div>
 );
-
-/** Who works on what. */
-function Working({ orbit: { doing, sessions } }: { orbit: Orbit }) {
-  const named = useNamedTasks(sessions.map((s) => (s.task === null ? "" : `#${s.task}`)));
-  if (doing !== "running" && doing !== "waiting" && doing !== "stopping") return null;
-  if (!sessions.length) return doing !== "running" ? null : <Line>Nobody works right now.</Line>;
-  return (
-    <ul aria-label="Working now" className="border-t border-line">
-      {sessions.map((s) => (
-        <li
-          key={`${s.agent} ${s.task}`}
-          className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-line px-4 py-2.5 text-[13px] last:border-b-0"
-        >
-          <span className="w-28 shrink-0 truncate font-medium">{s.agent}</span>
-          <span className="min-w-0 flex-1 basis-48 break-words text-fg-2">
-            {s.task === null ? "Leads the team" : named(s.task)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}

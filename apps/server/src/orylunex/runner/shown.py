@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from orylunex.core.files import write_private
-from orylunex.runner.commits import PREFIX, milestone_branch
+from orylunex.runner.approved import Held
+from orylunex.runner.commits import PREFIX, milestone_branch, task_branch
 from orylunex.runner.copy import Follower
 from orylunex.runner.loop import Runner
 from orylunex.runner.rules import is_ci
@@ -37,7 +38,9 @@ class Shown:
             numbers = (name.rpartition("/m-")[2] for name in repo.branches(f"{PREFIX}/m-*"))
             self._there = {int(n) for n in numbers if n.isdecimal()}
         finished = [m for m in sorted(self._there | set(state.order)) if m not in open_ones]
-        of = (finished, dict(state.tips), state.base, self._follower.read_at)
+        begun = sorted(i for i, task in state.tasks.items() if task.base)
+        held = dict(runner.runs.places.base.held)
+        of = (finished, dict(state.tips), state.base, self._follower.read_at, begun, held)
         if of == self._of:
             return
         base = repo.commit_of(branch) or ""
@@ -47,7 +50,11 @@ class Shown:
             "commit": base,
             "at": self._follower.read_at,
             "copy": str(self._copy),
-            "milestones": [self._milestone(runner, m, base) for m in left],
+            "made": runner.team.made,
+            "repository": str(runner.team.repository),
+            "milestones": [self._milestone(runner, m, base) | _held(held.get(m, Held(""))) for m in left],
+            "merged": [m for m in finished if m not in left and repo.commit_of(milestone_branch(m))],
+            "tasks": [i for i in begun if repo.commit_of(task_branch(i))],
         }
         draft = self._file.with_suffix(".tmp")
         draft.unlink(missing_ok=True)
@@ -65,15 +72,29 @@ class Shown:
         return {"task": milestone, "branch": branch, "commit": tip, "base": start, "ci": ci[:MOST]}
 
 
+def _held(held: Held) -> dict[str, Any]:
+    return {"held": held.why, "conflicts": held.files, "of": held.of}
+
+
 def read(folder: Path) -> dict[str, Any] | None:
     """None when no team worked there yet, or the file is not one of `Shown`."""
     try:
         said = json.loads((folder / FILE).read_text())
         texts = [said["branch"], said["commit"], said["copy"]]
+        numbers = list[Any]()
         for m in said["milestones"]:
             texts += [m["branch"], m["commit"], m["base"], *m["ci"]]
-        numbers = [said["at"], *(m["task"] for m in said["milestones"])]
+            files = m.setdefault("conflicts", [])
+            texts += [m.setdefault("held", "conflict" if files else ""), *files]
+            numbers += [m["task"], *m.setdefault("of", [])]
+        said = {"made": False, "repository": "", "merged": [], "tasks": []} | said  # of an orbit before 0.3.0 was done
+        texts.append(said["repository"])
+        numbers += [said["at"], *said["merged"], *said["tasks"]]
     except (OSError, ValueError, TypeError, KeyError):
         return None
-    right = all(isinstance(t, str) for t in texts) and all(type(n) is int for n in numbers)
+    right = (
+        all(isinstance(t, str) for t in texts)
+        and all(type(n) is int for n in numbers)
+        and isinstance(said["made"], bool)
+    )
     return said if right else None

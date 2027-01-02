@@ -13,8 +13,7 @@ import { taskMentionsQuery } from "../../features/tasks";
 export function useTaskPanels(id: number) {
   const client = useQueryClient();
   useEffect(() => {
-    void client.prefetchInfiniteQuery(taskHistoryQuery(id, "conversation"));
-    void client.prefetchInfiniteQuery(taskHistoryQuery(id, "changes"));
+    void client.prefetchInfiniteQuery(taskHistoryQuery(id, "story"));
     void client.prefetchQuery(taskProposalsQuery(id));
     void client.prefetchQuery(taskQuestionsQuery(id));
     void client.prefetchQuery(taskMentionsQuery(id));

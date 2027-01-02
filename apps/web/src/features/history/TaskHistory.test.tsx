@@ -3,12 +3,11 @@ import { Link } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { fakeApi, renderApp } from "../../shared/test/render";
 import { makeTask } from "../tasks/testing";
-import { ActivityList } from "./ActivityList";
-import { Comments } from "./Comments";
+import { TaskHistory } from "./TaskHistory";
 
 const at = { task_id: 1, created_at: "2026-12-10T00:00:00+00:00", via: "assistant" };
 
-describe("Comments", () => {
+describe("TaskHistory", () => {
   it("previews a comment in markdown, and offers the tasks a # names", async () => {
     fakeApi({
       "GET /api/tasks/1/history": () => ({ total: 0, body: [] }),
@@ -17,7 +16,7 @@ describe("Comments", () => {
         total: 1,
       }),
     });
-    renderApp(<Comments task={{ id: 1 }} />);
+    renderApp(<TaskHistory task={{ id: 1 }} />);
     const box = screen.getByLabelText<HTMLTextAreaElement>("Comment");
     fireEvent.change(box, { target: { value: "See **this**", selectionStart: 12 } });
     fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
@@ -41,7 +40,7 @@ describe("Comments", () => {
         { id: 12, name: "site-3", kind: "agent" },
       ],
     });
-    renderApp(<Comments task={{ id: 1 }} agents={[2, 12, 3]} />);
+    renderApp(<TaskHistory task={{ id: 1 }} agents={[2, 12, 3]} />);
     const box = screen.getByLabelText<HTMLTextAreaElement>("Comment");
     const type = (value: string) => fireEvent.change(box, { target: { value, selectionStart: value.length } });
     const offered = () => screen.queryAllByRole("option").map((o) => o.textContent);
@@ -65,7 +64,7 @@ describe("Comments", () => {
     const page = (
       <>
         <Link to="/activity">Activity</Link>
-        <Comments task={{ id: 1 }} />
+        <TaskHistory task={{ id: 1 }} />
       </>
     );
     renderApp(page, { route: "/tasks/1", path: "/tasks/1" });
@@ -86,8 +85,8 @@ describe("Comments", () => {
         { id: 7, title: "Fix the login", type: "normal", status: "open", project_id: null, in_trash: false },
       ],
     });
-    renderApp(<Comments task={{ id: 1 }} />);
-    const comments = await screen.findByRole("region", { name: "Comments" });
+    renderApp(<TaskHistory task={{ id: 1 }} />);
+    const comments = await screen.findByRole("region", { name: "History" });
     await waitFor(() => expect(within(comments).getAllByRole("link", { name: /Fix the login/ })).toHaveLength(2));
     expect(
       within(comments)
@@ -96,8 +95,6 @@ describe("Comments", () => {
     ).toBe("/tasks/7");
     // A number that names no task stays text.
     expect(within(comments).getByText("#9")).toBeTruthy();
-    // Among comments, "Commented" above each one says nothing.
-    expect(within(comments).queryByText("Commented")).toBeNull();
     const asked = calls.filter((c) => c.path === "/api/mentions").map((c) => c.search.getAll("id"));
     expect(asked).toEqual([["7", "9"]]);
   });
@@ -114,8 +111,8 @@ describe("Comments", () => {
         { id: 7, name: "dev-bot", kind: "agent" },
       ],
     });
-    renderApp(<Comments task={{ id: 1 }} />);
-    const comments = await screen.findByRole("region", { name: "Comments" });
+    renderApp(<TaskHistory task={{ id: 1 }} />);
+    const comments = await screen.findByRole("region", { name: "History" });
     const named = await within(comments).findByText("@dev-bot");
     expect(named.getAttribute("title")).toBe("@7");
     // Only agents are named: the person's id, an unknown id, a word with @ inside and code stay as written.
@@ -133,7 +130,7 @@ describe("Comments", () => {
         return { status: 201, body: added };
       },
     });
-    renderApp(<Comments task={{ id: 1 }} />);
+    renderApp(<TaskHistory task={{ id: 1 }} />);
     const box = screen.getByLabelText("Comment");
     const send = screen.getByRole("button", { name: "Comment" });
     expect((send as HTMLButtonElement).disabled).toBe(true);
@@ -159,7 +156,7 @@ describe("Comments", () => {
       await sent;
       return new Response(JSON.stringify({ ...at, id: 1 }), { status: 201 });
     });
-    renderApp(<Comments task={{ id: 1 }} />);
+    renderApp(<TaskHistory task={{ id: 1 }} />);
     const box = screen.getByLabelText<HTMLTextAreaElement>("Comment");
     fireEvent.change(box, { target: { value: "First" } });
     fireEvent.click(screen.getByRole("button", { name: "Comment" }));
@@ -175,7 +172,7 @@ describe("Comments", () => {
       "GET /api/tasks/1/history": () => ({ total: 0, body: [] }),
       "POST /api/tasks/1/comments": () => ({ status: 404, body: { detail: "Task 1 not found" } }),
     });
-    renderApp(<Comments task={{ id: 1 }} />);
+    renderApp(<TaskHistory task={{ id: 1 }} />);
     expect(screen.getByText(/ 0\/50,000/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "x".repeat(50_001) } });
     expect(screen.getByText(/At most 50,000 characters: remove 1/)).toBeTruthy();
@@ -185,17 +182,40 @@ describe("Comments", () => {
     expect(await screen.findByText(/Could not comment/)).toBeTruthy();
   });
 
-  it("reads the conversation of the task, and the Activity its changes, apart", async () => {
+  it("reads the conversation first, and every change once it is asked for or linked to", async () => {
     const calls = fakeApi({ "GET /api/tasks/1/history": () => ({ total: 0, body: [] }) });
-    renderApp(
-      <>
-        <Comments task={{ id: 1 }} />
-        <ActivityList task={{ id: 1 }} />
-      </>,
-    );
-    expect(await screen.findByText("No comments yet.")).toBeTruthy();
-    expect(await screen.findByText("No activity yet.")).toBeTruthy();
-    const history = calls.filter((c) => c.path === "/api/tasks/1/history");
-    expect(history.map((c) => c.search.get("part")).sort()).toEqual(["changes", "conversation"]);
+    const parts = () => calls.filter((c) => c.path === "/api/tasks/1/history").map((c) => c.search.get("part"));
+    const { unmount } = renderApp(<TaskHistory task={{ id: 1 }} />);
+    expect(parts()).toEqual(["story"]);
+    const all = screen.getByRole("button", { name: "All changes" });
+    expect(all.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(all);
+    await waitFor(() => expect(parts()).toEqual(["story", null]));
+    expect(all.getAttribute("aria-pressed")).toBe("true");
+    unmount();
+    renderApp(<TaskHistory task={{ id: 1 }} />, { route: "/tasks/1#activity" });
+    expect(screen.getByRole("button", { name: "All changes" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("folds the notes in a row that an agent wrote for itself", async () => {
+    const pm = { id: 9, name: "pm-bot", kind: "agent" };
+    const said = (id: number, body: string, note: boolean) => ({
+      ...at,
+      id,
+      actor: pm,
+      type: "commented",
+      changes: note ? { body, note } : { body },
+    });
+    fakeApi({
+      "GET /api/tasks/1/history": () => ({
+        total: 3,
+        body: [said(3, "Next: merge", true), said(2, "Gave it to dev", true), said(1, "It is ready", false)],
+      }),
+    });
+    renderApp(<TaskHistory task={{ id: 1 }} />);
+    const notes = (await screen.findByText("2 notes of pm-bot for its next session")).closest("details");
+    expect(notes?.open).toBe(false);
+    expect(within(notes ?? document.body).getByText("Gave it to dev")).toBeTruthy();
+    expect(screen.getByText("It is ready").closest("details")).toBeNull();
   });
 });

@@ -23,6 +23,10 @@ class Outside:
 
     def milestone_finished(self) -> None: ...
 
+    def is_reading(self) -> bool:
+        """Whether the base branch is being read: what is said of it now may be over."""
+        return False
+
     def stopping(self, runner: "Runner") -> None:
         """The sessions are told to end now."""
 

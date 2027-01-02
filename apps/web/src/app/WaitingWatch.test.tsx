@@ -1,8 +1,9 @@
 import { focusManager } from "@tanstack/react-query";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { WaitingQuestions } from "../features/questions";
+import { useQuestionItems } from "../features/questions";
 import { guardPage } from "../shared/lib/popGuard";
+import { Panes } from "../shared/test/panes";
 import { fakeApi, renderApp } from "../shared/test/render";
 import { Sidebar } from "./Sidebar";
 import { WaitingPage } from "./pages/WaitingPage";
@@ -111,11 +112,12 @@ afterEach(() => {
 });
 
 describe("how much waits", () => {
+  const Listed = () => <Panes source={useQuestionItems(3)} />;
   const page = (
     <>
       <Sidebar folded={false} onFold={() => undefined} onShortcuts={() => undefined} onFind={() => undefined} />
       <WaitingWatch />
-      <WaitingQuestions project={3} />
+      <Listed />
     </>
   );
 

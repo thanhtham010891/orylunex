@@ -69,6 +69,11 @@ class Basis:
         return {task_id for _, task_id, _, _, _, fields in self.steps if "text" in fields}
 
     @property
+    def milestones(self) -> set[int]:
+        """The milestones it finishes."""
+        return self.ends - set(self.closes)
+
+    @property
     def acts(self) -> set[Touch]:
         return {t for t in self.touches if t.what != USES}
 

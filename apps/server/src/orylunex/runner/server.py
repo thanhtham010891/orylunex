@@ -126,7 +126,7 @@ class Client:
 
     def ready(self, project: str) -> dict[str, Any]:
         found = self._json("/agent/ready", project=project)
-        if not {"cursor", "actor", "milestones", "loose", "paused", "changes_left"} <= set(found):
+        if not {"cursor", "actor", "name", "finished", "milestones", "loose", "paused", "changes_left"} <= set(found):
             raise UnavailableError("an answer that is not Orylunex's")
         return found
 

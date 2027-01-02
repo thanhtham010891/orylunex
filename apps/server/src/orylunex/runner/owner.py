@@ -49,8 +49,9 @@ class Owner:
         """`who`: the teammate that did it. `task`: the one it is about, else the one whose start asks. `bad`: somebody
         should look at it. `then`: what they can do. Never what a program or an agent wrote."""
 
-    def step(self, text: str, who: str, task: int | None, *, bad: bool) -> None:
-        """Something a session did, from any thread."""
+    def step(self, text: str, who: str, task: int | None, *, failed: bool, how: str = "") -> None:
+        """Something a session did, from any thread. `failed`, and `how`: it did not work, and may be done another way:
+        no error of the team."""
 
     def trace(self, text: str) -> None:
         """Of an error nobody foresaw, for whoever corrects it."""

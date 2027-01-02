@@ -96,6 +96,13 @@ def test_comments_are_read_whole_and_apart_from_the_history(services, add, do):
     assert services.tasks.get(task.stored_id).version == 1
 
 
+def test_a_note_for_its_own_next_session_is_marked(services, add, do):
+    task = add("Build")
+    do("add_comment", id=task.id, body="Waits for an answer", note=True)
+    assert services.task_queries.history(task.stored_id)[0][0].changes == {"body": "Waits for an answer", "note": True}
+    assert do("get_task", id=task.id)["comments"][0]["body"] == "Waits for an answer"
+
+
 def test_a_long_comment_of_a_person_is_read_whole_and_the_next_ones_come_in_pages(services, add, do):
     task = add("Build")
     for letter in "abc":

@@ -1,28 +1,32 @@
-import { formatDateTime } from "../../shared/lib/format";
+import { formatDateTime, formatTime } from "../../shared/lib/format";
 import type { LogLine, LogRun } from "./types";
 
-// Made once: for thousands of lines, `toLocaleTimeString` takes half a second.
-const CLOCK = new Intl.DateTimeFormat(undefined, { timeStyle: "medium", hour12: false });
-const DAY = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+// Made once: for thousands of lines, `toLocaleTimeString` takes half a second. Marked as pure: otherwise the bundler
+// puts this file into the first visit.
+const CLOCK = /* @__PURE__ */ new Intl.DateTimeFormat(undefined, { timeStyle: "medium", hour12: false });
+const DAY = /* @__PURE__ */ new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 export const iso = (seconds: number) => new Date(seconds * 1000).toISOString();
 export const clock = (seconds: number) => CLOCK.format(seconds * 1000);
 const day = (seconds: number) => DAY.format(seconds * 1000);
 export const nameOf = (run: LogRun) => `${formatDateTime(iso(run.at))}, ${run.by ? `by ${run.by}` : "by itself"}`;
 
-/** The day a line is of, where it is another one than that of the line before, or of the start of the run. */
-export const newDay = (lines: LogLine[], index: number, run: LogRun) => {
-  const [before, now] = [day(lines[index - 1]?.at ?? run.at), day(lines[index]?.at ?? run.at)];
-  return now === before ? "" : now;
+export const shortClock = (seconds: number) => formatTime(iso(seconds));
+
+/** The day of `at`, where it is another one than that of what stands `before` it. */
+export const newDay = (before: number, at: number) => {
+  const now = day(at);
+  return now === day(before) ? "" : now;
 };
 
 export function asText(run: LogRun, lines: LogLine[]): string {
-  const texts = lines.flatMap(({ at, who, task, text, then, bad }, index) => [
-    ...[newDay(lines, index, run)].filter(Boolean),
+  const texts = lines.flatMap(({ at, who, task, text, then, bad, failed, how }, index) => [
+    ...[newDay(lines[index - 1]?.at ?? run.at, at)].filter(Boolean),
     [
       clock(at),
       who || "orbit",
       typeof task === "number" ? `#${task}` : "",
       `${bad ? "Error: " : ""}${text}`,
+      failed && `(did not work${how && `: ${how}`})`,
       then && `(${then})`,
     ]
       .filter(Boolean)

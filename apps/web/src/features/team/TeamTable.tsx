@@ -35,7 +35,7 @@ const DID: Record<Activity["type"], string> = {
 };
 
 /**
- * Every actor, one card each, in one column beside the activity on a wide screen: its tasks in progress, its counts
+ * Every actor, one card each: its tasks in progress, its counts
  * and what it did last. `selected` is the actor whose activity is shown: its card's button is pressed, and pressing it
  * again shows everyone's. With `project`, its work in that project (or in Home) only.
  */
@@ -63,7 +63,7 @@ export function TeamTable({
           The agents&apos; states could not be read.
         </p>
       )}
-      <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2 lg:grid-cols-1">
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
         {members.map((m) => (
           <MemberCard
             key={m.actor.id}

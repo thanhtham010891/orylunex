@@ -824,7 +824,7 @@
       },
       "CodeOut": {
         "additionalProperties": false,
-        "description": "The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy of the\nrepository is, and the milestones that are only there; others get their tasks alone.",
+        "description": "The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy is, where\nthe `repository` of the user is, and the milestones that are only there; others get their tasks alone. `made`:\norbit made the repository, which is at `copy_path`, and merges an approved milestone itself. `merged`: the finished\nmilestones that are in the base branch. `tasks`: those whose branch, `orylunex/task-<id>`, is in the copy.",
         "properties": {
           "at": {
             "title": "At",
@@ -842,11 +842,33 @@
             "title": "Copy Path",
             "type": "string"
           },
+          "made": {
+            "title": "Made",
+            "type": "boolean"
+          },
+          "merged": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Merged",
+            "type": "array"
+          },
           "milestones": {
             "items": {
               "$ref": "#/components/schemas/MilestoneOut"
             },
             "title": "Milestones",
+            "type": "array"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Tasks",
             "type": "array"
           }
         },
@@ -855,7 +877,11 @@
           "commit",
           "at",
           "copy_path",
-          "milestones"
+          "repository",
+          "made",
+          "milestones",
+          "merged",
+          "tasks"
         ],
         "title": "CodeOut",
         "type": "object"
@@ -1576,7 +1602,7 @@
       },
       "LogLineOut": {
         "additionalProperties": false,
-        "description": "`place`: where it is in the log of its run. `who`: a teammate or a person, empty for orbit itself. `bad`: an\nerror, and `then` what to do about it. `step`: what a session did, never what that printed.",
+        "description": "`place`: where it is in the log of its run. `who`: a teammate or a person, empty for orbit itself. `bad`: an\nerror, and `then` what to do about it. `step`: what a session did, never what that printed. `failed`: a step that\ndid not work, which the session may have done another way; and `how` it failed, in words of orbit.",
         "properties": {
           "at": {
             "title": "At",
@@ -1586,6 +1612,16 @@
             "default": false,
             "title": "Bad",
             "type": "boolean"
+          },
+          "failed": {
+            "default": false,
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "how": {
+            "default": "",
+            "title": "How",
+            "type": "string"
           },
           "place": {
             "title": "Place",
@@ -1903,7 +1939,7 @@
       },
       "MilestoneOut": {
         "additionalProperties": false,
-        "description": "A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of\na CI that it changes, which run once it is pushed.",
+        "description": "A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of\na CI that it changes, which run once it is pushed. `held`: why orbit did not merge it once it was approved,\ninto a repository that it made: a `conflict`, in the files `conflicts`, which admins alone get; work of `earlier`\nmilestones, `of`, that nobody approved, or, `behind`, that stay out themselves; `undone`: it was merged and taken\nout again; an admin is `asked`, or `refused` it; `failed`: the log says why.",
         "properties": {
           "base": {
             "title": "Base",
@@ -1924,6 +1960,34 @@
             "title": "Commit",
             "type": "string"
           },
+          "conflicts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "held": {
+            "enum": [
+              "",
+              "conflict",
+              "earlier",
+              "behind",
+              "undone",
+              "asked",
+              "refused",
+              "failed"
+            ],
+            "title": "Held",
+            "type": "string"
+          },
+          "of": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Of",
+            "type": "array"
+          },
           "task": {
             "title": "Task",
             "type": "integer"
@@ -1934,7 +1998,10 @@
           "branch",
           "commit",
           "base",
-          "ci"
+          "ci",
+          "conflicts",
+          "held",
+          "of"
         ],
         "title": "MilestoneOut",
         "type": "object"
@@ -3386,6 +3453,13 @@
             "title": "Id",
             "type": "integer"
           },
+          "milestones": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Milestones",
+            "type": "array"
+          },
           "not_tried": {
             "anyOf": [
               {
@@ -3476,6 +3550,7 @@
           "state",
           "waits_for",
           "tasks",
+          "milestones",
           "created_at",
           "decided_by",
           "decided_at",
@@ -3491,7 +3566,7 @@
       },
       "ProposalOut": {
         "additionalProperties": false,
-        "description": "A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once\nits call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if\nany, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran\nor looked at, if anything.",
+        "description": "A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once\nits call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if\nany, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran\nor looked at, if anything. `milestones`: those it finishes.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -3523,6 +3598,13 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "milestones": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Milestones",
+            "type": "array"
           },
           "not_tried": {
             "anyOf": [
@@ -3586,6 +3668,7 @@
           "state",
           "waits_for",
           "tasks",
+          "milestones",
           "created_at",
           "decided_by",
           "decided_at",
@@ -11657,7 +11740,7 @@
             }
           },
           {
-            "description": "Only the comments, questions and answers; or only the other events",
+            "description": "Only the comments, questions and answers; or only the other events; or `story`: the first, and when it was made, and changed its status or its assignee",
             "in": "query",
             "name": "part",
             "required": false,
@@ -11666,7 +11749,8 @@
                 {
                   "enum": [
                     "conversation",
-                    "changes"
+                    "changes",
+                    "story"
                   ],
                   "type": "string"
                 },
@@ -11674,7 +11758,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Only the comments, questions and answers; or only the other events",
+              "description": "Only the comments, questions and answers; or only the other events; or `story`: the first, and when it was made, and changed its status or its assignee",
               "title": "Part"
             }
           }

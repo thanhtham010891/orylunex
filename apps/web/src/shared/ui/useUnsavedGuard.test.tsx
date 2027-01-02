@@ -36,6 +36,17 @@ describe("useUnsavedGuard", () => {
     expect(landed()).toBe("/inbox");
   });
 
+  it("asks also for a form that is hidden meanwhile", () => {
+    renderApp(
+      <div hidden>
+        <Page dirty />
+      </div>,
+      { route: "/form", path: "/form" },
+    );
+    fireEvent.click(screen.getByText("Inbox"));
+    expect(screen.getByRole("dialog", { name: "Leave without saving?" })).toBeTruthy();
+  });
+
   it("asks once when several parts of a page have changes, and goes on asking for the one left", () => {
     function Parts({ first }: { first: boolean }) {
       const [second, setSecond] = useState(true);

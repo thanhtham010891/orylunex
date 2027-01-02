@@ -2176,8 +2176,10 @@ export interface components {
     };
     /**
      * CodeOut
-     * @description The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy of the
-     *     repository is, and the milestones that are only there; others get their tasks alone.
+     * @description The base branch as orbit last read it, `at` seconds since 1970, or 0. For admins also where its copy is, where
+     *     the `repository` of the user is, and the milestones that are only there; others get their tasks alone. `made`:
+     *     orbit made the repository, which is at `copy_path`, and merges an approved milestone itself. `merged`: the finished
+     *     milestones that are in the base branch. `tasks`: those whose branch, `orylunex/task-<id>`, is in the copy.
      */
     CodeOut: {
       /** At */
@@ -2188,8 +2190,16 @@ export interface components {
       commit: string;
       /** Copy Path */
       copy_path: string;
+      /** Made */
+      made: boolean;
+      /** Merged */
+      merged: number[];
       /** Milestones */
       milestones: components["schemas"]["MilestoneOut"][];
+      /** Repository */
+      repository: string;
+      /** Tasks */
+      tasks: number[];
     };
     /** CommentCreate */
     CommentCreate: {
@@ -2476,7 +2486,8 @@ export interface components {
     /**
      * LogLineOut
      * @description `place`: where it is in the log of its run. `who`: a teammate or a person, empty for orbit itself. `bad`: an
-     *     error, and `then` what to do about it. `step`: what a session did, never what that printed.
+     *     error, and `then` what to do about it. `step`: what a session did, never what that printed. `failed`: a step that
+     *     did not work, which the session may have done another way; and `how` it failed, in words of orbit.
      */
     LogLineOut: {
       /** At */
@@ -2486,6 +2497,16 @@ export interface components {
        * @default false
        */
       bad: boolean;
+      /**
+       * Failed
+       * @default false
+       */
+      failed: boolean;
+      /**
+       * How
+       * @default
+       */
+      how: string;
       /** Place */
       place: number;
       /**
@@ -2614,7 +2635,10 @@ export interface components {
     /**
      * MilestoneOut
      * @description A finished milestone that is not in the base branch: its commit, and the one it began from. `ci`: the files of
-     *     a CI that it changes, which run once it is pushed.
+     *     a CI that it changes, which run once it is pushed. `held`: why orbit did not merge it once it was approved,
+     *     into a repository that it made: a `conflict`, in the files `conflicts`, which admins alone get; work of `earlier`
+     *     milestones, `of`, that nobody approved, or, `behind`, that stay out themselves; `undone`: it was merged and taken
+     *     out again; an admin is `asked`, or `refused` it; `failed`: the log says why.
      */
     MilestoneOut: {
       /** Base */
@@ -2625,6 +2649,15 @@ export interface components {
       ci: string[];
       /** Commit */
       commit: string;
+      /** Conflicts */
+      conflicts: string[];
+      /**
+       * Held
+       * @enum {string}
+       */
+      held: "" | "conflict" | "earlier" | "behind" | "undone" | "asked" | "refused" | "failed";
+      /** Of */
+      of: number[];
       /** Task */
       task: number;
     };
@@ -3161,6 +3194,8 @@ export interface components {
       earlier: components["schemas"]["ProposalOut"][];
       /** Id */
       id: number;
+      /** Milestones */
+      milestones: number[];
       /** Not Tried */
       not_tried: string | null;
       plan: components["schemas"]["PlanOutcomeOut"] | null;
@@ -3188,7 +3223,7 @@ export interface components {
      * @description A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
      *     its call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if
      *     any, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran
-     *     or looked at, if anything.
+     *     or looked at, if anything. `milestones`: those it finishes.
      */
     ProposalOut: {
       /**
@@ -3201,6 +3236,8 @@ export interface components {
       decided_by: components["schemas"]["ProposalActorOut"] | null;
       /** Id */
       id: number;
+      /** Milestones */
+      milestones: number[];
       /** Not Tried */
       not_tried: string | null;
       /** Project Id */
@@ -7331,8 +7368,8 @@ export interface operations {
       query?: {
         limit?: number;
         offset?: number;
-        /** @description Only the comments, questions and answers; or only the other events */
-        part?: ("conversation" | "changes") | null;
+        /** @description Only the comments, questions and answers; or only the other events; or `story`: the first, and when it was made, and changed its status or its assignee */
+        part?: ("conversation" | "changes" | "story") | null;
       };
       header?: never;
       path: {

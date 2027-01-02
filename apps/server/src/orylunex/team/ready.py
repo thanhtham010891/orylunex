@@ -10,6 +10,7 @@ from orylunex.team.repository import can_act
 MAX_TASKS = 100
 MAX_MILESTONES = 10
 MAX_LOOSE = 200
+MAX_FINISHED = 100
 
 URGENT_FIRST = (
     " ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, t.due IS NULL, t.due, t.id"
@@ -153,6 +154,16 @@ class ReadyRepository(Repository):
         ):
             found[r[0]].open.append(OpenTask(r[1], r[2], r[3], r[4], r[5]))
         return list(found.values())
+
+    def finished(self, project_id: int) -> list[int]:
+        """The milestones that are done, the last ones made, so that whoever merges their code knows them from those
+        that went to the trash."""
+        rows = self._db.query(
+            "SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL AND type = 'milestone'"
+            " AND status = 'done' ORDER BY id DESC LIMIT ?",
+            (project_id, MAX_FINISHED),
+        )
+        return [r[0] for r in rows]
 
     def loose(self, project_id: int) -> tuple[list[OpenTask], int]:
         """The unfinished tasks someone has, or an agent began, that belong to no unfinished milestone, or to several;

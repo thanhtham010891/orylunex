@@ -44,6 +44,7 @@ class World:
         self.closing = {}  # by task: its proposal, and the commit that is to be merged
         self.codes, self.unreported = {}, set()
         self.given_back, self.finished, self.failed = [], [], set()
+        self.waits, self.approved = set(), []  # milestones a person has to approve first; and those that are
         for milestone, tasks in milestones.items():
             for task in tasks:
                 self.add(task, milestone, TODO, DEV)
@@ -89,7 +90,12 @@ class World:
                 self.move(task, DOING, DEV)
             elif task not in self.unreported:  # Orylunex refuses it before
                 self.close(task)
-        self.milestones = [m for m in self.milestones if self.left(m)]  # approved at once
+        for milestone in [m for m in self.milestones if not self.left(m) and m not in self.waits]:
+            self.approve(milestone)
+
+    def approve(self, milestone):
+        self.milestones.remove(milestone)
+        self.approved.append(milestone)
 
     def close(self, task):
         """By the lead: at once without code, else once it is merged."""
@@ -144,6 +150,8 @@ class World:
         return {
             "cursor": str(self.event),
             "actor": NUMBERS[PM],
+            "name": "pm.web",
+            "finished": list(self.approved),
             "paused": self.paused,
             "statuses": [DOING, REVIEW, ACCEPTANCE],
             "milestones": [{"id": m, "tasks": 1, "open": [shown(t) for t in self.left(m)]} for m in self.milestones],

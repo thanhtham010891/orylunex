@@ -392,6 +392,12 @@ def extra_text(team: Team, kind: str, facts: dict[str, str]) -> str:
         + " and those that only read (`ls`, `cat`, `grep`, `tail`), also in a pipe. A line with anything else, such as"
         " `$?` or a loop, is refused whole: that does not mean that all commands are. Write files with your tools."
     )
+    reach = f"only {', '.join(team.network)}" if team.network else "nothing outside this machine"
+    reach = reach if team.sandbox else "what this machine reaches"
+    lines.append(
+        f"- No session of the team can open a web page or a browser, or search the web. Its commands reach {reach}."
+        + " When something asked for needs more, say that first, before you ask about its details." * (not works)
+    )
     lines.append(
         "- A message may reach you while you work, added to the result of a tool."
         + " It is a comment a person just wrote on your task, or an answer to a question you asked: follow it within"

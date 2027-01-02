@@ -17,8 +17,8 @@ export const keys = {
   projectHistory: (id: number) => ["project-history", id] as const,
   /** The project's description before and after one change of it. */
   oldDescription: (id: number, event: number) => ["project-history", id, "description", event] as const,
-  /** A task's history; with `part`, its conversation or its changes only (the prefix of both). */
-  history: (taskId: number, part?: "conversation" | "changes") =>
+  /** A task's history; with `part`, only that, or "all" of it (the prefix of both). */
+  history: (taskId: number, part?: "story" | "all") =>
     (part ? ["history", taskId, part] : ["history", taskId]) as readonly unknown[],
   dependencies: (taskId: number) => ["dependencies", taskId] as const,
   /** The tasks a task mentions, and those that mention it. */

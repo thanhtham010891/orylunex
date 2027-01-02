@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { guardPage } from "../lib/popGuard";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -25,10 +26,11 @@ function linkOf(event: MouseEvent): string | null {
 /**
  * Asks before leaving a form whose changes are not saved (`dirty`): by a link, by Back or Forward, by a key or Find
  * (`mayLeave`), and, with the browser's own dialog, when the tab closes. `navigate()` is not stopped, so a form can move on after saving.
+ * The dialog is no child of the form: one that is hidden meanwhile would hide it too, and the page would take no click.
  * Each part of a page that is saved on its own can have one; only one asks. Returns the dialog, to render once. React Router's `useBlocker` needs its data router, which adds 18 kB to the
  * first visit; this reads only the `idx` the router stores in `history.state`.
  */
-export function useUnsavedGuard(dirty: boolean, message = "The changes you made here will be lost."): ReactElement {
+export function useUnsavedGuard(dirty: boolean, message = "The changes you made here will be lost."): ReactNode {
   const navigate = useNavigate();
   const [target, setTarget] = useState<Target | null>(null);
   const leaving = useRef(false);
@@ -86,7 +88,7 @@ export function useUnsavedGuard(dirty: boolean, message = "The changes you made 
     }
   }
 
-  return (
+  return createPortal(
     <ConfirmDialog
       open={target !== null}
       title="Leave without saving?"
@@ -95,6 +97,7 @@ export function useUnsavedGuard(dirty: boolean, message = "The changes you made 
       cancelText="Keep editing"
       onConfirm={leave}
       onCancel={() => setTarget(null)}
-    />
+    />,
+    document.body,
   );
 }
