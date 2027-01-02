@@ -1,20 +1,15 @@
 import type { ProjectColor } from "../../features/projects";
-import { ColorDot } from "../../features/tasks";
+import { ProjectName } from "../../features/tasks";
 import type { Crumb } from "../../shared/ui/Feedback";
 
-/** The way to a page of a project: its name, then the page. */
+/** The way to a page of a project: its name, then what leads to the page, and the page. */
 export const projectCrumbs = (
-  { id, name, color }: { id: number; name: string; color: ProjectColor },
-  page: string,
+  project: { id: number; name: string; color: ProjectColor },
+  ...pages: Crumb[]
 ): Crumb[] => [
   {
-    label: (
-      <>
-        <ColorDot color={color} className="size-2" />
-        <span className="truncate">{name}</span>
-      </>
-    ),
-    to: `/projects/${id}`,
+    label: <ProjectName project={project} />,
+    to: `/projects/${project.id}`,
   },
-  { label: page },
+  ...pages,
 ];

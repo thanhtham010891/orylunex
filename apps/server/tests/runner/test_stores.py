@@ -188,10 +188,10 @@ def test_a_branch_moved_on_both_sides_is_told_and_can_be_settled(make, repo):
     mine = commit(place.tree.path, "b.txt", "b\n")
     other = git(repo.path, "commit-tree", "main^{tree}", "-p", "main", "-m", "the owner's")
     git(repo.path, "branch", "-f", "orylunex/task-1", other)
-    with pytest.raises(GitError, match="git branch -f orylunex/task-1") as told:
+    with pytest.raises(GitError, match=r"git -C .* branch -f orylunex/task-1") as told:
         places.of(work(), ENV)
     assert places.tip_of(1) == other
-    git(repo.path, *str(told.value).split("run: git ")[1].split())
+    git("/", *str(told.value).split("run: git ")[1].split())
     assert places.of(work(), ENV).commit == mine
 
 

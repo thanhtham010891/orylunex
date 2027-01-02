@@ -9,9 +9,11 @@ import subprocess
 from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
+from shlex import quote
 from types import MappingProxyType
 
 from orylunex.core.errors import InvalidError
+from orylunex.runner.ending import refuse_full_disk
 from orylunex.runner.interrupts import whole
 from orylunex.runner.processes import signal_group, whole_paths
 
@@ -115,7 +117,7 @@ _ALWAYS = {
 
 def git_environment() -> dict[str, str]:
     """The owner's, without any variable that points git elsewhere. A filter written in Python takes no module from the
-    worktree it runs in: from 3.11 on, older ones are refused (supported.py)."""
+    worktree it runs in."""
     kept = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     kept["PATH"] = whole_paths(kept.get("PATH", os.defpath))
     return {**kept, **_ALWAYS}
@@ -129,6 +131,10 @@ class Commits:
     program: str = "git"
     own: Mapping[str, str] = MappingProxyType({})
     """What its git gets beside the environment of the runner."""
+
+    def advised(self, *args: str) -> str:
+        """A command for a person to run, in whatever folder they are."""
+        return " ".join(["git", "-C", *map(quote, (str(self.path), *args))])
 
     def _done(
         self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = ""
@@ -157,6 +163,8 @@ class Commits:
                 raise
         # Names of files as Python reads them from the disk, and each carriage return as it is.
         out, err = (said.decode(errors="surrogateescape") for said in read)
+        if process.returncode != 0:
+            refuse_full_disk(err.splitlines())
         return subprocess.CompletedProcess(command, process.returncode, out, err)
 
     def _run(self, args: tuple[str, ...], cwd: Path, extra: dict[str, str], given: str = "") -> str:

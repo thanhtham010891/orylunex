@@ -31,7 +31,10 @@ interface Reason {
 }
 
 const START_AGAIN = "then start again.";
+const DISK: Reason = { title: "The disk is full", todo: `Make room, ${START_AGAIN}` };
 const REASONS: Record<string, Reason> = {
+  disk: DISK,
+  restored: { title: "Off since a backup was restored", todo: "Start again when you are ready." },
   configuration: { title: "The configuration is not right", todo: `Correct it under Configuration, ${START_AGAIN}` },
   pm: {
     title: "The project has no PM agent",
@@ -80,8 +83,6 @@ const EMPTY: Reason = {
   todo: "Then start again. Or delete the line repository under Configuration, and orbit makes a repository itself.",
   said: true,
 };
-
-const DISK: Reason = { title: "The disk is full", todo: `Make room, ${START_AGAIN}` };
 
 const reasonOf = (code: string): Reason => REASONS[code] ?? UNKNOWN;
 

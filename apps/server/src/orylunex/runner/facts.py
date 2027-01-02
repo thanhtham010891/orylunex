@@ -12,6 +12,7 @@ from orylunex.runner.team import Team
 
 MOST_FILES = 20
 MOST_OF_A_REASON = 300
+EMPTY = "Folders that are empty here, as they are submodules, whose files nobody of the team has"
 
 
 def _files(names: list[str]) -> str:
@@ -37,6 +38,7 @@ def of_work(repo: Repo, team: Team, state: State, place: Place, task_id: int, mi
         "The milestone's branch, which your work goes into": into,
         "What that branch could not take in": "; ".join(apart),
         "The owner refused, so do without and commit that": "; ".join(place.refused),
+        EMPTY: _files(sorted(repo.repositories(place.commit))),
     }
     if lacks:
         facts["The last merge of your branch met conflicts in"] = _files(state.task(task_id).conflict)
@@ -57,6 +59,7 @@ def of_lead(repo: Repo, team: Team, state: State, place: Place, view: dict[str, 
     apart = [f"{milestone_branch(a['milestone'])}: {_apart(a)}" for a in state.apart.values()]
     return {
         "The commit you are at": place.commit,
+        EMPTY: _files(sorted(repo.repositories(place.commit))),
         f"The branches of the milestones, beside {team.base_branch}": ", ".join(branches),
         "The branches of the tasks you have, to read with `git diff <into>...<branch>`": "; ".join(waiting),
         "Tasks that are stuck; another assignee or status frees one": "; ".join(stuck),

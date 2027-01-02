@@ -45,8 +45,7 @@ class Workspace:
         """The copy, up to date, and the state that goes with it: a new one when what was there is of another
         repository. TeamEndsError with what is to be decided, or why there is no copy."""
         if self._is_of_another():
-            self._say(f"{self.folder} belongs to another project: it is put aside")
-            _aside(self.folder)
+            state = self._taken_over(state)
         if state.copy not in ("", self._id):
             state = self._anew("the state of the team belongs to another copy of the repository")
         state = self._of_this_folder(state)
@@ -69,11 +68,36 @@ class Workspace:
         try:
             if not self.folder.exists() or not any(self.folder.iterdir()):
                 return False
-            return (self.folder / "id").read_text().strip() != self._id
-        except FileNotFoundError:
-            return True
+            return self._id_there() != self._id
         except OSError:
             raise CopyError("permission", self.folder, self.team.base_branch) from None
+
+    def _taken_over(self, state: State) -> State:
+        """What is in the folder has another id: of a project that is gone, or of this one, whose id a backup that was
+        restored did not know. Code that is nowhere else is never passed over: an admin says whose it is."""
+        said = self._decided.get("folder")
+        if self.copy.holds_the_code() and said != NEW:
+            if said != SAME:
+                words = f"a repository that orbit made before is in {self.copy.path}, and nobody knows of which project"
+                raise TeamEndsError(words, "folder", now=str(self.copy.path), made=True, found=True)
+            if state.copy and self._id_there() in ("", state.copy):
+                state.copy = self._id
+                self.store.save(state)  # first: killed in between, this is asked once more
+            draft = self.folder / "id.new"
+            draft.unlink(missing_ok=True)
+            write_private(draft, f"{self._id}\n".encode())
+            draft.replace(self.folder / "id")
+            return state
+        self._say(f"{self.folder} belongs to another project: it is put aside")
+        _aside(self.folder)
+        return state
+
+    def _id_there(self) -> str:
+        """Empty when there is none."""
+        try:
+            return (self.folder / "id").read_text().strip()
+        except FileNotFoundError:
+            return ""
 
     def _anew(self, why: str) -> State:
         self._say(f"{why}: it is put aside, and the team begins anew")

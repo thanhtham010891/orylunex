@@ -19,6 +19,8 @@ from orylunex.runner.state import State
 
 LEFT = "its session handed it over and left work that is not committed"
 ASIDE = 60
+SOON = 10
+"""Seconds before a merge that waits for an answer, or work that is not committed, is looked at again."""
 MERGE_WITHIN = 30
 """Seconds: Orylunex holds a task for its merge for a minute."""
 GIVE_BACKS = 3
@@ -37,6 +39,9 @@ class Code:
         self._stopped: dict[int, int] = {}  # by proposal, the task whose merge fails until a person does something
         self._failed = Counter[int]()  # by proposal, how often in a row git or the disk failed
         self._aside: dict[int, float] = {}  # the proposals that could not be merged, and until when
+        # Those that wait for an answer: until when they are not looked at, how many answers there were, the commit.
+        self._waits: dict[int, tuple[float, int, str]] = {}
+        self._left: dict[int, float] = {}  # the tasks with work that is not committed, and until when
         self._out: dict[int, float] = {}  # the tasks whose branch the owner has checked out, and until when
         self._given_back = Counter[str]()  # the commits refused, or in conflict (with what), and how often
         self._unfit: set[str] = set()  # the commits that were given back as nobody may use them
@@ -49,9 +54,12 @@ class Code:
         Gives the tasks that are stuck because of it."""
         stuck = []
         out = {task_id for task_id, until in self._out.items() if until > self._steady()}
+        self._left = {i: until for i, until in self._left.items() if until > self._steady() and i not in at_work}
         for task_id in sorted(self.unreported - at_work - out):
             task = self._state.task(task_id)
             try:
+                if task_id in self._left:  # as it was a moment ago: only the session is tried again
+                    raise UncommittedError
                 self._client.code(task_id, self._places.code_of(task_id, self._home(view, task_id)))
                 self._owner.over(f"out-task:{task_id}")
                 if open_tasks(view).get(task_id, {}).get("assignee") == view["actor"]:
@@ -64,6 +72,7 @@ class Code:
                     ask = task.leftover == "" and worker in _teammates(view)
                     never = ask_for_commit(task_id, worker) if ask else LEFT
                     if not never:
+                        self._left.setdefault(task_id, self._steady() + SOON)
                         continue
                     task.leftover = "left"
                     self._stick(view, task_id, never)
@@ -121,10 +130,14 @@ class Code:
             if self._state.task(task).waited is None:  # asked before a start of the runner, for a merge that is dropped
                 self._owner.forget(task)
         self._stopped = {p: task for p, task in self._stopped.items() if p in agreed}
-        self._aside = {p: until for p, until in self._aside.items() if until > self._steady()}
+        now, answers = self._steady(), self._owner.answers
+        self._aside = {p: until for p, until in self._aside.items() if until > now}
+        self._waits = {p: kept for p, kept in self._waits.items() if kept[0] > now and kept[1] == answers}
         changed = False
         for proposal, merge in agreed.items():
             if proposal in self._aside or merge["task"] in at_work:
+                continue
+            if proposal in self._waits and self._waits[proposal][2] == merge["commit"]:
                 continue
             try:
                 ended = self._merge(**merge)
@@ -137,6 +150,7 @@ class Code:
                     self._stopped[proposal] = merge["task"]
             except WaitsError:
                 self._asked[proposal] = merge["task"]
+                self._waits[proposal] = now + SOON, self._owner.answers, merge["commit"]
                 self._stopped.pop(proposal, None)
             except NotFoundError:
                 changed = True

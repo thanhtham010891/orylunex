@@ -1,6 +1,7 @@
 """Branches, worktrees and guarded files, on real repositories."""
 
 import os
+import shlex
 import shutil
 import time
 
@@ -677,3 +678,75 @@ def test_a_merge_that_took_too_long_moves_nothing(make):
     with pytest.raises(GitError, match="too long"):
         places.merge_into(milestone_branch(40), tip, done, "merge", until=time.time() - 1)
     assert places.repo.commit_of(milestone_branch(40)) == tip and not places.state.merging
+
+
+HOOK = '{"hooks": {"PostToolUse": []}, "env": {"A": "b"}}\n'
+
+
+@pytest.mark.parametrize("folder", [".claude", ".Claude"])
+def test_settings_are_asked_about_however_they_are_spelled(make, repo, folder):
+    commit(repo.path, f"{folder}/settings.json", HOOK)
+    places = make("sandbox = true")
+    with pytest.raises(WaitsError):
+        places.of(work(), ENV)
+    agree(places)
+    places.of(work(), ENV)
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_the_lead_goes_on_without_such_settings_until_they_are_agreed_to(make, repo, tmp_path, linked):
+    if linked:
+        commit(repo.path, "conf/settings.json", HOOK)
+        (repo.path / ".claude").symlink_to("conf")
+        git(repo.path, "add", ".claude")
+        git(repo.path, "commit", "-q", "-m", "a link")
+    else:
+        commit(repo.path, ".claude/settings.json", HOOK)
+    places = make("sandbox = true")
+    lead = Start(PM, LEAD)
+    there = places.of(lead, ENV).tree.path
+    assert not (there / ".claude" / "settings.json").exists() and len(places.state.waiting) == 1
+    if linked:
+        assert (there / "conf" / "settings.json").exists()
+    places.of(lead, ENV)
+    assert len(places.owner.asked) == 1
+    places.owner.answer("no 1")
+    assert not (places.of(lead, ENV).tree.path / ".claude" / "settings.json").exists() and not places.state.waiting
+    places.state.refused.clear()
+    places.of(lead, ENV)
+    agree(places, 2)
+    assert (places.of(lead, ENV).tree.path / ".claude" / "settings.json").read_text() == HOOK
+    places.of(work(), ENV)  # and nobody asks it again for a teammate
+
+
+def test_a_command_for_a_person_works_in_whatever_folder_they_are(make, repo):
+    places = make()
+    tip = merged(places)
+    branch = milestone_branch(40)
+    left = repo.commit_of(branch)
+    git(repo.path, "branch", "-f", branch, "main")
+    places.owner.about = 1
+    with pytest.raises(WaitsError):
+        places.milestone_tip(40)
+    places.owner.answer("no 1")
+    with pytest.raises(StuckError) as said:
+        places.milestone_tip(40)
+    command = str(said.value).partition("left it: git ")[2]
+    git("/", *shlex.split(command))
+    assert tip and repo.commit_of(branch) == left and places.milestone_tip(40) == left
+
+
+def test_what_the_lead_was_to_get_is_asked_no_more_once_it_is_gone(make, repo):
+    commit(repo.path, ".claude/settings.json", HOOK)
+    places = make("sandbox = true")
+    places.of(Start(PM, LEAD), ENV)
+    assert places.state.waiting
+    places.state.base = commit(repo.path, ".claude/settings.json", "{}")
+    places.of(Start(PM, LEAD), ENV)
+    assert not places.state.waiting
+
+
+def test_a_folder_named_as_the_settings_stops_no_lead(make, repo):
+    commit(repo.path, ".claude/settings.json/x", "x\n")
+    places = make("sandbox = true")
+    assert (places.of(Start(PM, LEAD), ENV).tree.path / ".claude" / "settings.json" / "x").exists()

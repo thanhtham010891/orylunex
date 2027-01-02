@@ -1,5 +1,6 @@
 """What goes wrong around the sessions: errors, closed windows, outages, two teams, tasks that go round for ever."""
 
+import errno
 import os
 import signal
 import subprocess
@@ -7,13 +8,15 @@ import threading
 import time
 import urllib.error
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 from runner_world import DEV, DOING, PM, REVIEWER, STEERING, TODO, commit
 
 from orylunex.core.orbit_config import Programs
-from orylunex.runner import choose, loop, processes, runs, session, start
+from orylunex.runner import choose, loop, managed, processes, runs, session, start
 from orylunex.runner import commits as runner_git
+from orylunex.runner.commits import GitError
 from orylunex.runner.ending import TeamEndsError
 from orylunex.runner.processes import signal_group, started_at
 from orylunex.runner.quota import Allowance
@@ -558,3 +561,51 @@ def test_a_proxy_that_gets_no_answer_is_no_answer(monkeypatch):
         return refused.type
 
     assert [answers(code) for code in (502, 504, 503)] == [NoAnswerError, NoAnswerError, UnavailableError]
+
+
+def test_a_full_disk_ends_the_team_with_its_reason(stage, monkeypatch):
+    s = stage({40: [1]})
+    s.plan(dev=["hang"])
+    (left,) = at_work(s, 1)
+    monkeypatch.setattr(loop, "STOP_GRACE", 0.1)
+    monkeypatch.setattr(s.runner, "tick", Mock(side_effect=OSError(errno.ENOSPC, "No space left on device")))
+    s.runner.run()
+    assert (s.runner.failed_code, s.runner.failed) == ("disk", "the disk is full")
+    assert left.run.over and not s.runner.runs.live
+
+
+@pytest.mark.parametrize(
+    ("why", "code"),
+    [
+        (OSError(errno.ENOSPC, "No space left on device"), "disk"),
+        (GitError("git fetch: no"), "unknown"),
+        (OSError(errno.EACCES, "Permission denied"), "unknown"),
+    ],
+)
+def test_an_end_at_the_start_has_its_reason(monkeypatch, why, code):
+    monkeypatch.setattr(managed, "_Managed", Mock(side_effect=why))
+    source, into = os.pipe()
+    os.write(into, b"{}\n")
+    os.close(into)
+    out = Mock(hidden=lambda text: text)
+    assert managed._until_it_ends(source, out, Mock())[0] == code
+
+
+def test_a_disk_that_is_full_at_the_start_of_a_session_sticks_no_task(stage, tmp_path):
+    """Git names the cause before its last line."""
+    s = stage({40: [1, 2]})
+    program = tmp_path / "git"
+    said = "error: unable to write file a.txt: No space left on device\\nfatal: Could not reset index file"
+    program.write_text(f'#!/bin/sh\ncase "$*" in *reset*) printf "{said}\\n" >&2; exit 128;; esac\nexec git "$@"\n')
+    program.chmod(0o755)
+    s.repo.program = str(program)
+    s.runner.run()
+    assert s.runner.failed_code == "disk"
+    assert not any(task.stuck for task in s.state.tasks.values())
+
+
+def test_a_folder_without_room_sticks_no_task_either(stage, monkeypatch):
+    s = stage({40: [1, 2]})
+    monkeypatch.setattr(s.runner.runs, "launch", Mock(side_effect=OSError(errno.ENOSPC, "No space left on device")))
+    s.runner.run()
+    assert s.runner.failed_code == "disk" and not any(task.stuck for task in s.state.tasks.values())

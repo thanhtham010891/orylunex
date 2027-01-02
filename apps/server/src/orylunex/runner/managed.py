@@ -5,10 +5,11 @@ orbits. It gets its configuration and its commands through its input, and says w
 Comes in, first: `begin` with `project`, `number`, `server`, `lead` (`id`, `token`), `text` (the configuration),
 `folders` (where Orylunex keeps its data), `copy` (the id of the copy of the repository), `decided` (workspace.py),
 `answers` (by the key of a question, `true` or `false`), `asked` (the questions that are open: `key`, `title`, `tasks`,
-`waits`) and `socket`. Later: `stop`, `fetch`, `answer` (`key`, `yes`)
-and `may-start` (`id`, `yes`, `why`). The end of the input is a `stop`.
+`waits`), `socket` and `pressed` (whether a person started it just now). Later: `stop`, `fetch`, `answer` (`key`,
+`yes`) and `may-start` (`id`, `yes`, `why`). The end of the input is a `stop`.
 
-Goes out: `state`, `said` (`text`, `who`, `task`, `bad`, `then`, `step`: a line of the log), `asks`, `closed`,
+Goes out: `state`, `said` (`text`, `who`, `task`, and `bad`, `then` or `step`, `failed`,
+`how`: a line of the log), `asks`, `closed`,
 `may-start` (`id`), `gives-back`, and `ended` last, with a fixed `code`."""
 
 import json
@@ -31,7 +32,7 @@ from orylunex.runner import start
 from orylunex.runner.carried import Carried
 from orylunex.runner.commits import GitError
 from orylunex.runner.copy import Fetch, Follower
-from orylunex.runner.ending import TeamEndsError
+from orylunex.runner.ending import TeamEndsError, unforeseen
 from orylunex.runner.gate import Gate
 from orylunex.runner.leftover import end_leftovers
 from orylunex.runner.loop import Runner
@@ -74,11 +75,11 @@ def _until_it_ends(source: int, out: Out, stopper: Stopper) -> tuple[str, str, d
         return exc.kind, str(exc), exc.about
     except OldStateError as exc:
         return "state", str(exc), {}
-    except (InvalidError, GitError) as exc:
-        return "unknown", str(exc), {}
     except Exception as exc:
+        if isinstance(exc, InvalidError | GitError):
+            return "unknown", str(exc), {}
         sys.stderr.write(out.hidden(traceback.format_exc()))
-        return "unknown", f"orbit stopped on an error it does not know ({type(exc).__name__})", {}
+        return *unforeseen(exc), {}
     return code, why, {}
 
 
@@ -105,7 +106,7 @@ class _Managed:
     def _take(self, said: dict[str, Any]) -> None:
         """From the thread that reads the input."""
         kind = said.get("kind")
-        if kind in ("stop", "cancel"):
+        if kind == "stop":
             self._stopper.ask()
         elif kind == "may-start":
             self._gate.answered(int(said.get("id", 0)), yes=said.get("yes") is True, why=str(said.get("why", "")))
@@ -160,6 +161,8 @@ class _Managed:
 
     def _work(self, team: Team, store: Store, carried: Carried, claude: str, version: str) -> tuple[str, str]:
         state, unreadable = carried.load()
+        if self._begin.get("pressed") is True and state.service:
+            state.service["after"] = 0  # whoever pressed Start wants it tried now
         given = {str(k): v is True for k, v in self._begin.get("answers", {}).items()}
         owner = Reports(state, self._out, given, lambda: store.save(state))
         if unreadable:
@@ -277,6 +280,9 @@ class _OnTheWeb(Outside):
             runner.owner.once(f"the new commits of the base branch: {exc}", "base", bad=True)
         else:
             runner.owner.over("base")
+            own = sorted(runner.repo.repositories(runner.state.base))
+            words = f"the files of {', '.join(own)} are not there for the team: orbit reads no submodules"
+            runner.owner.stands(words if own else "", "submodules")
 
     def heard(self, runner: Runner, kind: str, value: str) -> bool:
         if kind == "fetch":

@@ -31,7 +31,11 @@ export function ProjectOverviewPage() {
 
   return (
     <>
-      <PageHeader title="Overview" crumbs={projectCrumbs(p, "Overview")} actions={<AddTaskButton project={id} />} />
+      <PageHeader
+        title="Overview"
+        crumbs={projectCrumbs(p, { label: "Overview" })}
+        actions={<AddTaskButton project={id} />}
+      />
       {p.agents_paused_at !== null && (
         <p
           role="status"

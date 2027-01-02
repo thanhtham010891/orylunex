@@ -3,7 +3,6 @@ that takes the place of the database."""
 
 import re
 import sqlite3
-from collections.abc import Mapping
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -65,14 +64,23 @@ def facts_of_copy(path: Path) -> CopyFacts | None:
                 newest=datetime.fromisoformat(newest[0]) if newest else None,
                 files={StoredFile(*row[:3]): f"{row[3]} of task {row[4]}" for row in files},
                 last_ids=dict(conn.execute("SELECT name, seq FROM sqlite_sequence").fetchall()),
+                copies=_copies(conn),
             )
     except (OSError, ValueError, sqlite3.Error):
         return None
 
 
-def make_ready(copy: Database, now: datetime, last_ids: Mapping[str, int]) -> None:
-    """Changes a copy that takes the place of a database whose tables gave `last_ids`. It may have an older schema, so
-    some tables may not be there."""
+def _copies(conn: sqlite3.Connection) -> dict[tuple[str, int], str]:
+    """Nothing of a schema without orbits."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'orbits'").fetchone():
+        return {}
+    found = conn.execute("SELECT cookie, project_id, copy FROM org, orbits").fetchall()
+    return {(str(mark), project): copy for mark, project, copy in found}
+
+
+def make_ready(copy: Database, now: datetime, before: CopyFacts | None) -> None:
+    """Changes a copy that takes the place of the database `before`. It may have an older schema, so some tables may not
+    be there."""
     at = utc_iso(now)
     with copy.transaction() as conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
@@ -81,6 +89,14 @@ def make_ready(copy: Database, now: datetime, last_ids: Mapping[str, int]) -> No
             conn.execute(f"DELETE FROM {name}")
         if "orbits" in tables:  # nobody pressed Start on what comes back
             conn.execute("UPDATE orbits SET wanted = 0, reason = 'restored', about = '{}' WHERE wanted = 1")
+        if "orbits" in tables and before:
+            # Else an orbit does not know its own folder any more, with the code that is only there.
+            conn.executemany(
+                "INSERT INTO orbits (project_id, copy, wanted, text, version, changed_at)"
+                " SELECT p.id, ?, 0, '', 0, ? FROM projects p, org WHERE org.cookie = ? AND p.id = ?"
+                " ON CONFLICT (project_id) DO UPDATE SET copy = excluded.copy",
+                [(name, at, *of) for of, name in before.copies.items()],
+            )
         if "orbit_questions" in tables:  # its repository went on since, and the team asks again
             conn.execute("DELETE FROM orbit_questions WHERE settled = 0")
         if "links" in tables:
@@ -89,7 +105,7 @@ def make_ready(copy: Database, now: datetime, last_ids: Mapping[str, int]) -> No
         for name in ("tasks", "schedules"):
             conn.execute(f"UPDATE {name} SET deleted_at = ? WHERE deleted_at IS NOT NULL", (at,))
         # Else a new task gets the number of one that is gone, and an agent goes on with that one's branch.
-        for name, last in last_ids.items():
+        for name, last in (before.last_ids if before else {}).items():
             if name in tables:
                 done = conn.execute("UPDATE sqlite_sequence SET seq = max(seq, ?) WHERE name = ?", (last, name))
                 if not done.rowcount:

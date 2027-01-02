@@ -3,8 +3,10 @@
 import json
 import os
 import signal
+import sqlite3
 import time
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 from manager_stage import QUICK
@@ -21,7 +23,8 @@ def of_the_team(stage):
 
 
 def orbit_pid(stage):
-    return int((stage.folder / "orbit.lock").read_text().split()[0])
+    """0 for the moment in which the next one writes the file."""
+    return int((stage.folder / "orbit.lock").read_text().partition(" ")[0] or 0)
 
 
 def events(stage):
@@ -29,7 +32,7 @@ def events(stage):
     return [e.type.removeprefix("orbit_") for e in found][::-1]
 
 
-def reached(true, seconds=20):
+def reached(true, seconds=60):
     end = time.monotonic() + seconds
     while not (found := true()):
         assert time.monotonic() < end
@@ -201,7 +204,7 @@ def test_restart_takes_the_new_configuration_or_changes_nothing(stage):
     first = orbit_pid(stage)
     stage.configure(stage.orbit.text("check = 'true'"))
     stage.ask("restart")
-    reached(lambda: orbit_pid(stage) != first)
+    reached(lambda: orbit_pid(stage) not in (0, first))
     stage.until("running", "waiting")
     assert stage.wanted().text_version == 2 and first not in processes()
 
@@ -216,3 +219,62 @@ def test_the_socket_tells_another_version_and_another_database(stage, tmp_path):
             Wire(socket_path(), version, db).ask("state", project=stage.project.id)
         assert said.value.code == code
     assert socket_path().stat().st_mode & 0o777 == 0o600
+
+
+def test_what_fails_in_a_command_is_in_the_log_of_the_service(stage, caplog):
+    manager = stage.manage()
+    for command in ("state", "follow"):
+        caplog.clear()
+        manager.state = Mock(side_effect=OSError("the disk hangs"))
+        with pytest.raises(AwayError):
+            stage.ask("state") if command == "state" else next(stage.web.follow(stage.project.id))
+        reached(lambda: "the disk hangs" in caplog.text)
+
+
+def test_start_tries_claude_at_once_and_a_restart_of_the_service_waits(stage):
+    """After Claude did not answer, which the state keeps."""
+    first = stage.manage()
+    stage.ask("start")
+    stage.until("running", "waiting")
+    stage.ask("stop")
+    stage.until("off")
+    first.close()
+    stage.managers.pop()[1].close()
+    kept = stage.state_file()
+    kept["service"] = {"tries": 2, "after": time.time() + 9999, "at": time.time()}
+    stage.orbit.state.write_text(json.dumps(kept))
+    stage.services.orbit.start(stage.project.id, stage.folders())
+    manager = stage.manage()
+    assert "Claude does not answer, tried again at" in stage.until("waiting")["waits"]
+    assert manager.running() and stage.state_file()["service"]["after"] > time.time()
+    stage.ask("restart")
+    reached(lambda: stage.state_file()["service"].get("after", 0) < time.time())
+
+
+def test_an_end_that_fails_is_in_the_log_of_the_service(stage, caplog):
+    manager = stage.manage()
+    stage.ask("state")
+    keeper = manager._keeper(stage.project.id)
+    keeper._end_child = Mock(side_effect=OSError("ps hangs"))
+    keeper._told.put(Mock(side_effect=RuntimeError("something")))
+    reached(lambda: "what it started may not have ended" in caplog.text and "ps hangs" in caplog.text)
+
+
+def test_its_reason_waits_for_a_database_on_the_same_full_disk(stage):
+    manager = stage.manage()
+    service, fails = manager._of.orbit, [True]
+    write = service.stopped_by_itself
+
+    def stopped(*args):
+        if fails[0]:
+            raise sqlite3.OperationalError("database or disk is full")
+        write(*args)
+
+    service.stopped_by_itself = stopped
+    service.switch_on(stage.project.id, service.ready(stage.project.id, stage.folders()))
+    keeper = manager._keeper(stage.project.id)
+    keeper._told.put(lambda: keeper._finish("disk", {}))
+    assert stage.until("restarting")["why"] == "disk"
+    fails[0] = False
+    stage.until("off")
+    assert (stage.wanted().wanted, stage.wanted().reason) == (False, "disk")

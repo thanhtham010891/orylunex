@@ -37,6 +37,7 @@ const Path = ({ children }: { children: string }) => (
 
 /** Orbit made the repository, or is to go on without the one that was named; `gone`: what it made is not there. */
 function OwnRepository({ orbit, busy, onStart }: Props) {
+  if (orbit.about.found === true) return <FoundRepository orbit={orbit} busy={busy} onStart={onStart} />;
   const gone = orbit.about.gone === true;
   const was = textOf(orbit.about.was);
   if (gone && was !== textOf(orbit.about.now))
@@ -73,6 +74,28 @@ function OwnRepository({ orbit, busy, onStart }: Props) {
         </button>
       </div>
       <p className="text-xs text-muted">When the team begins anew, what is left of the old one is kept aside.</p>
+    </Box>
+  );
+}
+
+/** One that orbit made is there, and no project is known to be the one it was made for. */
+function FoundRepository({ orbit, busy, onStart }: Props) {
+  return (
+    <Box>
+      <p>
+        In <Path>{textOf(orbit.about.now)}</Path> is a repository that orbit made before, and its code may be nowhere
+        else. Orylunex does not know any more whether this project made it, which happens after a backup was restored.
+        Go on with this code, or begin anew?
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn" disabled={busy} onClick={() => onStart({ folder: "same" })}>
+          Go on with this code
+        </button>
+        <button type="button" className="btn" disabled={busy} onClick={() => onStart({ folder: "new" })}>
+          Begin anew
+        </button>
+      </div>
+      <p className="text-xs text-muted">When the team begins anew, this repository is kept aside, not deleted.</p>
     </Box>
   );
 }

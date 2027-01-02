@@ -165,7 +165,9 @@ def test_a_database_nobody_can_write_in_leaves_no_run_without_a_log(stage, monke
     reached(lambda: stage.wanted().reason)
     reached(lambda: any(x["text"].startswith("stopped: ") for x in lines(stage)))
     assert not broken and len(kept(stage)) == 1
-    assert any("started again in" in x.get("then", "") for x in lines(stage)) and "nowhere" in lines(stage)[-1]["text"]
+    # Its reason is written down later, and nothing starts again for that.
+    assert not any("started again in" in x.get("then", "") for x in lines(stage))
+    assert "nowhere" in lines(stage)[-1]["text"] and stage.wanted().reason == "base"
 
 
 def test_what_goes_wrong_before_a_run_is_in_it(tmp_path):

@@ -1,5 +1,5 @@
 /** What other features and pages may use from tasks. */
-export { ColorDot, PriorityChip, ProjectChip, StatusChip, TagChip } from "./Chips";
+export { ColorDot, PriorityChip, ProjectChip, ProjectName, StatusChip, TagChip } from "./Chips";
 export { PriorityField } from "./form/PriorityField";
 export { TagsField } from "./form/TagsField";
 export { MilestoneProgress } from "./detail/MilestoneProgress";

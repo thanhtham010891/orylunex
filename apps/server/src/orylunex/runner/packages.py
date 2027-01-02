@@ -127,7 +127,7 @@ def lock_changes(before: str, after: str, name: str = "") -> list[str]:
     read = _json_sources if name in JSON_LOCKS else _pnpm_sources if name == "pnpm-lock.yaml" else _text_sources
     try:
         known = set(read(before)) if before else set()
-        return list(dict.fromkeys(line[:300] for line in read(after) if line not in known))
+        return list(dict.fromkeys(line for line in read(after) if line not in known))
     except (ValueError, RecursionError):
         return [UNREADABLE]
 

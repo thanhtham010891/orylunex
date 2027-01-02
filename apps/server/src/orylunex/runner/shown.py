@@ -44,6 +44,7 @@ class Shown:
         if of == self._of:
             return
         base = repo.commit_of(branch) or ""
+        there = repo.branches(f"{PREFIX}/*")
         left = [m for m in finished if runner.runs.places.base.unmerged(m)]
         said = {
             "branch": branch,
@@ -53,8 +54,8 @@ class Shown:
             "made": runner.team.made,
             "repository": str(runner.team.repository),
             "milestones": [self._milestone(runner, m, base) | _held(held.get(m, Held(""))) for m in left],
-            "merged": [m for m in finished if m not in left and repo.commit_of(milestone_branch(m))],
-            "tasks": [i for i in begun if repo.commit_of(task_branch(i))],
+            "merged": [m for m in finished if m not in left and milestone_branch(m) in there],
+            "tasks": [i for i in begun if task_branch(i) in there],
         }
         draft = self._file.with_suffix(".tmp")
         draft.unlink(missing_ok=True)

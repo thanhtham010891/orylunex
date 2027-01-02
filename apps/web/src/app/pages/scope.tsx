@@ -1,7 +1,7 @@
 import { useProjects } from "../../features/projects";
+import { ProjectName } from "../../features/tasks";
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { useProjectParam } from "../../shared/lib/projectParam";
-import { projectCrumbs } from "./crumbs";
 
 /**
  * The scope of a view from the address (`?project=`): one project, or Home without it. The page's breadcrumbs lead to
@@ -13,8 +13,9 @@ export function useScope(view: string) {
   const found = projects.find((p) => p.id === project);
   const name = project === "none" ? "Home" : (found?.name ?? `Project #${project}`);
   useDocumentTitle(`${view} · ${name}`);
-  const crumbs = found
-    ? projectCrumbs(found, view)
-    : [{ label: name, to: project === "none" ? "/" : `/projects/${project}` }, { label: view }];
+  const crumbs = [
+    { label: found ? <ProjectName project={found} /> : name, to: project === "none" ? "/" : `/projects/${project}` },
+    { label: view },
+  ];
   return { project, crumbs };
 }

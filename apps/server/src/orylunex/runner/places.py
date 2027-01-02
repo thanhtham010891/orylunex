@@ -75,7 +75,7 @@ class Places:
             old = ours or self.state.base
             title = f"{branch} is at {tip[:10]}, where the team did not leave it: go on from there"
             shown = f"git log {old[:10]}..{tip[:10]}"
-            back = f"Put {branch} back where you want it"
+            back = f"Put {branch} back where the team left it: {self.repo.advised('branch', '-f', branch, old)}"
             if not self._ask(
                 f"tip:{branch}:{tip}", title, shown, back, lambda: between(self.repo, old, tip, gone=True)
             ):
@@ -99,7 +99,7 @@ class Places:
                 f"lost:{branch}:{lost}",
                 title,
                 f"its last commit: {lost}",
-                f"Make it again: git branch {branch} {lost}",
+                f"Make it again: {self.repo.advised('branch', branch, lost)}",
                 lambda: between(self.repo, state.base, lost),
             ):
                 raise WaitsError
@@ -286,7 +286,22 @@ class Places:
             self.repo.clear_ignored(tree)
             if current == self.state.base or not self.look.differences(tree, current):
                 break
+        met = [c.digest for c in guard.take_out_unheld(tree, self.team, self._agreed_outside)]
+        asked = self.owner.questions.items()  # one of no task, and with no kind, was asked here
+        self.owner.withdraw("", *(d for d, q in asked if d in met or q.tasks or ":" in d))
         return Place(tree, None, current)
+
+    def _agreed_outside(self, change: guard.Change) -> bool:
+        """Of settings the lead is to work with. It goes on without them while an admin is asked, and after a no."""
+        if self.owner.is_to_undo(change.digest):
+            return False
+        base, title = self.state.base, guard.title("the repository", change)
+        there = change.path in self.repo.files(base)  # else it is behind a link
+        more = partial(guard.material, change, self.repo.advised("show", f"{base}:{change.path}") if there else "")
+        try:
+            return self.owner.agrees(change.digest, title, guard.shown(change), more=more)
+        except SaidNoError:
+            return False
 
     # ---------------- before a merge ----------------
 
@@ -409,7 +424,8 @@ class Places:
     def _undo(self, tree: Worktree, tip: str, change: guard.Change) -> str:
         self.owner.told(change.digest)
         if change.what == guard.FROM_ELSEWHERE:
-            return f"{change.path} {change.what}: {change.after.splitlines()[0]} (nothing is installed until it is out)"
+            first = change.after.splitlines()[0][:300]  # a prompt is an argument, which has a longest length
+            return f"{change.path} {change.what}: {first} (nothing is installed until it is out)"
         self.repo.undo(tree, change.path, self.repo.merge_base(tip, self.state.base) or self.state.base)
         return f"the change of {change.path}, which was put back as it was"
 
