@@ -1,11 +1,14 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Link } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeApi, renderApp } from "../../shared/test/render";
 import { makeTask } from "../tasks/testing";
+import type { Recorder } from "./CommentBox";
 import { TaskHistory } from "./TaskHistory";
 
 const at = { task_id: 1, created_at: "2026-12-10T00:00:00+00:00", via: "assistant" };
+
+afterEach(() => void vi.useRealTimers());
 
 describe("TaskHistory", () => {
   it("previews a comment in markdown, and offers the tasks a # names", async () => {
@@ -75,6 +78,37 @@ describe("TaskHistory", () => {
     fireEvent.change(screen.getByLabelText("Comment"), { target: { value: " " } });
     fireEvent.click(screen.getByRole("link", { name: "Activity" }));
     expect((await screen.findByTestId("landed")).textContent).toBe("/activity");
+  });
+
+  it("takes what is recorded at the caret, and sends nothing meanwhile", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const calls = fakeApi({ "GET /api/tasks/1/history": () => ({ total: 0, body: [] }) });
+    let box: Parameters<Recorder>[0] | undefined;
+    const recorder: Recorder = (given) => {
+      box = given;
+      return <p>Records</p>;
+    };
+    renderApp(<TaskHistory task={{ id: 1 }} recorder={recorder} />);
+    expect(screen.getByText("Records")).toBeTruthy();
+    const comment = screen.getByLabelText<HTMLTextAreaElement>("Comment");
+    fireEvent.change(comment, { target: { value: "Before\n\nafter" } });
+    comment.setSelectionRange(6, 6);
+    act(() => box?.onBusy(true));
+    fireEvent.keyDown(comment, { key: "Enter", ctrlKey: true });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Comment" }).disabled).toBe(true);
+    const said = box?.write("Said");
+    expect(comment.value).toBe("Before\n\nafter"); // somebody is typing
+    vi.advanceTimersByTime(1_000);
+    await act(async () => said);
+    expect(comment.value).toBe("Before\n\nSaid\n\nafter");
+    expect(document.activeElement).toBe(comment);
+    comment.setSelectionRange(0, 0);
+    vi.advanceTimersByTime(1_000);
+    screen.getByText("Conversation").focus(); // elsewhere: the focus stays there
+    await act(async () => box?.write("First")); // after the line of the caret, which stays whole
+    expect(comment.value).toBe("Before\n\nFirst\n\nSaid\n\nafter");
+    expect(document.activeElement).toBe(screen.getByText("Conversation"));
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
   it("shows a task a comment names as that task, all of them read at once", async () => {
@@ -173,7 +207,7 @@ describe("TaskHistory", () => {
       "POST /api/tasks/1/comments": () => ({ status: 404, body: { detail: "Task 1 not found" } }),
     });
     renderApp(<TaskHistory task={{ id: 1 }} />);
-    expect(screen.getByText(/ 0\/50,000/)).toBeTruthy();
+    expect(screen.getByText(/^0\/50,000/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "x".repeat(50_001) } });
     expect(screen.getByText(/At most 50,000 characters: remove 1/)).toBeTruthy();
     expect(screen.getByText(/50,001\/50,000/)).toBeTruthy();

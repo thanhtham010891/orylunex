@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { describeError } from "../../shared/api/errors";
-import { formatBytes } from "../../shared/lib/format";
 import { focusIfLost } from "../../shared/lib/focus";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { Section } from "../../shared/ui/Section";
 import { FormAlert } from "../../shared/ui/FormFields";
 import { useUnsavedGuard } from "../../shared/ui/useUnsavedGuard";
 import { type Attachment, fileHref, useAttachmentContent, useUploads } from "../attachments";
-import { type Speech, useSpeech } from "./api";
+import { type Speech, useInstalledSpeech } from "./api";
 import { SpeechProblem } from "./problem";
 import { recognize } from "./recognizer";
-import { SoFar } from "./SoFar";
+import { Reading } from "./Reading";
 import { TERMS } from "./terms";
 
 /** `share`: how much is done, from 0 to 1; null while what it needs is loaded. A `written` text with one stopped there. */
@@ -47,10 +46,7 @@ interface Props {
 /** Turns a recording of a task into text, to correct and to save as a file of the task, which agents can read. Nothing
  * is shown while speech is off. */
 export function SpeechToText(props: Props) {
-  const { data } = useSpeech();
-  // Once it is there, it stays: it may hold a text that is not saved.
-  const [speech, setSpeech] = useState<Speech>();
-  if (data?.languages.length && data !== speech) setSpeech(data);
+  const speech = useInstalledSpeech();
   return speech ? <Panel {...props} speech={speech} /> : null;
 }
 
@@ -150,32 +146,8 @@ function Panel({ recording, names, speech }: Props & { speech: Speech }) {
             </div>
           )}
           {state.step === "running" && (
-            <div className="flex items-center gap-3">
-              <div className="min-w-0 flex-1 text-[13px] text-fg-2">
-                {state.share === null ? (
-                  <p>Getting ready… The first time, this loads about {formatBytes(largest)}.</p>
-                ) : (
-                  <>
-                    <p>Turning into text… {Math.round(state.share * 100)}%</p>
-                    <div
-                      role="progressbar"
-                      aria-label="Turning into text"
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={Math.round(state.share * 100)}
-                      className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3"
-                    >
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${state.share * 100}%` }} />
-                    </div>
-                  </>
-                )}
-              </div>
-              <button type="button" ref={focusIfLost} className="btn" onClick={cancel}>
-                {state.text ? "Stop" : "Cancel"}
-              </button>
-            </div>
+            <Reading share={state.share} text={state.text} loads={largest} onStop={cancel} />
           )}
-          {state.step === "running" && state.text && <SoFar text={state.text} />}
           {state.step === "written" && (
             <>
               <textarea

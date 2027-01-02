@@ -109,6 +109,12 @@ const PATHS = {
   moon: <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" />,
   diamond: <path d="M12 2.5l9.5 9.5-9.5 9.5L2.5 12z" />,
   pause: <path d="M9 5v14M15 5v14" />,
+  mic: (
+    <>
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 11a7 7 0 0014 0M12 18v4" />
+    </>
+  ),
   play: <path d="M7 4.5v15l12-7.5z" />,
   skip: <path d="M5 4.5l10 7.5-10 7.5zM19 5v14" />,
   message: <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />,

@@ -9,7 +9,7 @@ import { Avatar } from "../../shared/ui/Avatar";
 import { Collapsible } from "../../shared/ui/Collapsible";
 import type { Task } from "../tasks";
 import { useTaskHistory } from "./api";
-import { CommentBox } from "./CommentBox";
+import { CommentBox, type Recorder } from "./CommentBox";
 import type { Told } from "./describe";
 import { type FilesOf, useDescribeWithTasks } from "./describeWithTasks";
 import { type Entry, entriesOf } from "./entries";
@@ -18,18 +18,20 @@ import type { TaskEvent } from "./types";
 /**
  * The history of a task, newest first: what the people and the agents said, and between that, small, who had it and how
  * far it was. Each other edit shows with "All changes". `files`: those of the task, which a comment can name and show.
- * `agents`: the ids of those it can call. A link to `#comments` or `#activity` scrolls to it, the second with all changes.
+ * `agents`: the ids of those it can call. `recorder`: what records a comment. A link to `#comments` or `#activity` scrolls to it, the second with all changes.
  */
 export function TaskHistory({
   task,
   files,
   filesOf,
   agents,
+  recorder,
 }: {
   task: Pick<Task, "id">;
   files?: TextFiles;
   filesOf?: FilesOf;
   agents?: number[];
+  recorder?: Recorder;
 }) {
   const { hash, key } = useLocation();
   const [from, setFrom] = useState("");
@@ -69,7 +71,7 @@ export function TaskHistory({
           {choice("All changes", true)}
         </div>
       </div>
-      <CommentBox taskId={task.id} files={files} agents={agents} />
+      <CommentBox taskId={task.id} files={files} agents={agents} recorder={recorder} />
       {isLoading && <div className="skeleton h-16" />}
       {error && <p className="text-danger">Could not load the history. {describeError(error)}</p>}
       <ol className="mt-5 grid grid-cols-[minmax(0,1fr)]">
