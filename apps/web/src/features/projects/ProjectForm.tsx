@@ -92,7 +92,7 @@ export function ProjectForm({ project }: { project: Project | null }) {
         noValidate
         aria-label={editing ? "Project settings" : "New project"}
         onSubmit={(e) => void onSubmit(e)}
-        className="card grid gap-5 p-6"
+        className="card grid gap-5 px-4 py-5"
       >
         <FormAlert message={form.error} />
 

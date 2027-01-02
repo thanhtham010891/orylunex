@@ -13,7 +13,7 @@ const holidayDay = ({ date, yearly }: Holiday) =>
 
 function Row({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className="grid gap-1 px-6 py-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
+    <div className="grid gap-1 px-4 py-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-4">
       <dt className="text-[13px] font-medium text-fg-2">{name}</dt>
       <dd className="min-w-0 text-sm break-words">{children}</dd>
     </div>

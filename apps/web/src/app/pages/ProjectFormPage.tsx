@@ -13,8 +13,7 @@ export function NewProjectPage() {
   useDocumentTitle("New project");
   return (
     <>
-      <BackLink to="/">Back</BackLink>
-      <PageHeader title="New project" />
+      <PageHeader title="New project" back={<BackLink to="/">Back</BackLink>} />
       <ProjectForm project={null} />
     </>
   );

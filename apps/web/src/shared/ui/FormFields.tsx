@@ -64,7 +64,7 @@ export function Field({
 
 export function FormActions({ children }: { children: ReactNode }) {
   return (
-    <div className="-mx-6 -mb-6 flex justify-end gap-2 rounded-b-xl border-t border-line bg-surface-2/50 px-6 py-3">
+    <div className="-mx-4 -mb-5 flex justify-end gap-2 rounded-b-xl border-t border-line bg-surface-2/50 px-4 py-3">
       {children}
     </div>
   );

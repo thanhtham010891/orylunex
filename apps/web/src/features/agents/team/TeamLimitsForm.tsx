@@ -62,7 +62,7 @@ export function TeamLimitsForm({ team, project }: { team: Team; project: number 
   }
 
   return (
-    <form noValidate onSubmit={submit} aria-label="Limits of the team" className="grid gap-3 p-6">
+    <form noValidate onSubmit={submit} aria-label="Limits of the team" className="grid gap-3 px-4 py-5">
       <div className="flex flex-wrap gap-x-8 gap-y-4">
         <div className="grid gap-1.5">
           <label htmlFor={id} className="label">

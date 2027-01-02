@@ -213,6 +213,10 @@
   .md > :first-child {
     margin-top: 0;
   }
+  /* Longer lines are hard to follow. */
+  .md > :not(.md-table, pre) {
+    max-width: 860px;
+  }
   .md > :last-child {
     margin-bottom: 0;
   }

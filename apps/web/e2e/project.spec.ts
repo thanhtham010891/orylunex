@@ -7,7 +7,7 @@ test("deleting a project says so and goes to Home", async ({ page }) => {
   await page.goto("/projects/new");
   await page.getByRole("form", { name: "New project" }).getByLabel(/^Name/).fill(name);
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name })).toBeVisible();
   const views = page.getByRole("navigation", { name: "Projects" });
   await views.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();

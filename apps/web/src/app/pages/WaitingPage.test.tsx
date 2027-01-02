@@ -23,9 +23,13 @@ function open(waiting: () => ReturnType<typeof makeProposal>[], routes: Routes =
   return calls;
 }
 const button = (name: string) => screen.findByRole<HTMLButtonElement>("button", { name });
-const rows = () => within(screen.getByRole("list", { name: "What waits" })).getAllByRole("button");
-/** Opens what stands there in the list. */
-const pick = (place: number) => fireEvent.click(rows()[place - 1] as HTMLElement);
+const rows = () =>
+  [...screen.getByRole("list", { name: "What waits" }).children].map((card) => card.querySelector("button") as Element);
+/** Opens what stands there in the list, and closes the others. */
+const pick = (place: number) =>
+  rows().forEach((row, i) => {
+    if ((row.getAttribute("aria-expanded") === "true") !== (i === place - 1)) fireEvent.click(row);
+  });
 
 describe("the proposals on Waiting for you", () => {
   it("show what a plan would make and what it comes to, and make it once approved", async () => {
@@ -75,7 +79,7 @@ describe("the proposals on Waiting for you", () => {
     expect(misfits.textContent).toMatch(
       /^Search works starts .*22.*, but waits for Index the pages, due .*23.*and 2 more$/,
     );
-    expect(screen.queryByText("Nothing waits for you")).toBeNull();
+    expect(screen.queryByText(/^Nothing waits/)).toBeNull();
     expect(calls.find((c) => c.path === "/api/proposals")?.search.toString()).toBe("project=3&person=true");
 
     fireEvent.click(await button("Approve"));
@@ -339,7 +343,7 @@ describe("the proposals on Waiting for you", () => {
   it("are not asked for in Home, which has no agents; one that cannot be read says so", async () => {
     const calls = fakeApi({ "GET /api/projects": () => [], "GET /api/questions": () => ({ body: [], total: 0 }) });
     const { unmount } = renderApp(<WaitingPage />, { route: "/waiting" });
-    expect(await screen.findByText("Nothing waits for you")).toBeTruthy();
+    expect(await screen.findByText("Nothing waits here")).toBeTruthy();
     expect(calls.some((c) => c.path === "/api/proposals")).toBe(false);
     unmount();
     open(() => [makeProposal()], { "GET /api/proposals/1": () => ({ status: 500, body: {} }) });
@@ -357,7 +361,7 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
   const changes = (id: number) => [makeChange({ act: "trash", task: id + 10, title: `M${id}` })];
   const name = (id: number) => `lead-bot proposes to move tasks to the trash: #${id + 10} M${id}`;
   const card = (id: number) => screen.getByRole("article", { name: name(id) });
-  const order = () => rows().map((row) => /Why (\d)$/.exec(row.textContent)?.[1]);
+  const order = () => rows().map((row) => /Why (\d)/.exec(row.textContent)?.[1]);
   const approve = (id: number) => within(card(id)).getByRole<HTMLButtonElement>("button", { name: "Approve" });
   const refresh = (client: QueryClient) => act(() => client.invalidateQueries({ queryKey: keys.proposals }));
 
@@ -532,7 +536,7 @@ describe("the proposals on Waiting for you, while others decide and propose", ()
     await ready(1);
     onlineManager.setOnline(false);
     fireEvent.click(approve(1));
-    expect(await screen.findByText(/^Could not reach the server/)).toBeTruthy();
+    expect(await screen.findByText(/^Could not approve. Could not reach the server/)).toBeTruthy();
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
 
@@ -616,13 +620,13 @@ describe("the tasks agents are stuck on", () => {
       "GET /api/team/stuck": () => [stuck(), stuck({ task: { id: 8, title: "Test it" }, reason: null })],
     });
     const first = await screen.findByRole("article", { name: "Build the search" });
-    expect(first.textContent).toMatch(/^ann\.web is stuck on #7, .*The setup command .* fails\./);
+    expect(first.textContent).toMatch(/ann\.web is stuck on #7, .*The setup command .* fails\./);
     expect(within(first).getByRole("link", { name: "Open the task" }).getAttribute("href")).toBe("/tasks/7#comments");
     pick(2);
     expect(screen.getByRole("article", { name: "Test it" }).textContent).toContain(
       "Write a comment on the task, or change it, and they try again.",
     );
-    expect(screen.queryByText("Nothing waits for you")).toBeNull();
+    expect(screen.queryByText(/^Nothing waits/)).toBeNull();
     expect(calls.find((c) => c.path === "/api/team/stuck")?.search.toString()).toBe("project=3");
   });
 
@@ -649,6 +653,6 @@ describe("the tasks agents are stuck on", () => {
   it("say so when they cannot be read, and not that nothing waits", async () => {
     open(() => [], { "GET /api/team/stuck": () => ({ status: 500, body: { detail: "No" } }) });
     expect(await screen.findByText("Something went wrong")).toBeTruthy();
-    expect(screen.queryByText("Nothing waits for you")).toBeNull();
+    expect(screen.queryByText(/^Nothing waits/)).toBeNull();
   });
 });

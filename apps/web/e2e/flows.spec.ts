@@ -54,7 +54,7 @@ test("saving over someone else's change asks which values to keep", async ({ pag
   const dialog = page.getByRole("dialog", { name: "This project was changed by someone else" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Keep my changes" }).click();
-  await expect(page.getByRole("heading", { name: mine, level: 1 })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText(mine);
   const saved = (await (await request.get(`/api/projects/${id}`)).json()) as { name: string; version: number };
   expect(saved).toMatchObject({ name: mine, version: 3 });
 });

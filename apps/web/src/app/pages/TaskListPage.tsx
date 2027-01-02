@@ -7,7 +7,6 @@ import { type Project, useListedProject } from "../../features/projects";
 import {
   AddTaskButton,
   newTaskHref,
-  ColorDot,
   type DueMove,
   OverdueLink,
   TaskViews,
@@ -18,6 +17,7 @@ import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { blockingError } from "../../shared/api/refresh";
 import { PageHeader, QueryError, SkeletonList } from "../../shared/ui/Feedback";
 import { CalendarView, TimelineView } from "../lazyPages";
+import { projectCrumbs } from "./crumbs";
 
 type Scope = { kind: "all" } | { kind: "home" } | { kind: "project"; project: Project };
 
@@ -45,12 +45,8 @@ function TaskListView({ scope }: { scope: Scope }) {
   return (
     <>
       <PageHeader
-        title={
-          <>
-            {project && <ColorDot color={project.color} className="relative -top-0.5 mr-2.5 size-3 align-middle" />}
-            {heading.title}
-          </>
-        }
+        title={project ? "Tasks" : heading.title}
+        crumbs={project ? projectCrumbs(project, "Tasks") : undefined}
         subtitle={heading.subtitle}
         // Changing or deleting a project is on its own page.
         actions={<AddTaskButton project={project?.id} />}
@@ -66,16 +62,7 @@ function TaskListView({ scope }: { scope: Scope }) {
           <CalendarView project={filter} holidays={holidays} onDueMoved={(task, move) => setMoved({ task, move })} />
         </Suspense>
       ) : (
-        // The board uses the whole width. On a wider list, a title and its due date are too far apart to be read as a row.
-        <div className={view === "list" ? "max-w-[1400px]" : undefined}>
-          <TaskViews
-            project={filter}
-            statuses={project?.statuses}
-            newTaskHref={addHref}
-            where={heading.where}
-            me={me}
-          />
-        </div>
+        <TaskViews project={filter} statuses={project?.statuses} newTaskHref={addHref} where={heading.where} me={me} />
       )}
       {moved && <ShiftFollowers task={moved.task} move={moved.move} onDone={() => setMoved(null)} />}
     </>

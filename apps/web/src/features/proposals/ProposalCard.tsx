@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { blockingError } from "../../shared/api/refresh";
 import { focusOnce } from "../../shared/lib/focus";
 import { formatDateTime } from "../../shared/lib/format";
 import { QueryError } from "../../shared/ui/Feedback";
+import { AskPane } from "../../shared/ui/AskPane";
 import { Markdown } from "../../shared/ui/Markdown";
 import { allShown } from "../../shared/lib/allShown";
 import { Answer } from "./Answer";
@@ -25,6 +26,7 @@ export function ProposalCard({
   plain,
   project,
   task,
+  above,
 }: {
   proposal: Proposal;
   gone: boolean;
@@ -32,6 +34,8 @@ export function ProposalCard({
   plain: boolean;
   project?: ProjectOfProposals;
   task?: number;
+  /** A word before all of it, when it is not `plain`. */
+  above?: ReactNode;
 }) {
   const [open, setOpen] = useState<"at once" | "asked" | null>(opened ? "at once" : null);
   const { data: now, error } = useProposal(proposal.id, open !== null, gone);
@@ -42,25 +46,25 @@ export function ProposalCard({
   const labelId = `proposal-${proposal.id}`;
   const untried = notTried(proposal);
   const { title, rest } = plain ? { title: "", rest: proposal.why } : titled(proposal);
-  const Box = plain ? "li" : "article";
   // On the page of a milestone, its tasks are there already.
   const milestones = open === null ? [] : proposal.milestones.filter((m) => m !== task);
   const [read, setRead] = useState<number[]>([]);
   const tasksRead = milestones.every((m) => read.includes(m));
-  return (
-    <Box className="min-w-0" aria-labelledby={labelId}>
-      <p className={`${plain ? "text-xs" : "text-[13px]"} break-words text-muted`}>
-        <span id={labelId} className={plain ? "font-medium text-fg-2" : ""}>
-          {!plain && ofMilestone(proposal) && proposal.state !== "waits_merge"
-            ? asksFor(proposal)
-            : `${proposes(proposal)}${about(proposal, task)}`}
-        </span>
-        , {formatDateTime(proposal.created_at)} · proposal {proposal.id}
-        {!gone && proposal.waits_for && proposal.state !== "waits_person" && ` · waits for ${proposal.waits_for}`}
-      </p>
-      {title && <h2 className="mt-1 text-lg leading-snug font-semibold tracking-tight break-words">{title}</h2>}
+  const line = (
+    <>
+      <span id={labelId} className="font-medium text-fg-2">
+        {!plain && ofMilestone(proposal) && proposal.state !== "waits_merge"
+          ? asksFor(proposal)
+          : `${proposes(proposal)}${about(proposal, task)}`}
+      </span>
+      , {formatDateTime(proposal.created_at)} · proposal {proposal.id}
+      {!gone && proposal.waits_for && proposal.state !== "waits_person" && ` · waits for ${proposal.waits_for}`}
+    </>
+  );
+  const matter = (
+    <>
       {rest && (
-        <div className={plain ? "my-2 text-[13px]" : "mt-3 mb-4 [&_.md]:text-[15px]"}>
+        <div className={plain ? "my-2 text-[13px]" : "mb-4 [&_.md]:text-[15px]"}>
           <Markdown text={rest} plugin={allShown} byAgent />
         </div>
       )}
@@ -110,14 +114,36 @@ export function ProposalCard({
             </div>
           ),
       )}
-      <Answer
-        proposal={proposal}
-        labelId={labelId}
-        gone={gone}
-        now={now}
-        // Nothing is approved unseen, nor when it could not be done.
-        ready={!!now && now === shown && !problem && !project?.agents_paused_at && tasksRead}
-      />
-    </Box>
+    </>
+  );
+  const answers = (
+    <Answer
+      proposal={proposal}
+      labelId={labelId}
+      gone={gone}
+      now={now}
+      // Nothing is approved unseen, nor when it could not be done.
+      ready={!!now && now === shown && !problem && !project?.agents_paused_at && tasksRead}
+    />
+  );
+  if (!plain)
+    return (
+      <AskPane
+        labelledBy={labelId}
+        title={title}
+        by={proposal.proposer.name}
+        line={line}
+        above={above}
+        answers={answers}
+      >
+        {matter}
+      </AskPane>
+    );
+  return (
+    <li className="min-w-0" aria-labelledby={labelId}>
+      <p className="text-xs break-words text-muted">{line}</p>
+      {matter}
+      <div className="mt-3">{answers}</div>
+    </li>
   );
 }

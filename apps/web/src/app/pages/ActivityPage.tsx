@@ -59,7 +59,7 @@ export function ActivityPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[760px]">
+    <>
       <PageHeader title="Activity" crumbs={crumbs} />
       {typeof project === "number" && <NoDescription project={project} />}
       <div className="mb-6 flex flex-wrap gap-x-4 gap-y-2">
@@ -92,6 +92,6 @@ export function ActivityPage() {
       <section aria-label="Activity">
         <ActivityFeed filters={{ actor, project, kind }} latest={latest} filesOf={filesOf} />
       </section>
-    </div>
+    </>
   );
 }

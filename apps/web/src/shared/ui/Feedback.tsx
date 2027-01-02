@@ -93,7 +93,7 @@ export function SkeletonList({ count = 4 }: { count?: number }) {
 
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <Link to={to} className="mb-4 inline-flex items-center gap-1 text-[13px] font-medium text-muted hover:text-fg">
+    <Link to={to} className="mb-3 flex w-fit items-center gap-1 text-[13px] font-medium text-muted hover:text-fg">
       <Icon name="arrowLeft" className="size-4" />
       {children}
     </Link>
@@ -135,15 +135,19 @@ export function PageHeader({
   subtitle,
   actions,
   crumbs,
+  back,
 }: {
   title: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
   crumbs?: Crumb[];
+  /** A `BackLink`, in place of the crumbs. */
+  back?: ReactNode;
 }) {
   return (
     <header className="mb-6">
-      {crumbs && <Breadcrumbs items={crumbs} />}
+      {/* Without either, their line is left free, so that the title is as high on every page. */}
+      {crumbs ? <Breadcrumbs items={crumbs} /> : (back ?? <div className="lg:h-8" />)}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-[22px] leading-tight font-semibold tracking-tight break-words">{title}</h1>

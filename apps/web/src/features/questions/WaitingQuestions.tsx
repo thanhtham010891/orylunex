@@ -10,6 +10,7 @@ import { headline } from "../../shared/lib/headline";
 import { useKept } from "../../shared/lib/useKept";
 import { QueryError, Section } from "../../shared/ui/Feedback";
 import type { InboxSource } from "../../shared/ui/Inbox";
+import { AskPane } from "../../shared/ui/AskPane";
 import { Markdown } from "../../shared/ui/Markdown";
 import { ShowMore } from "../../shared/ui/ShowMore";
 import { useUnsavedGuard } from "../../shared/ui/useUnsavedGuard";
@@ -49,6 +50,7 @@ export function useQuestionItems(project: number | "none"): InboxSource {
     items: useKept(questions.items).map(({ item, gone }) => ({
       key: `question-${item.id}`,
       kind: "Question",
+      icon: "message",
       at: item.asked_at,
       title: headline(item.question)?.title ?? item.task.title,
       gone,
@@ -102,7 +104,6 @@ function QuestionCard({
   const labelId = `question-${question.id}`;
   const own = question.task.id;
   const { title, rest } = (!onTask && headline(question.question)) || { title: "", rest: question.question };
-  const Box = onTask ? "li" : "article";
   const asker = question.asked_by?.name ?? "an assistant";
   const named = useNamedTasks(question.question.includes("#") ? [`#${own}`, question.question] : []);
   // Once answered, the card only waits to go.
@@ -122,37 +123,42 @@ function QuestionCard({
     send.mutate({ id: question.id, answer }, { onSuccess: () => onDraft?.(question, false) });
   }
 
-  return (
-    <Box className="min-w-0" aria-labelledby={labelId}>
-      <p id={labelId} className={`break-words text-muted ${onTask ? "text-xs" : "text-[13px]"}`}>
-        {asker} asked
-        {question.asked_first && ` ${question.asked_first.name} first`}
-        {!onTask && (
-          <>
-            {" about "}
-            <Link to={`/tasks/${own}#comments`} className="font-medium text-fg-2 hover:text-primary">
-              #{own} {question.task.title}
-            </Link>
-            {question.task.attachments > 0 && (
-              <>
-                {" · "}
-                <Link to={`/tasks/${own}#attachments`} className="font-medium text-primary hover:underline">
-                  {plural(question.task.attachments, "file")}
-                </Link>
-              </>
-            )}
-          </>
-        )}
-        , {formatDateTime(question.asked_at)}
-      </p>
-      {title && <h2 className="mt-1 text-lg leading-snug font-semibold tracking-tight break-words">{title}</h2>}
+  const line = (
+    <p id={labelId}>
+      {asker} asked
+      {question.asked_first && ` ${question.asked_first.name} first`}
+      {!onTask && (
+        <>
+          {" about "}
+          <Link to={`/tasks/${own}#comments`} className="font-medium text-fg-2 hover:text-primary">
+            #{own} {question.task.title}
+          </Link>
+          {question.task.attachments > 0 && (
+            <>
+              {" · "}
+              <Link to={`/tasks/${own}#attachments`} className="font-medium text-primary hover:underline">
+                {plural(question.task.attachments, "file")}
+              </Link>
+            </>
+          )}
+        </>
+      )}
+      , {formatDateTime(question.asked_at)}
+    </p>
+  );
+  const matter = (
+    <>
       {rest && (
-        <div className={onTask ? "my-2 text-[13px]" : "mt-3 mb-4 [&_.md]:text-[15px]"}>
+        <div className={onTask ? "my-2 text-[13px]" : "mb-4 [&_.md]:text-[15px]"}>
           <Markdown text={rest} mention={(id) => named(id, own)} byAgent />
         </div>
       )}
       {project !== undefined && <TaskCode project={project} task={own} />}
-      <form onSubmit={submit} className="mt-3 grid gap-2">
+    </>
+  );
+  const answers = (
+    <>
+      <form onSubmit={submit} className="grid gap-2">
         <textarea
           aria-label={`Answer to question ${question.id}`}
           placeholder="Your answer (markdown)…"
@@ -172,7 +178,9 @@ function QuestionCard({
               <p ref={send.isSuccess ? focusIfLost : undefined} tabIndex={-1} className="font-medium outline-none">
                 Answered by {answered.answered_by?.name ?? "someone else"}
               </p>
-              <Markdown text={answered.answer ?? ""} />
+              <div className="max-h-[35vh] overflow-y-auto">
+                <Markdown text={answered.answer ?? ""} />
+              </div>
             </>
           )}
         </div>
@@ -203,6 +211,19 @@ function QuestionCard({
         </div>
       </form>
       {guard}
-    </Box>
+    </>
+  );
+  if (!onTask)
+    return (
+      <AskPane labelledBy={labelId} title={title} by={asker} line={line} answers={answers}>
+        {matter}
+      </AskPane>
+    );
+  return (
+    <li className="min-w-0" aria-labelledby={labelId}>
+      <div className="text-xs break-words text-muted">{line}</div>
+      {matter}
+      <div className="mt-3">{answers}</div>
+    </li>
   );
 }

@@ -33,11 +33,10 @@ for (const width of [1280, 390])
     await page.setViewportSize({ width, height: 844 });
     await answer(page, "/api/questions", QUESTIONS);
     await page.goto("/waiting");
-    await page.getByRole("button", { name: /Which database/ }).click();
     await page.getByLabel("Answer to question 1").fill("Half an answer");
     expect(await tooWide(page)).toBe(0);
-    if (width < 1024) await page.getByRole("button", { name: /All 2/ }).click();
-    else await page.getByRole("button", { name: /Task 2/ }).click();
+    await page.getByRole("button", { name: /Which database/ }).click();
+    await expect(page.getByLabel("Answer to question 1")).toBeHidden();
     await page.getByRole("link", { name: "Home", exact: true }).filter({ visible: true }).first().click();
     await expect(page.getByRole("heading", { name: "Leave without saving?" })).toBeVisible();
     await page.getByRole("button", { name: "Keep editing" }).click();

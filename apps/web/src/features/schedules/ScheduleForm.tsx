@@ -67,8 +67,8 @@ export function ScheduleForm({ schedule, presetProject }: { schedule: Schedule |
 
   return (
     <>
-      <BackLink to={cancelHref}>{editing ? "Back to schedule" : "Back"}</BackLink>
       <PageHeader
+        back={<BackLink to={cancelHref}>{editing ? "Back to schedule" : "Back"}</BackLink>}
         title={editing ? "Edit schedule" : "New schedule"}
         subtitle={
           editing
@@ -81,7 +81,7 @@ export function ScheduleForm({ schedule, presetProject }: { schedule: Schedule |
         noValidate
         aria-label={editing ? "Edit schedule" : "New schedule"}
         onSubmit={(e) => void onSubmit(e)}
-        className="card grid max-w-[720px] gap-5 p-6"
+        className="card grid gap-5 px-4 py-5"
       >
         <FormAlert message={form.error} />
 

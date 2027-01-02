@@ -35,7 +35,7 @@ export function AgentList({
   return (
     <>
       {adding && (
-        <section className="card mb-4 p-5" aria-label="Add an agent">
+        <section className="card mb-4 px-4 py-5" aria-label="Add an agent">
           <h2 className="mb-4 text-[15px] font-semibold">New agent</h2>
           <AgentForm
             projects={projects}

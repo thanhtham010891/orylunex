@@ -171,7 +171,7 @@ export function StatusListEditor({
   }
 
   return (
-    <section aria-labelledby={headingId} className="card mt-6 grid gap-5 p-6">
+    <section aria-labelledby={headingId} className="card mt-6 grid gap-5 px-4 py-5">
       <div>
         <h2 id={headingId} className="text-base font-semibold">
           {title}

@@ -16,7 +16,7 @@ export function AtWork({ project, orbit }: { project: number; orbit: Orbit }) {
     <div
       className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${usage.length ? "md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]" : ""}`}
     >
-      <section aria-labelledby="at-work" className="card px-5 py-4 max-sm:px-4">
+      <section aria-labelledby="at-work" className="card px-4 py-4">
         <h2 id="at-work" className="text-sm font-semibold">
           At work now
         </h2>
@@ -46,7 +46,7 @@ export function AtWork({ project, orbit }: { project: number; orbit: Orbit }) {
         </ul>
       </section>
       {usage.length > 0 && (
-        <section aria-labelledby="account" className="card px-5 py-4 max-sm:px-4">
+        <section aria-labelledby="account" className="card px-4 py-4">
           <h2 id="account" className="mb-2 text-sm font-semibold">
             Claude account
           </h2>

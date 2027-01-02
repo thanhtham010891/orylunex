@@ -66,7 +66,7 @@ describe("startLoading", () => {
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "alice" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a long password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("heading", { name: "Website" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Tasks" })).toBeTruthy();
   });
 });
 
@@ -88,7 +88,7 @@ describe("a project's list", () => {
 
   it("shows from the list of projects, and asks for its tasks, before its own answer", () => {
     const calls = open(() => makeProject({ id: 7, name: "Website" }));
-    expect(screen.getByRole("heading", { name: "Website" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Website" })).toBeTruthy();
     expect(calls.map((c) => c.path)).toEqual(expect.arrayContaining(["/api/projects/7", "/api/tasks"]));
   });
 

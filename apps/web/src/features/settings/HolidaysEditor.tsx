@@ -119,7 +119,12 @@ export function HolidaysEditor({
   }
 
   return (
-    <form noValidate aria-label="Holidays" onSubmit={(e) => void onSubmit(e)} className="card mt-6 grid gap-4 p-6">
+    <form
+      noValidate
+      aria-label="Holidays"
+      onSubmit={(e) => void onSubmit(e)}
+      className="card mt-6 grid gap-4 px-4 py-5"
+    >
       <div>
         <h2 className="text-[15px] font-semibold">Holidays</h2>
         <p className="hint mt-1">

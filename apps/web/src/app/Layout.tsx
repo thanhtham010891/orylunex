@@ -5,7 +5,6 @@ import { useLiveUpdates } from "../shared/api/liveUpdates";
 import { SkeletonList } from "../shared/ui/Feedback";
 import { ErrorBoundary } from "../shared/ui/ErrorBoundary";
 import { CommandPalette, TimeZoneBanner, usePrefetchFinder, usePrefetchOnHover, WaitingWatch } from "./lazyPages";
-import { Readable } from "./Readable";
 import { RefreshNotice } from "./RefreshNotice";
 import { Shortcuts } from "./Shortcuts";
 import { Sidebar } from "./Sidebar";
@@ -72,7 +71,8 @@ export function Layout() {
       )}
       <main id="main" ref={main} tabIndex={-1} className="min-w-0 outline-none">
         <RefreshNotice />
-        <div className="px-5 pt-5 pb-20 lg:px-10 lg:pt-9">
+        {/* One width, one edge and one height of the title for every page: nothing jumps from one to the next. */}
+        <div className="mx-auto max-w-[1280px] px-5 pt-5 pb-20 lg:px-10 lg:pt-9">
           {neverSaved && (
             <Suspense fallback={null}>
               <TimeZoneBanner />
@@ -81,13 +81,7 @@ export function Layout() {
           {ready ? (
             // Every route renders inside the shared error boundary; a lazy page shows a skeleton while it loads.
             <ErrorBoundary resetKey={pathname}>
-              <Suspense
-                fallback={
-                  <Readable>
-                    <SkeletonList count={4} />
-                  </Readable>
-                }
-              >
+              <Suspense fallback={<SkeletonList count={4} />}>
                 <Outlet />
               </Suspense>
             </ErrorBoundary>
