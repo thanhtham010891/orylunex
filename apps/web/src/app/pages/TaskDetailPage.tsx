@@ -7,6 +7,7 @@ import { TaskHistory } from "../../features/history";
 import { useProjects } from "../../features/projects";
 import { TaskProposalLine, TaskProposals } from "../../features/proposals";
 import { TaskQuestions } from "../../features/questions";
+import { RecordComment } from "../../features/speech";
 import { SessionSteps } from "../../features/sessions";
 import {
   type DueMove,
@@ -95,7 +96,16 @@ function TaskDetail({ id }: { id: number }) {
           )}
           <TaskProposals task={task.id} of={project} />
           <TaskQuestions task={task.id} project={task.project?.id} />
-          <TaskHistory key={task.id} task={task} files={commenting} filesOf={filesOf} agents={called} />
+          <TaskHistory
+            key={task.id}
+            task={task}
+            files={commenting}
+            filesOf={filesOf}
+            agents={called}
+            recorder={(box) => (
+              <RecordComment taskId={task.id} names={`${project?.name ?? ""}\n${task.title}`} {...box} />
+            )}
+          />
         </div>
         {/* Below the large screen, one column: the properties come first, not under every comment. */}
         <TaskProperties

@@ -86,7 +86,11 @@ export async function downloadAttachment(attachment: Attachment) {
 export function useAttachmentMutations(taskId: number) {
   const invalidate = useInvalidateAll();
   return {
-    upload: useMutation({ mutationFn: (file: File) => attachmentsApi.upload(taskId, file), onSettled: invalidate }),
+    upload: useMutation({
+      mutationFn: (file: File) => attachmentsApi.upload(taskId, file),
+      onSettled: invalidate,
+      networkMode: "always", // without a network it fails and says so, rather than wait for one; this machine needs none
+    }),
     remove: useMutation({ mutationFn: (id: number) => attachmentsApi.remove(taskId, id), onSettled: invalidate }),
   };
 }

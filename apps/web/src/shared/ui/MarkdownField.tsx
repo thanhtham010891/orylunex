@@ -2,12 +2,14 @@ import {
   Suspense,
   lazy,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import type { TextFiles } from "../lib/fileLinks";
 import { applyEdit, formatText, type Format } from "../lib/markdownFormat";
@@ -44,6 +46,8 @@ type Props = Omit<ComponentProps<"textarea">, "value" | "onChange"> & {
   /** The format buttons show only while the field has the focus or text (always on a touch screen): for a box that
    * waits on the page, like a comment's. */
   quietToolbar?: boolean;
+  /** Gets what writes a paragraph of its own into the text, where the caret is. */
+  writer?: Ref<(paragraph: string) => void>;
 };
 
 /**
@@ -61,6 +65,7 @@ export function MarkdownField({
   mentions,
   files,
   quietToolbar,
+  writer,
   ...textarea
 }: Props) {
   const area = useRef<HTMLTextAreaElement>(null);
@@ -84,6 +89,7 @@ export function MarkdownField({
   }, [value]);
 
   const named = useFilesInText({ area, files, disabled, onChange, select: pending });
+  useImperativeHandle(writer, () => named.write);
 
   function format(kind: Format) {
     const el = area.current;

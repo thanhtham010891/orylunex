@@ -22,15 +22,17 @@ export function useFilesInText({
   const root = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
 
-  /** Names files at the caret, through the browser's undo where it can. After an upload the text may have changed, and
-   * the user may be elsewhere: it is read from the textarea, and the focus is taken only from inside this field. */
-  function name(named: NamedFile[]) {
+  /** Inserts at the caret, through the browser's undo where it can. Meanwhile the text may have changed, and the user
+   * may be elsewhere: it is read from the textarea, and the focus is taken only from inside this field. `made`: what to
+   * insert, by the text before the caret and after it. `lineEnd`: at the end of the caret's line instead. */
+  function insertAtCaret(made: (before: string, after: string) => string, lineEnd = false) {
     const el = area.current;
-    if (!el || !named.length) return;
+    if (!el) return;
     // After a selection, not in its place.
-    const from = el.selectionEnd;
-    const gap = from > 0 && !/\s/.test(el.value[from - 1] ?? "") ? " " : "";
-    const insert = `${gap}${named.map(fileLink).join(" ")} `;
+    const caret = el.selectionEnd;
+    const end = el.value.indexOf("\n", caret);
+    const from = !lineEnd ? caret : end < 0 ? el.value.length : end;
+    const insert = made(el.value.slice(0, from), el.value.slice(from));
     const here = !el.closest("[hidden]") && root.current?.contains(document.activeElement);
     if (here) {
       el.focus();
@@ -44,6 +46,18 @@ export function useFilesInText({
     onChange(applyEdit(el.value, { from, to: from, insert, select: [caretAt, caretAt] }));
   }
 
+  function name(named: NamedFile[]) {
+    if (named.length) insertAtCaret((before) => `${/\S$/.test(before) ? " " : ""}${named.map(fileLink).join(" ")} `);
+  }
+
+  /** As a paragraph of its own, apart from what is written before and after: it cuts no line in two. */
+  const write = (paragraph: string) =>
+    insertAtCaret((before, after) => {
+      const gap = !before.trim() || /\n\s*\n\s*$/.test(before) ? "" : "\n\n";
+      const rest = !after.trim() || /^\s*\n\s*\n/.test(after) ? "" : "\n\n";
+      return `${gap}${paragraph}${rest}`;
+    }, true);
+
   const upload = (chosen: File[]) => void files?.add(chosen).then(name);
   const dragsFiles = (e: DragEvent) => Boolean(files) && !disabled && e.dataTransfer.types.includes("Files");
 
@@ -51,6 +65,7 @@ export function useFilesInText({
     root,
     dragging,
     name,
+    write,
     upload,
     onDragOver: (e: DragEvent) => {
       if (!dragsFiles(e)) return;
