@@ -6,11 +6,11 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from orylunex.attachments.checks import (
-    MAX_ATTACHMENT_SIZE,
     MAX_ATTACHMENTS_PER_TASK,
     FileTooLargeError,
     clean_filename,
     detect_content_type,
+    size_limit,
 )
 from orylunex.attachments.models import Attachment, StoredFile
 from orylunex.attachments.repository import AttachmentRepository
@@ -118,11 +118,12 @@ class AttachmentService:
     def store(self, filename: str, data: bytes) -> StoredFile:
         """Check the file and write its bytes. Touches no table, so a request does it before it takes the writer
         lock; `attach` then inserts the row."""
-        if len(data) > MAX_ATTACHMENT_SIZE:
-            raise FileTooLargeError(f"File is larger than {MAX_ATTACHMENT_SIZE // (1024 * 1024)} MB")
+        name = clean_filename(filename)
+        limit = size_limit(name)
+        if len(data) > limit:
+            raise FileTooLargeError(f"File is larger than {_amount(limit)}")
         if not data:
             raise InvalidError("File is empty")
-        name = clean_filename(filename)
         content_type = detect_content_type(name, data)
         if disk_free(self._store.root) - len(data) < MIN_FREE_DISK_BYTES:
             raise StorageFullError(f"The disk is nearly full: an upload must leave {_amount(MIN_FREE_DISK_BYTES)} free")

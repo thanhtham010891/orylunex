@@ -34,4 +34,26 @@ describe("AttachmentPanel", () => {
     await waitFor(() => expect(screen.queryByText(/^Uploading/)).toBeNull());
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(2);
   });
+
+  it("takes a larger file when it is sound, and says the limit of each", async () => {
+    const calls = fakeApi({
+      "GET /api/tasks/3/attachments": () => ({ body: [] }),
+      "POST /api/tasks/3/attachments": () => ({ body: attachment(100), status: 201 }),
+    });
+    const sized = (name: string, size: number) => Object.defineProperty(new File(["x"], name), "size", { value: size });
+    renderApp(<AttachmentPanel taskId={3} />);
+    fireEvent.drop(await screen.findByTestId("dropzone"), {
+      dataTransfer: {
+        files: [
+          sized("plan.pdf", LIMITS.attachmentSize + 1),
+          sized("day.mp3", LIMITS.audioSize + 1),
+          sized("talk.M4A", LIMITS.audioSize),
+        ],
+      },
+    });
+    expect(await screen.findByText('"plan.pdf" is larger than 10 MB.')).toBeTruthy();
+    expect(await screen.findByText('"day.mp3" is larger than 50 MB.')).toBeTruthy();
+    expect(await screen.findByText('Uploaded "talk.M4A"')).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+  });
 });

@@ -6,4 +6,7 @@ type Schemas = components["schemas"];
 export type Attachment = Schemas["AttachmentOut"];
 
 /** File types accepted by the API (checked again on the server from the file content). */
-export const ATTACHMENT_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "csv", "json"] as const;
+const OTHER_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "csv", "json"];
+/** Sound may be larger than the other files (`LIMITS.audioSize`). */
+export const AUDIO_EXTENSIONS = ["webm", "ogg", "m4a", "mp3", "wav"];
+export const ATTACHMENT_EXTENSIONS = [...OTHER_EXTENSIONS, ...AUDIO_EXTENSIONS];

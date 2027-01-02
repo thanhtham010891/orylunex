@@ -111,7 +111,7 @@ def test_an_upload_over_its_limit_is_refused_as_it_arrives(tmp_path, static_dir,
     limit of an upload, before the rest of it is read (and written to a temporary file)."""
     app = make_app(tmp_path / "orylunex.db", static_dir=static_dir)
     try:
-        status, read = send_upload(app, headers, chunks=800)  # 50 MiB
+        status, read = send_upload(app, headers, chunks=1000)  # 62 MiB
     finally:
         app.state.db.close()
     assert status in (411, 413)
@@ -122,7 +122,7 @@ def test_an_upload_that_lies_about_its_length_is_refused_with_413(tmp_path, stat
     app = make_app(tmp_path / "orylunex.db", static_dir=static_dir)
     headers = [(b"content-length", b"1000"), (b"transfer-encoding", b"chunked"), (b"x-requested-with", b"test")]
     try:
-        assert send_upload(app, headers, chunks=800)[0] == 413
+        assert send_upload(app, headers, chunks=1000)[0] == 413
     finally:
         app.state.db.close()
 

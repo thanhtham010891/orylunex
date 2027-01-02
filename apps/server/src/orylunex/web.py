@@ -51,13 +51,15 @@ _INLINE_SCRIPT = re.compile(rb"<script>(.*?)</script>", re.DOTALL)
 
 def page_policy(html: bytes) -> str:
     """The Content-Security-Policy of the page: its own files and inline scripts only, images also as data: (the
-    icon) and blob: URLs, no plugins, no <base>, forms sent only here. SecurityHeaders adds frame-ancestors."""
+    icon) and blob: URLs, sound as blob: ones, no plugins, no <base>, forms sent only here. SecurityHeaders adds
+    frame-ancestors."""
     hashes = "".join(
         f" 'sha256-{base64.b64encode(hashlib.sha256(script).digest()).decode()}'"
         for script in _INLINE_SCRIPT.findall(html)
     )
     return (
         f"default-src 'self'; script-src 'self'{hashes}; style-src 'self'; img-src 'self' data: blob:; "
+        "media-src 'self' blob:; "
         "object-src 'none'; base-uri 'none'; form-action 'self'"
     )
 

@@ -221,6 +221,45 @@ test("an image attached to a task shows, and any file is saved under its name", 
   expect((await saving).suggestedFilename()).toBe("notes.txt");
 });
 
+/** A second of silence. */
+function wav(): Buffer {
+  const rate = 8000;
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + rate, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); // plain samples
+  head.writeUInt16LE(1, 22); // one channel
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate, 28);
+  head.writeUInt16LE(1, 32);
+  head.writeUInt16LE(8, 34); // bits a sample
+  head.write("data", 36);
+  head.writeUInt32LE(rate, 40);
+  return Buffer.concat([head, Buffer.alloc(rate, 128)]);
+}
+
+test("a recording attached to a task is played on its page", async ({ page, request }) => {
+  const { id } = (await (await request.post("/api/tasks", { data: { title: `Talk ${Date.now()}` } })).json()) as {
+    id: number;
+  };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/tasks/${id}#attachments`);
+  await page
+    .getByLabel("Choose files to attach")
+    .setInputFiles({ name: "talk.wav", mimeType: "audio/wav", buffer: wav() });
+  const opening = page.waitForEvent("popup");
+  await page.getByRole("link", { name: "talk.wav" }).click();
+  const file = await opening;
+  await file.setViewportSize({ width: 390, height: 844 });
+  const player = file.getByLabel("talk.wav");
+  await expect.poll(() => player.evaluate((sound: HTMLAudioElement) => sound.duration)).toBe(1);
+  await player.evaluate((sound: HTMLAudioElement) => sound.play());
+  await expect.poll(() => player.evaluate((sound: HTMLAudioElement) => sound.ended)).toBe(true);
+  expect(await fits(file)).toBe(true);
+});
+
 test("a file is read in a tab of its own, and one added to a comment or the description shows there", async ({
   page,
   request,

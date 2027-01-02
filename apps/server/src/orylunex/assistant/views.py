@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from orylunex.actors.models import ActorKind
-from orylunex.attachments.checks import IMAGE_TYPES
+from orylunex.attachments.checks import AUDIO_TYPES, IMAGE_TYPES
 from orylunex.attachments.images import MAX_IMAGE_SIZE
 from orylunex.attachments.models import Attachment
 from orylunex.history.models import TaskEvent
@@ -156,6 +156,8 @@ def question_view(question: Question, zone: str) -> dict[str, Any]:
 
 def _readable(attachment: Attachment) -> bool:
     """Whether `read_attachment` takes it, as far as its row tells."""
+    if attachment.content_type in AUDIO_TYPES:
+        return False
     return attachment.content_type not in IMAGE_TYPES or attachment.size <= MAX_IMAGE_SIZE
 
 

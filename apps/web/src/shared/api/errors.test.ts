@@ -62,9 +62,8 @@ describe("describeError", () => {
     expect(describeError(api(404, { detail: "Task 9 not found" }))).toBe(
       "This item no longer exists, or it is in the trash.",
     );
-    expect(describeError(api(413, { detail: "File is larger than 10 MB" }))).toBe(
-      "The file is too large. Files can be at most 10 MB.",
-    );
+    expect(describeError(api(413, { detail: "File is larger than 50 MB" }))).toBe("File is larger than 50 MB");
+    expect(describeError(api(413, undefined))).toBe("The file is too large.");
     expect(describeError(api(415, { detail: "Unsupported" }))).toBe("This type of file cannot be attached.");
   });
 

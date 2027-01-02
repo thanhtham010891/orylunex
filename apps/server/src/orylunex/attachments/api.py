@@ -11,15 +11,17 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from orylunex.attachments.checks import IMAGE_TYPES, MAX_ATTACHMENT_SIZE, TEXT_TYPES
+from orylunex.attachments.checks import IMAGE_TYPES, MAX_AUDIO_SIZE, TEXT_TYPES
 from orylunex.attachments.service import AttachmentService
 from orylunex.core.http import Guard, PathId, ResponseModel, allow_query
 from orylunex.tasks.serializer import TaskFields
 
 # Room for the multipart boundary and headers around the file itself.
 MULTIPART_OVERHEAD = 64 * 1024
-MAX_UPLOAD_BYTES = MAX_ATTACHMENT_SIZE + MULTIPART_OVERHEAD  # the most bytes an upload's body may have
-# The route that sends a file's bytes. They are sent as stored: images and PDFs are compressed already.
+# The most bytes an upload's body may have. What it holds is not known before it is read, so this is the limit of the
+# largest kind of file; the limit of its own kind is checked after.
+MAX_UPLOAD_BYTES = MAX_AUDIO_SIZE + MULTIPART_OVERHEAD
+# The route that sends a file's bytes. They are sent as stored: images, PDFs and most audio are compressed already.
 CONTENT_PATH = re.compile(r"/api/tasks/[^/]+/attachments/[^/]+/content")
 UPLOAD_PATH = re.compile(r"/api/tasks/[^/]+/attachments")  # has its own limit on the size of a body
 
@@ -71,10 +73,8 @@ def router(attachments: AttachmentService, guarded: Guard, read_session_again: C
         length = request.headers.get("content-length")
         if length is None:
             raise HTTPException(status_code=411, detail="Content-Length is required")
-        if not length.isdigit() or int(length) > MAX_ATTACHMENT_SIZE + MULTIPART_OVERHEAD:
-            raise HTTPException(
-                status_code=413, detail=f"File is larger than {MAX_ATTACHMENT_SIZE // (1024 * 1024)} MB"
-            )
+        if not length.isdigit() or int(length) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail=f"File is larger than {MAX_AUDIO_SIZE // (1024 * 1024)} MB")
         try:
             form = await request.form(max_files=1, max_fields=0)
         except StarletteHTTPException as exc:  # raised by Starlette for malformed or over-limit forms
@@ -85,7 +85,7 @@ def router(attachments: AttachmentService, guarded: Guard, read_session_again: C
             upload = form.get("file")
             if list(form.keys()) != ["file"] or not isinstance(upload, UploadFile):
                 raise HTTPException(status_code=422, detail="The body must contain exactly one file field named 'file'")
-            data = await upload.read(MAX_ATTACHMENT_SIZE + 1)
+            data = await upload.read(MAX_AUDIO_SIZE + 1)  # `store` checks the limit of its type
             filename = upload.filename or ""
         finally:
             await form.close()

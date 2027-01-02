@@ -66,6 +66,14 @@ def test_an_image_too_large_for_a_model_is_listed_as_not_readable(services, add,
         agent("read_attachment", task=task.id, attachment=image.id)
 
 
+def test_a_recording_is_listed_as_not_readable_and_the_agent_is_told_what_to_read(services, add, agent):
+    task = add("Meeting")
+    sound = services.attachments.add(task.stored_id, "talk.wav", b"RIFF\x04\0\0\0WAVE")
+    assert "readable" not in agent("get_task", id=task.id)["attachments"][0]
+    with pytest.raises(ToolError, match="Look for a text file of what it says"):
+        agent("read_attachment", task=task.id, attachment=sound.id)
+
+
 def test_a_file_of_another_task_is_not_found(services, add, agent):
     task = add("Design")
     image = services.attachments.add(task.stored_id, "mock.png", png())
