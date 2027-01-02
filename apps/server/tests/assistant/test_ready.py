@@ -172,9 +172,9 @@ def test_a_begun_task_nobody_has_any_more_is_still_told(ready, do, add, services
     assert answer["loose_left_out"] == 0
 
 
-def test_an_open_task_tells_when_a_person_last_did_something_on_it(ready, do, agent, add, services, milestone):
+def test_an_open_task_tells_when_a_person_last_did_something_on_it(ready, do, agent, wrote, services, milestone):
     """What frees a task that only a person can free: no agent's own doing counts."""
-    task = add("Build", assignee_id=agent.agent.id)
+    task = wrote("Build", assignee_id=agent.agent.id)
     milestone("M1", task)
 
     def person():
@@ -468,7 +468,7 @@ def test_a_session_is_offered_the_tools_of_its_task_only(agent, add):
     session = agent.gateway.session(agent.credentials_on(add("Mine").id))
     names = {t.name: t.description for t in session.tools()}
     assert {"get_task", "get_brief", "update_tasks", "add_comment", "attach_text", "ask_human"} <= set(names)
-    assert not {"my_work", "has_work", "claim_task", "release_task", "create_tasks", "link_tasks"} & set(names)
+    assert not {"my_work", "has_work", "claim_task", "create_tasks", "link_tasks"} & set(names)
     assert not [n for n, description in names.items() if "my_work" in description]
 
 

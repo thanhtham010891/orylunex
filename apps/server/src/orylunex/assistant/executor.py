@@ -10,7 +10,7 @@ from orylunex.actors.repository import ActorRepository
 from orylunex.assistant.access.binding import Access
 from orylunex.assistant.access.effects import Effect, first_difference
 from orylunex.assistant.access.membership import Membership
-from orylunex.assistant.errors import PausedError, ToolError
+from orylunex.assistant.errors import PausedError, PersonsTaskError, ToolError
 from orylunex.assistant.features import Features
 from orylunex.assistant.roles import tools_for
 from orylunex.assistant.toolbox import Replay, Toolbox
@@ -19,6 +19,7 @@ from orylunex.proposals.models import Proposal, Shown
 from orylunex.proposals.repository import WorkRepository
 from orylunex.proposals.service import AgentsPausedError, CannotRunError, MergingError
 
+PERSONS_NOW = "Task {id} is a person's now: agents leave it as it is"
 GONE = "{name} is no longer the PM of this project"
 
 
@@ -93,6 +94,8 @@ class ToolExecutor:
             return toolbox.replay(proposal.tool, proposal.call or {}), features
         except PausedError as exc:
             raise AgentsPausedError(str(exc)) from None
+        except PersonsTaskError as exc:
+            raise CannotRunError(PERSONS_NOW.format(id=exc.task_id)) from None
         except ToolError as exc:
             raise CannotRunError(str(exc)) from None
 

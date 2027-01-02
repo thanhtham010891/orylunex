@@ -75,11 +75,13 @@ def test_update_and_create_assign_tasks(services, work, do, connect):
     stranger = connect(projects=[other.id], name="stranger")
     made = do("create_tasks", project="WK", tasks=[{"title": "T", "assignee_id": do.agent.id}])["tasks"][0]
     assert services.tasks.get(made["id"]).assignee_id == do.agent.id
-    changed = do("update_tasks", tasks=[{"id": made["id"], "version": made["version"], "assignee_id": None}])
-    assert "assignee" not in changed["tasks"][0]
+    with pytest.raises(ToolError, match="assigns tasks to agents only"):
+        do("update_tasks", tasks=[{"id": made["id"], "version": made["version"], "assignee_id": None}])
+    alone = do("create_tasks", project="WK", tasks=[{"title": "Nobody named"}])["tasks"][0]
+    assert services.tasks.get(alone["id"]).assignee_id == do.agent.id
     for nobody in (77, stranger.agent.id):  # an agent of other projects is not there for this one
         with pytest.raises(ToolError, match=f"Actor {nobody} not found"):
-            do("update_tasks", tasks=[{"id": made["id"], "version": 2, "assignee_id": nobody}])
+            do("update_tasks", tasks=[{"id": made["id"], "version": 1, "assignee_id": nobody}])
 
 
 def test_comments_are_read_whole_and_apart_from_the_history(services, add, do):

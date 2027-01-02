@@ -11,7 +11,7 @@ from orylunex.core.repository import unit_of_work
 from orylunex.dependencies.repository import DependencyRepository
 from orylunex.history.repository import EventRepository
 from orylunex.tasks.lookup import active_task, task_ref
-from orylunex.tasks.models import Task, TaskType
+from orylunex.tasks.models import ProjectsIn, Task, TaskType
 from orylunex.tasks.repository import TaskRepository
 
 MAX_BLOCKERS_PER_TASK = 20
@@ -31,10 +31,10 @@ class DependencyCycleError(ConflictError):
     code = "dependency_cycle"
 
 
-OUTSIDE_CYCLE = "this dependency would create a cycle through a task in another project"
-OUTSIDE_BLOCKER = "a task in another project blocks it and is not finished"
+OUTSIDE_CYCLE = "this dependency would create a cycle through a task you cannot see"
+OUTSIDE_BLOCKER = "a task you cannot see blocks it and is not finished"
 
-_visible: ContextVar[frozenset[int] | None] = ContextVar("visible_projects", default=None)
+_visible: ContextVar[ProjectsIn | None] = ContextVar("visible_projects", default=None)
 """The projects whose tasks a refusal may name (None: every one), set by `DependencyService.visible_to`."""
 
 
@@ -75,7 +75,7 @@ class DependencyService:
         return active_task(self._tasks, task_id)
 
     @contextmanager
-    def visible_to(self, projects: frozenset[int]) -> Iterator[None]:
+    def visible_to(self, projects: ProjectsIn) -> Iterator[None]:
         """Within it, refusals name only the tasks of `projects`, and the walks that find a cycle say when it goes
         through a task of another project without naming it: an agent reads them, and reaches only its projects."""
         token = _visible.set(projects)
@@ -94,7 +94,7 @@ class DependencyService:
         if not open_blockers:
             return
         visible = _visible.get()
-        named = [b for b in open_blockers if visible is None or b.project_id in visible]
+        named = [b for b in open_blockers if visible is None or visible.has(b)]
         hidden = len(named) < len(open_blockers)
         if not named:
             raise BlockedTaskError(OUTSIDE_BLOCKER, blockers=[])
@@ -114,17 +114,13 @@ class DependencyService:
         self._active_task(task_id)
         return self._dependencies.blockers(task_id), self._dependencies.newest_dependents(task_id, MAX_BLOCKING_LISTED)
 
-    def blocking_within(
-        self, task_id: int, projects: frozenset[int], limit: int
-    ) -> tuple[builtins.list[Task], int, int]:
+    def blocking_within(self, task_id: int, projects: ProjectsIn, limit: int) -> tuple[builtins.list[Task], int, int]:
         """The newest `limit` active tasks of `projects` that `task_id` blocks, how many of `projects` it blocks,
         and how many elsewhere (Home included)."""
         inside, outside = self._dependencies.count_dependents_within(task_id, projects)
         return self._dependencies.newest_dependents_within(task_id, projects, limit), inside, outside
 
-    def outside_counts(
-        self, task_ids: Iterable[int], projects: frozenset[int]
-    ) -> tuple[dict[int, int], dict[int, int]]:
+    def outside_counts(self, task_ids: Iterable[int], projects: ProjectsIn) -> tuple[dict[int, int], dict[int, int]]:
         """For those of `task_ids` that have any: how many active tasks of other projects than `projects` (Home
         included) block each, and how many each blocks."""
         return self._dependencies.outside_counts(task_ids, projects)

@@ -10,6 +10,7 @@ from orylunex.actors.models import Actor, ActorKind, Role
 from orylunex.assistant.access.lookup import Lookup
 from orylunex.assistant.access.membership import Membership
 from orylunex.assistant.access.redact import Redactor
+from orylunex.assistant.access.rights import Rights
 from orylunex.assistant.errors import ALREADY_ANSWERED, CANNOT_TAKE_WORK, NOW_OWNERS, ToolError, not_found
 from orylunex.assistant.features import Features
 from orylunex.assistant.views import brief, task_row
@@ -36,16 +37,17 @@ def _active_person(actor: Actor) -> bool:
 
 
 class MemberView:
-    def __init__(self, features: Features, membership: Membership):
+    def __init__(self, features: Features, membership: Membership, *, everything: bool = False, own: int | None = None):
         self._f = features
         self.membership = membership
-        self.lookup = Lookup(features)
+        self.rights = Rights(features, membership, everything=everything, own=own)
+        self.lookup = Lookup(features, self.rights)
         self._redact = Redactor(membership, self.lookup)
 
     @property
     def everywhere(self) -> ProjectsIn:
-        """Every project of the agent."""
-        return ProjectsIn(self.membership.projects)
+        """Every project of the agent, without the tasks hidden from it."""
+        return self.rights.within(self.membership.projects)
 
     # ---------------- the organization's settings ----------------
 
@@ -72,7 +74,11 @@ class MemberView:
         return sorted(found, key=lambda p: (p.name.casefold(), p.id or 0))
 
     def task_counts(self) -> dict[int, dict[str, int]]:
-        return self._f.projects.task_counts(among=self.membership.projects)
+        return self._f.projects.task_counts(among=self.membership.projects, hidden=self.rights.hidden)
+
+    def not_shown(self, project_id: int) -> int:
+        """How many tasks of a project people gave to nobody and its PM does not see: to the PM only."""
+        return self.rights.not_shown(project_id) if self.membership.is_pm(project_id) else 0
 
     def statuses_of(self, project_ids: list[int]) -> list[ProjectStatus]:
         return self._f.projects.statuses_of([p for p in project_ids if p in self.membership.projects])
@@ -100,27 +106,29 @@ class MemberView:
     def _inside(self, project: Any) -> None:
         if not isinstance(project, ProjectsIn) or not project.ids <= self.membership.projects:
             raise RuntimeError("A member view reads the agent's projects only")
+        if not project.hidden >= self.rights.hidden:
+            raise RuntimeError("A member view leaves out what is hidden from the agent")
 
     def task(self, task_id: int) -> Task:
         """A member task, already checked by the input guard."""
         task = self._f.queries.get(task_id)
-        if task.project_id not in self.membership.projects:
+        if not self.everywhere.has(task):
             raise not_found("Task", task_id)
         return task
 
     def tasks(self, task_ids: list[int]) -> list[Task]:
         """The member tasks among `task_ids`, in id order."""
-        return [t for t in self._f.queries.many(task_ids) if t.project_id in self.membership.projects]
+        return [t for t in self._f.queries.many(task_ids) if self.everywhere.has(t)]
 
     def rows(self, tasks: list[Task]) -> list[dict[str, Any]]:
-        """Tasks as rows of a list, each with the number of its links to tasks of other projects."""
+        """Tasks as rows of a list, each with the number of its links to tasks the agent does not see."""
         ids = [t.stored_id for t in tasks]
         mine = self.membership.projects
         statuses = {s.id: s for s in self._f.projects.statuses_of({t.project_id for t in tasks if t.project_id})}
         blockers = self._f.dependencies.blocker_counts(ids)
         assignees = {a.id: a.name for a in self._f.actors.many({t.assignee_id for t in tasks if t.assignee_id})}
-        blocked_by, blocks = self._f.dependencies.outside_counts(ids, mine)
-        mentioned_in = self._f.mentions.outside_counts(ids, mine)
+        blocked_by, blocks = self._f.dependencies.outside_counts(ids, self.everywhere)
+        mentioned_in = self._f.mentions.outside_counts(ids, self.everywhere)
         today = self.today()
         return [
             task_row(
@@ -129,7 +137,7 @@ class MemberView:
                 code=self.membership.code_of(t.project_id) if t.project_id in mine else None,
                 status=statuses.get(t.status_id),
                 assignee=assignees.get(t.assignee_id) if t.assignee_id else None,
-                # An unfinished blocker in another project still blocks it: this tells that much, and no more.
+                # An unfinished blocker it does not see still blocks it: this tells that much, and no more.
                 blocked=t.is_open and bool(blockers.get(t.stored_id, {}).get("open")),
                 outside={
                     "blocked_by_outside": blocked_by.get(t.stored_id, 0),
@@ -142,9 +150,9 @@ class MemberView:
 
     def links(self, task: Task) -> dict[str, Any]:
         """The links of a member task to other member tasks: listed (the newest MAX_LINKED of each kind) and counted.
-        Its links to tasks of other projects are only counted, in its row."""
-        mine = self.membership.projects
-        blocked_by = [t for t in self._f.dependencies.list(task.stored_id)[0] if t.project_id in mine]
+        Its links to tasks it does not see are only counted, in its row."""
+        mine = self.everywhere
+        blocked_by = [t for t in self._f.dependencies.list(task.stored_id)[0] if mine.has(t)]
         blocks, blocks_total, _ = self._f.dependencies.blocking_within(task.stored_id, mine, MAX_LINKED)
         mentions, mentioned_in, mentioned_in_total, _ = self._f.mentions.within(task.stored_id, mine, MAX_LINKED)
         return {
@@ -183,8 +191,7 @@ class MemberView:
 
     def attachment(self, task_id: int, attachment_id: int) -> Attachment:
         """An attachment of a member task; not found if it is another task's."""
-        found = self._f.attachments.project_ids([attachment_id])
-        if found.get(attachment_id) not in self.membership.projects:
+        if self.lookup.attachments([attachment_id]).get(attachment_id) not in self.membership.projects:
             raise not_found("Attachment", attachment_id)
         try:
             return self._f.attachments.get(task_id, attachment_id)
@@ -197,17 +204,22 @@ class MemberView:
     # ---------------- plans ----------------
 
     def plan(self, project_id: int) -> tuple[Plan, list[Conflict], int]:
-        """The timeline of a member project; its date conflicts with a blocker of a member project, and how many have
-        a blocker elsewhere, which are not shown."""
+        """The timeline of a member project, with the tasks the agent does not see (`sees`), as they move the dates; its
+        date conflicts between tasks it sees, and how many others there are."""
         if project_id not in self.membership.projects:
             raise RuntimeError("A member view plans the agent's projects only")
         plan = self._f.timeline.build(project_id)
         return (plan, *self.split_conflicts(plan.conflicts))
 
     def split_conflicts(self, conflicts: list[Conflict]) -> tuple[list[Conflict], int]:
-        where = self.lookup.active_tasks({c.blocker.id for c in conflicts})
-        inside = [c for c in conflicts if where.get(c.blocker.id) in self.membership.projects]
+        where = self.lookup.active_tasks({i for c in conflicts for i in (c.task.id, c.blocker.id)})
+        mine = self.membership.projects
+        inside = [c for c in conflicts if where.get(c.blocker.id) in mine and where.get(c.task.id) in mine]
         return inside, len(conflicts) - len(inside)
+
+    def sees(self, task_id: int) -> bool:
+        """Of a task of a member project, as its plan names it."""
+        return task_id not in self.rights.hidden
 
     # ---------------- actors ----------------
 
@@ -225,15 +237,16 @@ class MemberView:
 
     def team_status(self, project_id: int) -> list[TeamMember]:
         """The team of one member project with its work there, counted over that project only."""
-        return self._f.team.of_project(project_id, self.team_of(project_id))
+        here = self.rights.within(frozenset({project_id}))
+        return self._f.team.of_project(here, self.team_of(project_id))
 
     def health(self, project_id: int, limit: int) -> tuple[dict[str, Any], Health]:
         """How one member project goes: its counts, and its blocked, stale and bouncing tasks, over that project
-        only; a blocker outside the agent's projects is only counted."""
+        only; a blocker the agent does not see is only counted."""
         if project_id not in self.membership.projects:
             raise RuntimeError("A member view reads the agent's projects only")
-        stats = self._f.queries.stats(self.today(), project_id)
-        return stats, self._f.team.health(project_id, self.membership.projects, limit)
+        stats = self._f.queries.stats(self.today(), self.rights.within(frozenset({project_id})))
+        return stats, self._f.team.health(project_id, self.everywhere, limit)
 
     def actor(self, actor_id: int) -> Actor | None:
         return self._f.actors.get(actor_id)
@@ -284,9 +297,10 @@ class MemberView:
 
     def wake(self, marks: Mapping[int, tuple[int, str]]) -> list[str]:
         """The reasons of `has_work` found in the history above the marks {member project: (event id, role)}."""
-        self._inside(ProjectsIn(frozenset(marks)))
+        self._inside(self.rights.within(frozenset(marks)))
         rows = [(p, event_id, role) for p, (event_id, role) in sorted(marks.items())]
-        return self._f.team.wake_reasons(self.membership.agent.id, rows)
+        rights = self.rights
+        return self._f.team.wake_reasons(self.membership.agent.id, rows, rights.hidden, rights.named)
 
     def actionable(self, projects: ProjectsIn) -> int:
         """How many tasks of `projects` the agent can act on (TeamRepository.actionable_counts)."""
@@ -294,17 +308,21 @@ class MemberView:
         me = self.membership.agent.id
         return self._f.team.actionable_counts([(me, p) for p in sorted(projects.ids)]).get(me, 0)
 
+    def _led(self, projects: ProjectsIn) -> ProjectsIn:
+        """Those of `projects` it is the PM of."""
+        return ProjectsIn(frozenset(p for p in projects.ids if self.membership.is_pm(p)), projects.hidden)
+
     def questions_waiting_for_me(self, projects: ProjectsIn) -> int:
         """How many questions wait for the agent as the PM of the tasks of `projects`."""
         self._inside(projects)
-        mine = ProjectsIn(frozenset(p for p in projects.ids if self.membership.is_pm(p)))
+        mine = self._led(projects)
         return self._f.questions.count_for_pm(self.membership.agent.id, mine) if mine.ids else 0
 
     def questions_for_me(self, projects: ProjectsIn, limit: int) -> tuple[list[Question], int]:
         """The questions about the tasks of `projects` that wait for this agent as the PM of their project, the
         oldest first."""
         self._inside(projects)
-        mine = ProjectsIn(frozenset(p for p in projects.ids if self.membership.is_pm(p)))
+        mine = self._led(projects)
         if not mine.ids:
             return [], 0
         return self._f.questions.for_pm(self.membership.agent.id, mine, limit)
@@ -319,7 +337,7 @@ class MemberView:
     def proposals_of_mine(self, projects: ProjectsIn, read_at: Mapping[int, datetime]) -> list[Proposal]:
         """The agent's own proposals that wait or were decided lately, in those of `projects` where it is the PM."""
         self._inside(projects)
-        mine = ProjectsIn(frozenset(p for p in projects.ids if self.membership.is_pm(p)))
+        mine = self._led(projects)
         return self._f.proposals.of_proposer(self.membership.agent.id, mine, read_at) if mine.ids else []
 
     def teammates(self, project_id: int) -> list[Actor]:
@@ -333,21 +351,21 @@ class MemberView:
 
     def waits_person(self, project_id: int) -> int:
         """How many proposals of a project wait for a person."""
-        self._inside(ProjectsIn(frozenset({project_id})))
+        self._inside(self.rights.within(frozenset({project_id})))
         return self._f.proposals.waiting_for_people().get(project_id, 0)
 
     def waits_to_end(self, project_id: int) -> set[int]:
         """The tasks of a project whose end, or going to the trash, waits to be agreed."""
-        self._inside(ProjectsIn(frozenset({project_id})))
+        self._inside(self.rights.within(frozenset({project_id})))
         acts = (t for p in self._f.proposals.waiting(project_id) if p.basis is not None for t in p.basis.acts)
         return {i for touch in acts if touch.what in ("status", "trash") for i in touch.tasks}
 
     def mergeable(self, project_id: int) -> list[Merge]:
-        self._inside(ProjectsIn(frozenset({project_id})))
+        self._inside(self.rights.within(frozenset({project_id})))
         return self._f.proposals.mergeable(project_id)
 
     def unreported(self, project_id: int) -> list[int]:
-        self._inside(ProjectsIn(frozenset({project_id})))
+        self._inside(self.rights.within(frozenset({project_id})))
         return self._f.work.unreported(project_id)
 
     def named_in_brief(self, project_id: int, text: str) -> list[tuple[Task, bool]]:
@@ -378,6 +396,6 @@ class MemberView:
     def recent(self, hours: int, projects: ProjectsIn, limit: int) -> list[tuple[TaskEvent, str]]:
         """The newest events of the active tasks of `projects`, redacted, each with its task's title."""
         self._inside(projects)
-        found = self._f.queries.recent_activity(limit, timedelta(hours=hours), projects.ids)
+        found = self._f.queries.recent_activity(limit, timedelta(hours=hours), projects)
         events = self._redact.events([e for e, _ in found])
         return [(e, title) for e, (_, title) in zip(events, found, strict=True)]

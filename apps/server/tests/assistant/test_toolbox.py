@@ -314,7 +314,7 @@ def test_two_processes_in_a_row_share_one_count(add, connect, gateway_of):
 def test_each_project_has_its_own_count(services, work, add, connect):
     """A call that changes two counts in each what it changes there."""
     other = services.projects.add("Frontend", code="FE")
-    back, front, more = add("Back"), services.tasks.add("Front", project_id=other.id), add("More")
+    back, front, more = add("Back"), add("Front", project_id=other.id), add("More")
     agent = connect(projects=[work.id, other.id], max_changes=2)
     agent("update_tasks", tasks=[{"id": back.id, "version": 1, "title": "x"}])
     agent("update_tasks", tasks=[{"id": task.id, "version": 1, "title": "x"} for task in (front, more)])

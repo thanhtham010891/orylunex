@@ -161,17 +161,17 @@ class QuestionRepository(Repository):
             )
         )
 
-    def where(self, ids: builtins.list[int]) -> dict[int, tuple[int | None, int | None]]:
-        """{question id: (project id of its task, recipient id)} of the questions among `ids` whose task is
+    def where(self, ids: builtins.list[int]) -> dict[int, tuple[int | None, int | None, int]]:
+        """{question id: (project id of its task, recipient id, its task)} of the questions among `ids` whose task is
         active."""
-        found: dict[int, tuple[int | None, int | None]] = {}
+        found: dict[int, tuple[int | None, int | None, int]] = {}
         for marks, chunk in id_chunks(ids):
             for r in self._db.query(
-                "SELECT q.id, t.project_id, q.recipient_id FROM questions q JOIN tasks t ON t.id = q.task_id"
+                "SELECT q.id, t.project_id, q.recipient_id, t.id FROM questions q JOIN tasks t ON t.id = q.task_id"
                 f" WHERE q.id IN ({marks}) AND t.deleted_at IS NULL",
                 chunk,
             ):
-                found[r[0]] = (r[1], r[2])
+                found[r[0]] = (r[1], r[2], r[3])
         return found
 
     def of_task(self, task_id: int, limit: int) -> builtins.list[Question]:

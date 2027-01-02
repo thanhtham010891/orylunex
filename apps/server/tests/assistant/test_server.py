@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import sys
+from datetime import date
 from pathlib import Path
 
 import anyio
@@ -45,7 +46,6 @@ WRITING = [
     "set_team",
     "set_brief",
     "claim_task",
-    "release_task",
     "ask_human",
     "answer_question",
     "post_report",
@@ -58,7 +58,6 @@ PM_ONLY = (  # what a teammate is not offered in its session
     "create_tasks",
     "link_tasks",
     "claim_task",
-    "release_task",
     "create_plan",
     "shift_followers",
     "trash_tasks",
@@ -139,7 +138,6 @@ def test_a_project_manager_says_what_each_tool_can_do(do, over_mcp):
         "shift_followers": (False, True),
         "trash_tasks": (False, True),
         "claim_task": (False, False),
-        "release_task": (False, False),
         "ask_human": (False, False),
         "set_team": (False, True),
         "set_brief": (False, True),
@@ -192,7 +190,7 @@ def org(tmp_path):
     """A database file with project PR and a task in it."""
     path = tmp_path / "org.db"
     db = Database(path)
-    base = build_services(db, tmp_path / "files")
+    base = build_services(db, tmp_path / "files", via="assistant")
     base.tasks.add("On disk", project_id=base.projects.add("Project", code="PR").id)
     yield path, db
     db.close()
@@ -230,7 +228,9 @@ def test_the_command_serves_a_file_another_process_has_open(org):
         async with connect(path, *lead) as client:
             first = await client.call_tool("find_tasks", {})
             base = build_services(db, path.parent / "files")
-            base.tasks.add("Written meanwhile", project_id=base.projects.by_code("PR").id)
+            base.tasks.add(
+                "Written meanwhile", project_id=base.projects.by_code("PR").id, type="milestone", due=date(2026, 12, 18)
+            )
             second = await client.call_tool("find_tasks", {})
             base.actors.set_access(lead[0], projects={})
             create = {"project": "PR", "tasks": [{"title": "T"}]}
@@ -280,7 +280,7 @@ def test_two_processes_write_the_same_file(org):
     tasks = mine.task_queries.query()
     assert len(tasks) == 61
     via = {t.title.split()[0]: mine.task_queries.history(t.id)[0][0].via for t in tasks}
-    assert via == {"On": None, "Here": None, "There": "assistant"}
+    assert via == {"On": "assistant", "Here": None, "There": "assistant"}
 
 
 def test_the_command_ends_when_the_assistant_closes_the_connection(org, as_agent, monkeypatch, capfd):

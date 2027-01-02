@@ -4,12 +4,13 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from orylunex.core.acting import FIRST_ADMIN
-from orylunex.core.repository import Repository, dt, id_chunks, utc_iso
+from orylunex.core.repository import Repository, dt, id_chunks, not_among, utc_iso
 from orylunex.core.status import UNFINISHED_SQL
 from orylunex.core.waiting import owner_condition, pm_condition
 from orylunex.history.models import TaskEvent
 from orylunex.history.repository import EVENT_COLUMNS, JOIN_ACTOR, task_event
-from orylunex.tasks.models import ANY_PROJECT, ProjectFilter, project_condition, projects_in_sql
+from orylunex.tasks.models import ANY_PROJECT, ProjectFilter, ProjectsIn, project_condition, projects_in_sql
+from orylunex.tasks.whose import put_aside
 from orylunex.team.models import Presence, TaskRef
 
 # What wakes an agent: each an EXISTS over the events above the mark of a member project
@@ -38,9 +39,13 @@ def can_act() -> str:
     )
 
 
-def _reasons(me: int, before: str) -> list[tuple[str, str, tuple[object, ...]]]:
+def _reasons(
+    me: int, before: str, hidden: frozenset[int], named: frozenset[int]
+) -> list[tuple[str, str, tuple[object, ...]]]:
     """(reason, condition after _OF_EVENTS, its parameters), in the order they are told."""
     waits, waits_params = pm_condition(before, me)
+    seen, unseen = not_among(hidden, "t.id")
+    but, but_named = not_among(named, "t.id")
     return [
         (
             "assigned",
@@ -49,20 +54,31 @@ def _reasons(me: int, before: str) -> list[tuple[str, str, tuple[object, ...]]]:
             " = m.project_id)))",
             (me, me),
         ),
-        ("answered", f"{_ACTIVE} AND e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?)", (me,)),
+        (
+            "answered",
+            f"{_ACTIVE} AND e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?){seen}",
+            (me, *unseen),
+        ),
         (
             "mentioned",
             f"{_ACTIVE} AND e.type = 'commented'"
-            " AND EXISTS (SELECT 1 FROM actor_mentions am WHERE am.event_id = e.id AND am.actor_id = ?)",
-            (me,),
+            " AND EXISTS (SELECT 1 FROM actor_mentions am WHERE am.event_id = e.id AND am.actor_id = ?)"
+            f"{seen}",
+            (me, *unseen),
         ),
-        ("question", f" AND m.role = 'pm'{_ACTIVE} AND e.type = 'asked' AND EXISTS ({_QUESTION}{waits})", waits_params),
+        (
+            "question",
+            f" AND m.role = 'pm'{_ACTIVE} AND e.type = 'asked' AND EXISTS ({_QUESTION}{waits}){seen}",
+            (*waits_params, *unseen),
+        ),
         (
             # In the trash too: the project as a whole is the PM's. A task never leaves its project. Not a comment: one
-            # that calls the PM is `mentioned`, any other is not for it.
+            # that calls the PM is `mentioned`, any other is not for it. Nor a task a person put aside, finished or
+            # not, unless the Brief names it.
             "project",
-            " AND m.role = 'pm' AND t.project_id = m.project_id AND e.type <> 'commented'",
-            (),
+            " AND m.role = 'pm' AND t.project_id = m.project_id AND e.type <> 'commented'"
+            f" AND NOT ({put_aside('t')}{but})",
+            but_named,
         ),
     ]
 
@@ -153,17 +169,18 @@ class TeamRepository(Repository):
         )
         return {r[0]: r[1] for r in rows}
 
-    def blocked(self, project_id: int, inside: frozenset[int]) -> tuple[int, int]:
+    def blocked(self, project_id: int, inside: ProjectsIn) -> tuple[int, int]:
         """Of the unfinished tasks of one project: how many wait for an unfinished task, and how many of those wait
-        for one outside the projects `inside` (counted only)."""
-        condition, params = projects_in_sql(inside, "b.project_id")
+        for one that `inside` does not have (counted only)."""
+        condition, params = projects_in_sql(inside, "b")
+        shown, left_out = not_among(inside.hidden, "t.id")
         row = self._db.query(
             f"SELECT COUNT(DISTINCT t.id), COUNT(DISTINCT CASE WHEN b.project_id IS NULL OR NOT ({condition})"
             " THEN t.id END)"
             " FROM tasks t JOIN task_dependencies d ON d.task_id = t.id JOIN tasks b ON b.id = d.blocked_by_id"
             f" WHERE t.project_id = ? AND t.deleted_at IS NULL AND t.status IN {UNFINISHED_SQL}"
-            f" AND b.deleted_at IS NULL AND b.status IN {UNFINISHED_SQL}",
-            (*params, project_id),
+            f" AND b.deleted_at IS NULL AND b.status IN {UNFINISHED_SQL}{shown}",
+            (*params, project_id, *left_out),
         )[0]
         return row[0], row[1]
 
@@ -179,10 +196,13 @@ class TeamRepository(Repository):
             limit,
         )
 
-    def bouncing(self, project_id: int, since: str, times: int, limit: int) -> tuple[builtins.list[int], int]:
+    def bouncing(
+        self, project_id: int, since: str, times: int, limit: int, hidden: frozenset[int] = frozenset()
+    ) -> tuple[builtins.list[int], int]:
         """The tasks of one project whose assignee changed `times` times or more since `since` (an ISO instant),
         counting only what happened in this project: the history before the task last came into it is left out.
-        Up to `limit`, the most urgent first, and how many in all."""
+        Up to `limit`, the most urgent first, and how many in all, without those `hidden`."""
+        shown, left_out = not_among(hidden, "t.id")
         # Only the entries of the window are read, whatever the age of the task: those from its first one's id on.
         window = "(SELECT id FROM events WHERE created_at >= ? ORDER BY created_at, id LIMIT 1)"
         came_in = (
@@ -191,10 +211,11 @@ class TeamRepository(Repository):
         )
         return self._ranked(
             "SELECT t.id, t.priority FROM tasks t WHERE t.project_id = ? AND t.deleted_at IS NULL"
-            f" AND (SELECT COUNT(*) FROM events e WHERE e.task_id = t.id AND e.id >= {window} AND e.type = 'updated'"
+            f"{shown} AND (SELECT COUNT(*) FROM events e WHERE e.task_id = t.id AND e.id >= {window}"
+            " AND e.type = 'updated'"
             " AND json_extract(e.changes, '$.assignee') IS NOT NULL AND e.created_at >= ?"
             f" AND e.id > COALESCE(({came_in}), 0)) >= ?",
-            (project_id, since, since, since, times),
+            (project_id, *left_out, since, since, since, times),
             limit,
         )
 
@@ -207,13 +228,21 @@ class TeamRepository(Repository):
         )
         return [r[0] for r in rows], rows[0][1] if rows else 0
 
-    def reasons(self, me: int, marks: builtins.list[tuple[int, int, str]], before: str) -> builtins.list[str]:
+    def reasons(
+        self,
+        me: int,
+        marks: builtins.list[tuple[int, int, str]],
+        before: str,
+        hidden: frozenset[int] = frozenset(),
+        named: frozenset[int] = frozenset(),
+    ) -> builtins.list[str]:
         """The reasons found among the events above each mark, (project id, event id, role) of member projects; one
-        statement, whatever their number. `before`: the cutoff of the questions that wait for a PM."""
+        statement, whatever their number. `before`: the cutoff of the questions that wait for a PM; `hidden`: the
+        tasks the agent does not see; `named`: those the Briefs of its projects name."""
         if not marks:
             return []
         values = ", ".join("(?, ?, ?)" for _ in marks)
-        reasons = _reasons(me, before)
+        reasons = _reasons(me, before, hidden, named)
         found = ", ".join(f"EXISTS ({_OF_EVENTS}{condition})" for _, condition, _ in reasons)
         params: builtins.list[object] = [value for mark in marks for value in mark]
         for _, _, extra in reasons:

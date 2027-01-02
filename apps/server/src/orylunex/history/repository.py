@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from orylunex.core.acting import FIRST_ADMIN, current
 from orylunex.core.db import Database
-from orylunex.core.repository import Repository, dt, id_chunks, inserted_id, scalar_int
+from orylunex.core.repository import Repository, dt, id_chunks, inserted_id, not_among, scalar_int
 from orylunex.history.models import KEPT_BRIEFS, EventActor, ProjectEvent, ScheduleEvent, TaskEvent, Via
 
 # Who made an event: its actor, or the first admin for one recorded without an author before people signed in. None for
@@ -178,16 +178,17 @@ class EventRepository(Repository):
         return [task_event(r) for r in rows]
 
     def recent(
-        self, limit: int, since: datetime, projects: Collection[int] | None = None
+        self, limit: int, since: datetime, projects: Collection[int] | None = None, hidden: Collection[int] = ()
     ) -> builtins.list[tuple[TaskEvent, str]]:
         """The newest events of every task (in the trash too), each with its task's title: those made after `since`;
-        with `projects`, of the active tasks of those projects only (none: no event)."""
+        with `projects`, of the active tasks of those projects only (none: no event), but the tasks `hidden`."""
         where = ""
-        params: tuple[int, ...] = ()
+        params: tuple[object, ...] = ()
         if projects is not None:
             ids = tuple(sorted(projects))
             where = f" AND t.deleted_at IS NULL AND t.project_id IN ({', '.join('?' * len(ids))})" if ids else " AND 0"
-            params = ids
+            shown, left_out = not_among(hidden, "t.id")
+            where, params = where + shown, (*ids, *left_out)
         # The first event of the window, found by its time, bounds the walk back from the newest one (`+id`: else SQLite
         # looks for MIN(id) by walking the events from the oldest).
         rows = self._db.query(

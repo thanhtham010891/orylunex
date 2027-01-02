@@ -135,7 +135,7 @@ class Writes:
 
     def _outcome(self, project_id: int, tasks: list[PlannedTask], ids: dict[str, int]) -> dict[str, Any]:
         """What the plan of the whole project looks like, naming the new tasks by their ref (a trial has no ids that
-        last) and the others by their id. Conflicts with a blocker in a project the agent is not in are counted."""
+        last) and the others by their id. Conflicts with a task the agent does not see are counted."""
         names: dict[int, str] = {task_id: ref for ref, task_id in ids.items()}
         plan = self._a.writes.plan(project_id)
         inside, outside = self._a.view.split_conflicts(
@@ -154,7 +154,7 @@ class Writes:
             {
                 "critical_path": {
                     "working_days": plan.critical_path_days,
-                    "tasks": [names.get(i, i) for i in plan.critical_path],
+                    "tasks": [names.get(i, i) for i in plan.critical_path if self._a.view.sees(i)],
                 },
                 "last_due_date": last_due(plan),
                 "conflicts": conflicts[:MAX_CONFLICTS],
@@ -227,11 +227,11 @@ class Writes:
                 " where you are a pm (by its code). `dry_run` shows the outcome first: the critical"
                 " path in working days, the last due date, conflicts (a task that starts before the one that blocks it"
                 " ends: a due day counts whole, so what waits, a milestone too, comes on a later day) and tasks without"
-                " a due date, which the timeline leaves out. Give dates on working days (see"
-                " `overview`). The outcome is about the whole project: tasks that existed before are shown by their"
-                ' id. A task of another project is linked with `link_tasks`. Say in each task what "done" means. Work'
-                " that changes code is merged by milestone: such a task blocks exactly one milestone, directly (one"
-                " already in the project by its id, in `blocks`), and is blocked by the tasks"
+                " a due date, which the timeline leaves out. A task without an assignee is yours. Give dates on working"
+                " days (see `overview`). The outcome is about the whole project: tasks that existed before are shown by"
+                ' their id. A task of another project is linked with `link_tasks`. Say in each task what "done" means.'
+                " Work that changes code is merged by milestone: such a task blocks exactly one milestone, directly"
+                " (one already in the project by its id, in `blocks`), and is blocked by the tasks"
                 " whose code it builds on, as tasks that do not wait for each other are worked on"
                 " at the same time without each other's code. A milestone blocks no task, and has at most 20.",
                 CreatePlanInput,
@@ -242,8 +242,9 @@ class Writes:
             Tool(
                 "create_tasks",
                 "Add up to 50 tasks to one of your projects, by its code. If they wait for each other or for another"
-                " task, use `create_plan`. Give a task that changes code its milestone here, in `blocks`: work on it"
-                " may start as soon as it is saved, without the code of a milestone it is not in yet.",
+                " task, use `create_plan`. One without an assignee is yours. Give a task that changes code its"
+                " milestone here, in `blocks`: work on it may start as soon as it is saved, without the code of a"
+                " milestone it is not in yet.",
                 CreateTasksInput,
                 self.create_tasks,
                 writes=True,
@@ -265,7 +266,9 @@ class Writes:
             Tool(
                 "link_tasks",
                 "Add or remove dependencies, 50 in total: a task that is blocked by another one cannot be done before"
-                " it. Removals are done first. Runs of schedules have no dependencies.",
+                " it. Removals are done first. Runs of schedules have no dependencies. A"
+                " task of yours may wait for any that you see; a person's waits for yours when they called you there,"
+                " or when it is a milestone.",
                 LinkTasksInput,
                 self.link_tasks,
                 writes=True,
@@ -277,7 +280,8 @@ class Writes:
                 "After the due date of a task moved (change it first with `update_tasks`), move the unfinished tasks"
                 " that wait for it, directly or not, by as many working days, in every one of your projects (refused"
                 " if one is in a project you are not in, or where you are not a pm). Finished tasks, and what follows"
-                " them, stay; the task"
+                " them, stay. So do the tasks"
+                " of people, with what waits for them: `stay` names those you see, to tell them. The task"
                 " itself is not moved again. `dry_run` shows first what would move; save with"
                 " `tasks` and `plan` from its answer. All move, or none: if a task, the"
                 " working days or the holidays changed since the dry run, none moves; run it again. The moved tasks"

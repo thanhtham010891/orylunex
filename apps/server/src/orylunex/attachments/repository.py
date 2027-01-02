@@ -47,16 +47,16 @@ class AttachmentRepository(Repository):
             result.update({r[0]: r[1] for r in rows})
         return result
 
-    def project_ids(self, attachment_ids: Iterable[int]) -> dict[int, int | None]:
-        """{attachment id: the project of its task (None: Home)} of those of `attachment_ids` on an active task."""
-        result: dict[int, int | None] = {}
+    def places(self, attachment_ids: Iterable[int]) -> dict[int, tuple[int, int | None]]:
+        """{attachment id: (its task, the project of that (None: Home))} of those on an active task."""
+        result: dict[int, tuple[int, int | None]] = {}
         for marks, chunk in id_chunks(attachment_ids):
             rows = self._db.query(
-                "SELECT a.id, t.project_id FROM attachments a JOIN tasks t ON t.id = a.task_id"
+                "SELECT a.id, a.task_id, t.project_id FROM attachments a JOIN tasks t ON t.id = a.task_id"
                 f" WHERE a.id IN ({marks}) AND t.deleted_at IS NULL",
                 chunk,
             )
-            result.update({r["id"]: r["project_id"] for r in rows})
+            result.update({r["id"]: (r["task_id"], r["project_id"]) for r in rows})
         return result
 
     def total_size(self) -> int:

@@ -20,6 +20,7 @@ from orylunex.tasks.models import (
     Page,
     Priority,
     ProjectFilter,
+    ProjectsIn,
     Task,
     TaskFilter,
     TaskSearch,
@@ -166,11 +167,12 @@ class TaskQueries:
         )
 
     def recent_activity(
-        self, limit: int, within: timedelta, projects: frozenset[int] | None = None
+        self, limit: int, within: timedelta, projects: ProjectsIn | None = None
     ) -> list[tuple[TaskEvent, str]]:
         """The newest events of every task in the last `within`, each with its task's title; with `projects`, of the
         active tasks of those projects only."""
-        return self._events.recent(limit, self._clock() - within, projects)
+        ids, hidden = (None, frozenset[int]()) if projects is None else (projects.ids, projects.hidden)
+        return self._events.recent(limit, self._clock() - within, ids, hidden)
 
     # ---------------- trash ----------------
 

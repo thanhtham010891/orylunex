@@ -7,6 +7,7 @@ from orylunex.core.repository import Repository, dt, dt_required, id_chunks, ins
 from orylunex.core.status import UNFINISHED_SQL
 from orylunex.proposals.models import Basis, Code, Merge, Proposal, State, Work
 from orylunex.tasks.models import ProjectsIn, projects_in_sql
+from orylunex.tasks.whose import put_aside
 
 COLUMNS = (
     "p.*, a.name AS proposer_name, a.kind AS proposer_kind, d.name AS decider_name, d.kind AS decider_kind"
@@ -116,7 +117,7 @@ class ProposalRepository(Repository):
     ) -> list[Proposal]:
         """An agent's proposals in `projects` that wait, or were decided since an instant (that of `unread` for its
         projects), the newest first; not those it replaced itself."""
-        condition, ids = projects_in_sql(projects.ids, "p.project_id")
+        condition, ids = projects_in_sql(ProjectsIn(projects.ids), "p")  # of proposals: they have a project too
         earlier = "".join(" OR (p.project_id = ? AND p.decided_at >= ?)" for _ in unread)
         values = [v for project, at in unread.items() for v in (project, utc_iso(at))]
         rows = self._db.query(
@@ -205,19 +206,20 @@ class ProposalRepository(Repository):
         )
         return [r[0] for r in rows]
 
-    def held_open(self, ending: Collection[int]) -> dict[int, tuple[int, int | None]]:
-        """{unfinished milestone: an unfinished task it waits for, and its project}, of those among the tasks `ending`
-        together that wait for any other."""
-        found: dict[int, tuple[int, int | None]] = {}
+    def held_open(self, ending: Collection[int]) -> dict[int, tuple[int, int | None, bool]]:
+        """{unfinished milestone: an unfinished task it waits for, its project, and whether a person put it aside}, of
+        those among the tasks `ending` together that wait for any other."""
+        found: dict[int, tuple[int, int | None, bool]] = {}
         for marks, chunk in id_chunks(ending):
             rows = self._db.query(
-                "SELECT m.id, b.id, b.project_id FROM tasks m JOIN task_dependencies d ON d.task_id = m.id"
+                f"SELECT m.id, b.id, b.project_id, {put_aside('b')} FROM tasks m"
+                " JOIN task_dependencies d ON d.task_id = m.id"
                 " JOIN tasks b ON b.id = d.blocked_by_id"
                 f" WHERE m.id IN ({marks}) AND m.type = 'milestone' AND m.status IN {UNFINISHED_SQL}"
                 f" AND b.deleted_at IS NULL AND b.status IN {UNFINISHED_SQL} ORDER BY b.id DESC",
                 chunk,
             )
-            found |= {r[0]: (r[1], r[2]) for r in rows if r[1] not in ending}
+            found |= {r[0]: (r[1], r[2], bool(r[3])) for r in rows if r[1] not in ending}
         return found
 
     def last_decided(self, project_id: int, proposer_id: int) -> int:

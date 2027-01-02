@@ -78,8 +78,10 @@ def build_org(tmp_path, role="pm"):
     mate = base.actors.add_agent("mate-bot", {b.id: "pm"}).actor
     become_teammate(db, mate.id, a.id)
 
+    by_agents = build_services(db, tmp_path / "files", clock=clock, via="assistant").tasks  # of one that is gone
+
     def add(title, project, **fields):
-        return base.tasks.add(title, project_id=project, **fields)
+        return by_agents.add(title, project_id=project, **fields)
 
     a1 = add("Alpha one", a.id, start_date=date(2026, 12, 14), due=date(2026, 12, 16), tags=["alphatag"])
     b1 = add("Zulu one", b.id, start_date=date(2026, 12, 14), due=date(2026, 12, 18), assignee_id=other.id)
@@ -350,7 +352,6 @@ def sweep_arguments(org, tool_names):
         ]
         + [{"remove": [{"task": i["a2"], "blocked_by": i["b1"]}]}],
         "claim_task": [{"id": t, "version": 1} for t in tasks],
-        "release_task": [{"id": t, "version": 1, "reason": "Stuck"} for t in tasks],
         "post_report": [{"project": code, "title": "Week", "body": "Fine"} for code in codes],
         "ask_human": [{"id": t, "question": "Why?"} for t in tasks],
         "add_comment": [{"id": t, "body": "Seen"} for t in tasks],
@@ -439,7 +440,6 @@ SAME_ERROR = [
     ("update_tasks", lambda t: {"tasks": [{"id": t, "version": 1, "title": "X"}]}),
     ("link_tasks", lambda t: {"add": [{"task": t, "blocked_by": t + 0}]}),
     ("claim_task", lambda t: {"id": t, "version": 1}),
-    ("release_task", lambda t: {"id": t, "version": 1, "reason": "R"}),
     ("ask_human", lambda t: {"id": t, "question": "Q?"}),
     ("add_comment", lambda t: {"id": t, "body": "B"}),
     ("attach_text", lambda t: {"id": t, "filename": "a.txt", "content": "x"}),
@@ -592,10 +592,10 @@ def test_an_outside_follower_without_dates_still_stops_a_shift(tmp_path):
     """The walk would go through it to the AA task behind, and show that the hidden task waits for this one."""
     org = build_org(tmp_path)
     try:
-        s = org.services
-        first = s.tasks.add("Alpha first", project_id=org.ids["a"], due=date(2026, 12, 16))
-        hidden = s.tasks.add("Zulu undated", project_id=org.ids["b"])
-        last = s.tasks.add("Alpha last", project_id=org.ids["a"], due=date(2026, 12, 18))
+        s, pm = org.services, org.agent_id
+        first = s.tasks.add("Alpha first", project_id=org.ids["a"], assignee_id=pm, due=date(2026, 12, 16))
+        hidden = s.tasks.add("Zulu undated", project_id=org.ids["b"], assignee_id=pm)
+        last = s.tasks.add("Alpha last", project_id=org.ids["a"], assignee_id=pm, due=date(2026, 12, 18))
         s.dependencies.add(hidden.id, first.id)
         s.dependencies.add(last.id, hidden.id)
         with pytest.raises(ToolError, match=r"^Nothing was changed\. 1 tasks that wait for it are in other projects"):
@@ -610,15 +610,17 @@ def test_the_limit_of_blockers_counts_only_what_the_agent_can_know_of(tmp_path, 
     (`blocked_by_outside`); one in the trash of another project must not show through the limit of 20."""
     org = build_org(tmp_path)
     try:
-        s = org.services
-        task = s.tasks.add("Alpha many", project_id=org.ids["a"])
+        s, pm = org.services, org.agent_id
+        task = s.tasks.add("Alpha many", project_id=org.ids["a"], assignee_id=pm)
         for n in range(18):
-            s.dependencies.add(task.id, s.tasks.add(f"Alpha blocker {n}", project_id=org.ids["a"]).id)
+            s.dependencies.add(task.id, s.tasks.add(f"Alpha blocker {n}", project_id=org.ids["a"], assignee_id=pm).id)
         outside = s.tasks.add("Zulu blocker", project_id=org.ids["b"])
         s.dependencies.add(task.id, outside.id)
         if trashed:
             s.tasks.delete(outside.id)
-        nineteenth, twentieth = (s.tasks.add(f"Alpha more {n}", project_id=org.ids["a"]).id for n in range(2))
+        nineteenth, twentieth = (
+            s.tasks.add(f"Alpha more {n}", project_id=org.ids["a"], assignee_id=pm).id for n in range(2)
+        )
         org.call("link_tasks", add=[{"task": task.id, "blocked_by": nineteenth}])
         known = json.loads(org.call("get_task", id=task.id))
         assert len(known["blocked_by"]) + known.get("blocked_by_outside", 0) == (19 if trashed else 20)

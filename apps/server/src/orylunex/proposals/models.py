@@ -64,6 +64,11 @@ class Basis:
         return {t for touch in self.touches for t in touch.tasks}
 
     @property
+    def changed(self) -> set[int]:
+        """The existing tasks it changes or trashes themselves, not only links."""
+        return {t for touch in self.acts if touch.what != "link" for t in touch.tasks}
+
+    @property
     def ends(self) -> set[int]:
         """The existing tasks it finishes, milestones too: their steps keep the text each had (`basis_of`)."""
         return {task_id for _, task_id, _, _, _, fields in self.steps if "text" in fields}

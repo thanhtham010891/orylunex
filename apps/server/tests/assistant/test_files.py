@@ -94,7 +94,7 @@ def test_a_file_of_another_task_is_not_found(services, add, agent):
     ],
 )
 def test_what_an_agent_cannot_attach(services, add, agent, stored, filename, content, refused):
-    task = add("T")
+    task = add("T", assignee_id=agent.agent.id)
     before = stored()
     with pytest.raises(ToolError, match=refused):
         agent("attach_text", id=task.id, filename=filename, content=content)

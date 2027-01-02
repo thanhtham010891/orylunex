@@ -58,5 +58,6 @@ def features_of(services) -> Features:
         shift=services.shift,
         settings=services.settings,
         team=services.team,
+        whose=services.whose,
         clock=services.clock,
     )

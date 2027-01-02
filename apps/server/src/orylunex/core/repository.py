@@ -1,8 +1,9 @@
 """Base class and value conversions shared by the repositories, and the unit of work of the services."""
 
 import functools
+import json
 import sqlite3
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -104,3 +105,8 @@ def unit_of_work[S: HasUnit, **P, R](method: Callable[Concatenate[S, P], R]) -> 
             return method(service, *args, **kwargs)
 
     return run
+
+
+def not_among(ids: Collection[int], column: str) -> tuple[str, tuple[object, ...]]:
+    """` AND column NOT IN ids`, as one parameter however many there are; nothing for none."""
+    return (f" AND {column} NOT IN (SELECT value FROM json_each(?))", (json.dumps(sorted(ids)),)) if ids else ("", ())

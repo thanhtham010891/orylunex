@@ -100,14 +100,18 @@ class WorkService:
             self._void_outdated(project_id)
 
     def on_assigned(self, task: Task) -> None:
-        """A task given back to a teammate is no longer to be closed."""
+        """A task given back to a teammate is no longer for the PM to close, and one taken by a person, a milestone too,
+        not for it to change at all."""
         if task.assignee_id is None or task.project_id is None:
             return
         actor = self._actors.get(task.assignee_id)
-        if actor is None or actor.kind != ActorKind.AGENT:
+        if actor is None:
             return
-        if actor.projects.get(task.project_id) not in (Role.PM.value, Role.DEPUTY.value):
-            self._void_closings(task, f"Task {task.id} was given to {actor.name}", lambda _: True)
+        reason = f"Task {task.id} was given to {actor.name}"
+        if actor.kind != ActorKind.AGENT:
+            self._void(task, reason, lambda basis: task.stored_id in basis.changed)
+        elif actor.projects.get(task.project_id) not in (Role.PM.value, Role.DEPUTY.value):
+            self._void_closings(task, reason, lambda _: True)
 
     def _void_closings(self, task: Task, reason: str, which: Callable[[Proposal], bool]) -> None:
         for proposal in self._waiting(task.project_id):
@@ -140,9 +144,11 @@ class WorkService:
         for proposal in self._waiting(project_id):
             if proposal.basis is None:
                 continue
-            for milestone, (task_id, home) in self._proposals.held_open(proposal.basis.ends).items():
-                # Its proposer may be in this project only: what is elsewhere is not named.
-                task = f"task {task_id}" if home == project_id else "a task in another project"
+            for milestone, (task_id, home, aside) in self._proposals.held_open(proposal.basis.ends).items():
+                # Its proposer may be in this project only: what is elsewhere is not named, nor what no agent sees.
+                task = f"task {task_id}"
+                if home != project_id or aside:
+                    task = "a task in another project" if home != project_id else "a task nobody has"
                 by = proposal.proposer["id"] if self._author() == proposal.proposer["id"] else None
                 self._end(proposal, NEWER_WORK.format(milestone=milestone, task=task), by=by)
                 break

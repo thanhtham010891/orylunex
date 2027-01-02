@@ -1,9 +1,9 @@
-from collections.abc import Collection, Iterable
+from collections.abc import Iterable
 from datetime import datetime
 
 from orylunex.core.repository import Repository, id_chunks, scalar_int
 from orylunex.core.status import UNFINISHED_SQL
-from orylunex.tasks.models import Task, projects_in_sql
+from orylunex.tasks.models import ProjectsIn, Task, projects_in_sql
 from orylunex.tasks.repository import TASK_COLUMNS, WITH_CONTENT, row_to_task
 
 
@@ -32,13 +32,13 @@ class DependencyRepository(Repository):
             )
         )
 
-    def count_blockers(self, task_id: int, projects: frozenset[int] | None = None) -> int:
+    def count_blockers(self, task_id: int, projects: ProjectsIn | None = None) -> int:
         """How many tasks block `task_id`, those in the trash included. With `projects`: those of `projects`, and the
         active ones of other projects, left out those in the trash elsewhere, which an agent of `projects` cannot
         know of."""
         if projects is None:
             return scalar_int(self._db.query("SELECT COUNT(*) FROM task_dependencies WHERE task_id = ?", (task_id,)))
-        inside, params = projects_in_sql(projects, "b.project_id")
+        inside, params = projects_in_sql(projects, "b")
         return scalar_int(
             self._db.query(
                 "SELECT COUNT(*) FROM task_dependencies d JOIN tasks b ON b.id = d.blocked_by_id"
@@ -96,9 +96,9 @@ class DependencyRepository(Repository):
         )
         return bool(rows)
 
-    def reaches_within(self, start_id: int, target_id: int, projects: Collection[int]) -> bool:
+    def reaches_within(self, start_id: int, target_id: int, projects: ProjectsIn) -> bool:
         """As `reaches`, walking only the tasks of `projects` (trashed ones included)."""
-        inside, params = projects_in_sql(frozenset(projects), "b.project_id")
+        inside, params = projects_in_sql(projects, "b")
         rows = self._db.query(
             "WITH RECURSIVE chain(id) AS ("
             "  SELECT ? UNION"
@@ -109,9 +109,9 @@ class DependencyRepository(Repository):
         )
         return bool(rows)
 
-    def newest_dependents_within(self, task_id: int, projects: Collection[int], limit: int) -> list[Task]:
+    def newest_dependents_within(self, task_id: int, projects: ProjectsIn, limit: int) -> list[Task]:
         """As `newest_dependents`, of the tasks of `projects` only."""
-        inside, params = projects_in_sql(frozenset(projects), "t.project_id")
+        inside, params = projects_in_sql(projects, "t")
         rows = self._db.query(
             f"SELECT {TASK_COLUMNS} FROM task_dependencies d JOIN tasks t ON t.id = d.task_id {WITH_CONTENT}"
             f" WHERE d.blocked_by_id = ? AND t.deleted_at IS NULL AND {inside}"
@@ -120,9 +120,9 @@ class DependencyRepository(Repository):
         )
         return [row_to_task(r) for r in rows]
 
-    def count_dependents_within(self, task_id: int, projects: Collection[int]) -> tuple[int, int]:
+    def count_dependents_within(self, task_id: int, projects: ProjectsIn) -> tuple[int, int]:
         """How many active tasks `task_id` blocks: (in `projects`, elsewhere, Home included)."""
-        inside, params = projects_in_sql(frozenset(projects), "t.project_id")
+        inside, params = projects_in_sql(projects, "t")
         rows = self._db.query(
             f"SELECT COALESCE(SUM(COALESCE({inside}, 0)), 0), COUNT(*) FROM task_dependencies d"
             " JOIN tasks t ON t.id = d.task_id WHERE d.blocked_by_id = ? AND t.deleted_at IS NULL",
@@ -131,13 +131,11 @@ class DependencyRepository(Repository):
         within, total = rows[0][0], rows[0][1]
         return within, total - within
 
-    def outside_counts(
-        self, task_ids: Iterable[int], projects: Collection[int]
-    ) -> tuple[dict[int, int], dict[int, int]]:
+    def outside_counts(self, task_ids: Iterable[int], projects: ProjectsIn) -> tuple[dict[int, int], dict[int, int]]:
         """For those of `task_ids` that have any: how many active tasks not of `projects` (Home included) block each,
         and how many each blocks."""
-        inside_b, params_b = projects_in_sql(frozenset(projects), "b.project_id")
-        inside_t, params_t = projects_in_sql(frozenset(projects), "t.project_id")
+        inside_b, params_b = projects_in_sql(projects, "b")
+        inside_t, params_t = projects_in_sql(projects, "t")
         blocked_by: dict[int, int] = {}
         blocks: dict[int, int] = {}
         for marks, chunk in id_chunks(task_ids):

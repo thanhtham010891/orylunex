@@ -1,7 +1,7 @@
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 
 from orylunex.core.repository import Repository, id_chunks, scalar_int
-from orylunex.tasks.models import Task, projects_in_sql
+from orylunex.tasks.models import ProjectsIn, Task, projects_in_sql
 from orylunex.tasks.repository import TASK_COLUMNS, WITH_CONTENT, row_to_task
 
 
@@ -46,9 +46,9 @@ class MentionRepository(Repository):
         )
         return [row_to_task(r) for r in rows]
 
-    def mentioned_in_within(self, task_id: int, projects: Collection[int], limit: int) -> list[Task]:
+    def mentioned_in_within(self, task_id: int, projects: ProjectsIn, limit: int) -> list[Task]:
         """As `mentioned_in`, of the tasks of `projects` only."""
-        inside, params = projects_in_sql(frozenset(projects), "t.project_id")
+        inside, params = projects_in_sql(projects, "t")
         rows = self._db.query(
             f"SELECT {TASK_COLUMNS} FROM content_mentions m JOIN tasks t ON t.content_id = m.content_id {WITH_CONTENT}"
             f" WHERE m.task_id = ? AND t.id <> ? AND t.deleted_at IS NULL AND {inside} ORDER BY t.id DESC LIMIT ?",
@@ -56,9 +56,9 @@ class MentionRepository(Repository):
         )
         return [row_to_task(r) for r in rows]
 
-    def count_mentioned_in_within(self, task_id: int, projects: Collection[int]) -> tuple[int, int]:
+    def count_mentioned_in_within(self, task_id: int, projects: ProjectsIn) -> tuple[int, int]:
         """How many active tasks mention `task_id`: (of `projects`, elsewhere, Home included)."""
-        inside, params = projects_in_sql(frozenset(projects), "t.project_id")
+        inside, params = projects_in_sql(projects, "t")
         rows = self._db.query(
             f"SELECT COALESCE(SUM(COALESCE({inside}, 0)), 0), COUNT(*) FROM content_mentions m"
             " JOIN tasks t ON t.content_id = m.content_id WHERE m.task_id = ? AND t.id <> ? AND t.deleted_at IS NULL",
@@ -67,10 +67,10 @@ class MentionRepository(Repository):
         within, total = rows[0][0], rows[0][1]
         return within, total - within
 
-    def mentioned_in_outside(self, task_ids: Iterable[int], projects: Collection[int]) -> dict[int, int]:
+    def mentioned_in_outside(self, task_ids: Iterable[int], projects: ProjectsIn) -> dict[int, int]:
         """For those of `task_ids` that have any: how many active tasks not of `projects` (Home included) mention
         each."""
-        inside, params = projects_in_sql(frozenset(projects), "t.project_id")
+        inside, params = projects_in_sql(projects, "t")
         result: dict[int, int] = {}
         for marks, chunk in id_chunks(task_ids):
             for r in self._db.query(

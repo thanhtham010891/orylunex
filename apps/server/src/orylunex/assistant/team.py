@@ -36,15 +36,6 @@ class ClaimTaskInput(StrictBody):
     version: Version
 
 
-class ReleaseTaskInput(StrictBody):
-    id: TaskRef
-    version: Version
-    reason: Annotated[
-        StrictStr,
-        Field(min_length=1, max_length=MAX_COMMENT_LENGTH, description="Markdown: why you give it back, as a comment"),
-    ]
-
-
 class AddCommentInput(StrictBody):
     id: Annotated[TaskRef, Field(description="The task")]
     body: Annotated[StrictStr, Field(min_length=1, max_length=MAX_COMMENT_LENGTH, description="Markdown")]
@@ -248,11 +239,6 @@ class Team:
         self._a.writes.report(project_id, data.title, data.body)
         return {"posted": True}
 
-    def release_task(self, data: ReleaseTaskInput) -> dict[str, Any]:
-        with about(f"task {data.id}"):
-            released = self._a.writes.release(data.id, data.version, data.reason)
-        return {"task": self._a.view.rows([released])[0]}
-
     def add_comment(self, data: AddCommentInput) -> dict[str, Any]:
         with about(f"task {data.id}"):
             self._a.writes.comment(data.id, data.body, note=data.note)
@@ -299,21 +285,11 @@ class Team:
         return [
             Tool(
                 "claim_task",
-                "Take a task to work on: it is assigned to you and, if it is open, set in progress. Refused if it is"
-                " assigned to someone else, or if it changed since you read it (read it again).",
+                "Take a task that nobody has: it is assigned to you and, if it is open, set in progress. One a person"
+                " wrote is yours to take once they called you on it. Refused if it is assigned to someone"
+                " else, or if it changed since you read it (read it again).",
                 ClaimTaskInput,
                 self.claim_task,
-                writes=True,
-                changes=lambda _data: 1,
-            ),
-            Tool(
-                "release_task",
-                "Give back a task assigned to you that you cannot finish: it is assigned to nobody, goes back to the"
-                " project's first Open status if it was in progress, and `reason` is added as a comment, for"
-                " whoever has it next. One change. Refused if it is not assigned to you, is finished, or changed"
-                " since you read it.",
-                ReleaseTaskInput,
-                self.release_task,
                 writes=True,
                 changes=lambda _data: 1,
             ),

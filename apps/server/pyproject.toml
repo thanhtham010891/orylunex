@@ -101,6 +101,7 @@ extend-exclude = ["src/orylunex/static"]
 "src/orylunex/team/sessions.py" = ["S608"]
 # Pieces of SQL the repositories share; what they are built from is typed as a list of literals.
 "src/orylunex/core/placing.py" = ["S608"]
+"src/orylunex/tasks/whose.py" = ["S608"]
 # The runner of an orbit runs git, the setup command of its configuration and Claude Code: each a list of words, never a shell.
 "src/orylunex/runner/*.py" = ["S603", "S607"]
 # It asks the login shell of the user for its environment, with fixed code.

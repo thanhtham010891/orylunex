@@ -54,7 +54,7 @@ def test_the_questions_left_in_a_project_the_agent_left_do_not_count_against_it(
     nor tell it, by a refusal, that they still wait."""
     other = services.projects.add("Frontend", code="FE")
     agent = connect(projects=[work.id, other.id])
-    front = services.tasks.add("Front", project_id=other.id)
+    front = add("Front", project_id=other.id)
     for i in range(20):
         agent("ask_human", id=front.id, question=f"Front {i}?")
     services.actors.set_access(agent.agent.public_id, projects={work.id: "pm"})
@@ -104,10 +104,10 @@ def test_a_question_needs_an_active_task(services, add, agent):
         agent("ask_human", id=task.id, question="Still?")
 
 
-def test_recent_activity_tells_who_did_what_lately(services, add, do, clock):
-    old = add("Old")
+def test_recent_activity_tells_who_did_what_lately(services, wrote, do, clock):
+    old = wrote("Old", assignee_id=do.agent.id)
     clock.now += timedelta(hours=30)
-    task = add("New")
+    task = wrote("New", assignee_id=do.agent.id)
     services.tasks.add("Home")  # outside
     do("update_tasks", tasks=[{"id": task.id, "version": 1, "title": "Newer"}])
     events = do("recent_activity")["events"]

@@ -45,23 +45,29 @@ def test_an_agent_s_team_has_every_active_person(services, do, agent, bob):
     assert people() == {"Me"}
 
 
-def test_an_agent_assigns_to_an_active_person_only(services, do, add, bob):
-    """What a disabled person has stays theirs, and says so."""
-    made = do("create_tasks", project="WK", tasks=[{"title": "Look at it", "assignee_id": bob.id}])["tasks"][0]
-    task = services.tasks.get(made["id"])
-    assert task.assignee_id == bob.id
+def test_an_agent_assigns_to_agents_only(services, do, agent, wrote, bob):
+    """Of a person, whoever it is, it asks what it needs."""
+    for person in (bob.id, 1):
+        with pytest.raises(ToolError, match="An agent assigns tasks to agents only: ask people"):
+            do("create_tasks", project="WK", tasks=[{"title": "Look at it", "assignee_id": person}])
+        mine = wrote("Mine", assignee_id=do.agent.id)
+        with pytest.raises(ToolError, match="An agent assigns tasks to agents only: ask people"):
+            do("update_tasks", tasks=[{"id": mine.id, "version": 1, "assignee_id": person}])
+        given = wrote("Given", assignee_id=agent.agent.id)
+        agent("add_comment", id=given.id, body="Done")
+        with pytest.raises(ToolError, match="An agent assigns tasks to agents only: ask people"):
+            agent("update_tasks", tasks=[{"id": given.id, "version": 1, "assignee_id": person}])
     leave(services, bob)
     with pytest.raises(ToolError, match=rf"^Nothing was changed\..*Actor {bob.id} not found"):
         do("create_tasks", project="WK", tasks=[{"title": "Another", "assignee_id": bob.id}])
-    assert do("get_task", id=made["id"])["assignee"]["name"] == "bob"
-    done = do("update_tasks", tasks=[{"id": made["id"], "version": task.version, "title": "Look at it again"}])
-    assert done["tasks"][0]["id"] == made["id"]
-    # Sending the task's assignee again, as the web UI may, keeps them: only a new assignee must be active.
-    again = do(
-        "update_tasks", tasks=[{"id": made["id"], "version": done["tasks"][0]["version"], "assignee_id": bob.id}]
-    )
-    assert again["tasks"][0]["id"] == made["id"]
-    assert do("get_task", id=made["id"])["assignee"]["name"] == "bob"
+
+
+def test_what_a_disabled_person_has_stays_theirs(services, do, wrote, bob):
+    task = wrote("Look at it", assignee_id=bob.id)
+    leave(services, bob)
+    assert do("get_task", id=task.id)["assignee"]["name"] == "bob"
+    with pytest.raises(ToolError, match=f"Task {task.id} is a person's"):
+        do("update_tasks", tasks=[{"id": task.id, "version": 1, "title": "Mine now"}])
 
 
 def test_what_a_person_did_names_them_as_a_person(services, do, add, bob):
@@ -118,7 +124,7 @@ def test_the_admin_approves_a_plan_in_the_web_ui_and_the_pm_reads_it_as_a_person
         def pm(tool, **arguments):
             return json.loads(gateway.session(credentials).call(tool, arguments))
 
-        task = services.tasks.add("The plan", project_id=work.id)
+        task = services.tasks.add("The plan", project_id=work.id, assignee_id=made.actor.id)
         pm("ask_human", id=task.id, question="Approve the plan?")
         (question,) = services.questions.waiting(10)
         answered = admin.post(f"/api/questions/{question.id}/answer", json={"answer": "Approved"})

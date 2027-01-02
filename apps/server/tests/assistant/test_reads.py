@@ -62,7 +62,7 @@ def test_find_tasks_in_some_projects_by_code(services, work, add, connect):
     other = services.projects.add("Frontend", code="FE")
     outside = services.projects.add("Secret", code="SEC")
     add("Back")
-    services.tasks.add("Front", project_id=other.id)
+    add("Front", project_id=other.id)
     services.tasks.add("Hidden", project_id=outside.id)
     agent = connect(projects=[work.id, other.id])
     assert titles(agent("find_tasks")) == ["Back", "Front"]
@@ -166,24 +166,23 @@ def test_a_long_value_in_the_history_is_cut(services, add, ask):
 
 
 @pytest.fixture
-def chain(services, work):
+def chain(services, work, add):
     """Project WK: A (3 days) blocks B (2 days), C alone (1 day), D without a date, E done."""
-    project = work
     services.settings.update(timezone="UTC")
 
-    def add(title, start, due):
-        return services.tasks.add(title, project_id=project.id, start_date=start, due=due).id
+    def made(title, start, due):
+        return add(title, start_date=start, due=due).id
 
     ids = {
-        "A": add("A", date(2026, 12, 14), date(2026, 12, 16)),
-        "B": add("B", date(2026, 12, 16), date(2026, 12, 17)),
-        "C": add("C", date(2026, 12, 14), date(2026, 12, 14)),
-        "D": add("D", None, None),
-        "E": add("E", date(2026, 12, 1), date(2026, 12, 2)),
+        "A": made("A", date(2026, 12, 14), date(2026, 12, 16)),
+        "B": made("B", date(2026, 12, 16), date(2026, 12, 17)),
+        "C": made("C", date(2026, 12, 14), date(2026, 12, 14)),
+        "D": made("D", None, None),
+        "E": made("E", date(2026, 12, 1), date(2026, 12, 2)),
     }
     services.tasks.complete(ids["E"])
     services.dependencies.add(ids["B"], ids["A"])
-    return project.id, ids
+    return work.id, ids
 
 
 def test_get_plan(ask, chain):
@@ -216,12 +215,12 @@ def test_get_plan_of_an_unknown_or_outside_project(services, ask):
         ask("get_plan", project=1)
 
 
-def test_get_plan_compares_with_the_baseline(services, ask, chain):
+def test_get_plan_compares_with_the_baseline(services, add, ask, chain):
     project_id, ids = chain
     services.timeline.save_baseline(project_id)
     services.tasks.update(ids["B"], due=date(2026, 12, 18))  # one day later: every day works by default
     services.tasks.update(ids["C"], due=date(2026, 12, 15))
-    late = services.tasks.add("Late", project_id=project_id, due=date(2026, 12, 21))
+    late = add("Late", due=date(2026, 12, 21))
 
     answer = ask("get_plan", project="WK")
 

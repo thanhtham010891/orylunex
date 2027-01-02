@@ -73,7 +73,7 @@ class NewTask(StrictBody):
     tags: Tags = Field(default_factory=list)
     assignee_id: Annotated[
         ActorRef | None,
-        Field(description="Who does it: a person, or an agent of the task's project (see `overview`'s team)"),
+        Field(description="Who does it: an agent of the task's project (see `get_brief`'s team); left out: you"),
     ] = None
     blocks: Annotated[
         list[NeighbourRef],
@@ -143,7 +143,7 @@ class TaskChange(VersionedBody):
     ] = None
     assignee_id: Annotated[
         ActorRef | None,
-        Field(description="Who does it: a person, or an agent of the task's project; null: nobody"),
+        Field(description="Who does it: an agent of the task's project, never nobody"),
     ] = None
 
     def changes(self) -> dict[str, Any]:

@@ -88,9 +88,9 @@ class AttachmentService:
         """{task_id: number of files} for those of `task_ids` that have any."""
         return self._attachments.counts(task_ids)
 
-    def project_ids(self, attachment_ids: Iterable[int]) -> dict[int, int | None]:
-        """{attachment id: the project of its task (None: Home)} of those of `attachment_ids` on an active task."""
-        return self._attachments.project_ids(attachment_ids)
+    def places(self, attachment_ids: Iterable[int]) -> dict[int, tuple[int, int | None]]:
+        """{attachment id: (its task, the project of that (None: Home))} of those on an active task."""
+        return self._attachments.places(attachment_ids)
 
     def get(self, task_id: int, attachment_id: int) -> Attachment:
         return self._get(task_id, attachment_id)

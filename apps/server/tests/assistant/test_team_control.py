@@ -118,72 +118,6 @@ def test_a_refused_task_refuses_the_whole_call(services, add, team, stored):
     assert stored() == before
 
 
-# ---------------- release_task ----------------
-
-
-def test_release_task_gives_a_task_back_with_its_reason(services, add, team, status):
-    pm, _ = team
-    task = add("Build", assignee_id=pm.agent.id)
-    task = services.tasks.update(task.id, status_id=status("Doing"))
-    answer = pm("release_task", id=task.id, version=task.version, reason="Needs **access** to the server")
-    assert "assignee" not in answer["task"]
-    # Back to the project's first Open status: To do, not Backlog.
-    assert (answer["task"]["status"], answer["task"]["status_name"]) == ("open", "To do")
-    history = pm("get_task", id=task.id)
-    assert history["comments"][0]["body"] == "Needs **access** to the server"
-    assert history["comments"][0]["by"]["name"] == "pm-bot"
-    assert "tasks" not in pm("my_work")
-
-
-def test_release_task_keeps_a_status_that_is_not_in_progress(services, add, team, status):
-    pm, _ = team
-    task = services.tasks.update(add("Build", assignee_id=pm.agent.id).id, status_id=status("Blocked"))
-    answer = pm("release_task", id=task.id, version=task.version, reason="Waits for the vendor")
-    assert (answer["task"]["status_name"], "assignee" in answer["task"]) == ("Blocked", False)
-
-
-def test_release_task_is_for_the_assignee_of_an_unfinished_task(services, add, team, status, stored):
-    pm, dev = team
-    theirs = add("Theirs", assignee_id=dev.agent.id)
-    nobody = add("Nobody's")
-    done = services.tasks.update(add("Done", assignee_id=pm.agent.id).id, status_id=status("Done"))
-    mine = add("Mine", assignee_id=pm.agent.id)
-    before = stored()
-    cases = [
-        (theirs, f"Task {theirs.id} is not assigned to you: only its assignee gives it back"),
-        (nobody, f"Task {nobody.id} is not assigned to you: only its assignee gives it back"),
-        (done, f"Task {done.id} is finished: there is nothing to give back"),
-    ]
-    for task, text in cases:
-        with pytest.raises(ToolError) as refused:
-            pm("release_task", id=task.id, version=task.version, reason="No")
-        assert str(refused.value) == f"Nothing was changed. {text}"
-    with pytest.raises(ToolError, match=r"read it again|changed"):
-        pm("release_task", id=mine.id, version=mine.version + 1, reason="No")
-    assert stored() == before
-
-
-def test_release_task_counts_one_change(services, work, add, connect):
-    pm = connect(max_changes=1)
-    first, second = add("One"), add("Two")
-    for task in (first, second):
-        services.tasks.update(task.id, assignee_id=pm.agent.id)
-    pm("release_task", id=first.id, version=first.version + 1, reason="Stuck")
-    with pytest.raises(ToolError, match="WK may make 1 changes a day, and 0 more today: this call has 1"):
-        pm("release_task", id=second.id, version=second.version + 1, reason="Stuck")
-
-
-def test_release_task_on_a_paused_project_is_refused(services, work, add, team):
-    pm, _ = team
-    task = add("Build", assignee_id=pm.agent.id)
-    services.projects.set_agents_paused(work.id, True)
-    with pytest.raises(ToolError) as refused:
-        pm("release_task", id=task.id, version=task.version, reason="Stuck")
-    assert (
-        str(refused.value) == "Nothing was changed. A person paused the agents of WK: read only until they are resumed."
-    )
-
-
 # ---------------- team_status ----------------
 
 
@@ -198,7 +132,7 @@ def test_team_status_counts_the_team_s_work_in_that_project_only(db, services, w
     services.tasks.update(done.id, status="done")
     elsewhere = services.tasks.add("Elsewhere", project_id=other.id, assignee_id=dev.agent.id)
     services.tasks.update(elsewhere.id, status="in_progress")
-    asked = add("Asked")
+    asked = add("Asked", assignee_id=dev.agent.id)
     dev("ask_human", id=asked.id, question="To the PM?")
     services.questions.ask(asked.id, "To the owner?")  # the person's: not the teammate's
     other_pm("add_comment", id=elsewhere.id, body="Hi")
@@ -213,7 +147,7 @@ def test_team_status_counts_the_team_s_work_in_that_project_only(db, services, w
     assert "far-bot" not in members
     mine = members["dev-bot"]
     assert mine["role"] == "teammate"
-    assert (mine["in_progress"], mine["unfinished"], mine["done_today"]) == (4, 4, 1)
+    assert (mine["in_progress"], mine["unfinished"], mine["done_today"]) == (4, 5, 1)
     assert len(mine["working_on"]) == 3
     assert mine["questions_waiting"] == 1
     # Its last activity there: the question, not the comment in OT.

@@ -3,8 +3,9 @@ project still wait for, and what is there for its PM. SQL only; every read is of
 
 from dataclasses import dataclass, field
 
-from orylunex.core.repository import Repository, scalar_int
+from orylunex.core.repository import Repository, not_among, scalar_int
 from orylunex.core.status import UNFINISHED_SQL
+from orylunex.tasks.whose import an_agents, by_a_person, put_aside
 from orylunex.team.repository import can_act
 
 MAX_TASKS = 100
@@ -37,11 +38,7 @@ def _waits() -> str:
     )
 
 
-# The event `e` is a person's; without an author nor a `via`: recorded before people signed in.
-BY_A_PERSON = (
-    "((e.actor_id IS NULL AND e.via IS NULL)"
-    " OR EXISTS (SELECT 1 FROM actors pa WHERE pa.id = e.actor_id AND pa.kind = 'human'))"
-)
+BY_A_PERSON = by_a_person("e")
 _TOUCHED = (
     f"COALESCE((SELECT e.id FROM events e WHERE e.task_id = t.id AND {BY_A_PERSON} ORDER BY e.id DESC LIMIT 1), 0)"
 )
@@ -191,10 +188,13 @@ class ReadyRepository(Repository):
         )
         return [OpenTask(*r) for r in rows], unlisted - len(rows)
 
-    def pm_events(self, me: int, project_id: int) -> tuple[int, int]:
+    def pm_events(self, me: int, project_id: int, named: frozenset[int] = frozenset()) -> tuple[int, int]:
         """The newest event that ever gave the PM something, dealt with or not, and the newest one not its own; 0 for
-        none. A comment counts only when it calls the PM, in both: people talk to each other on the tasks. Tasks in
+        none. A comment counts only when it calls the PM, in both: people talk to each other on the tasks. Nothing else
+        counts on a task put aside (tasks/whose.py), but for those the Brief names (`named`). Tasks in
         the trash count too, or trashing one would tell an older event as the newest."""
+        but, but_named = not_among(named, "t.id")
+        aside = f"SELECT t.id FROM tasks t WHERE t.project_id = ? AND {put_aside('t')}{but}"
         calls = (
             "(e.type = 'commented' AND EXISTS (SELECT 1 FROM actor_mentions am"
             " WHERE am.event_id = e.id AND am.actor_id = ?))"
@@ -204,18 +204,18 @@ class ReadyRepository(Repository):
             " OR (e.type = 'updated' AND json_extract(e.changes, '$.assignee.to.id') = ?)"
             f" OR (e.type = 'asked' AND EXISTS ({_QUESTION} AND q.recipient_id = ?))"
             f" OR (e.type = 'answered' AND EXISTS ({_QUESTION} AND q.asked_by = ?))"
-            f" OR {calls}"
         )
         row = self._db.query(
-            f"SELECT COALESCE(MAX(CASE WHEN {gave} THEN e.id END), 0),"
-            f" COALESCE(MAX(CASE WHEN e.type <> 'commented' OR {calls} THEN e.id END), 0)"
+            f"WITH aside AS MATERIALIZED ({aside})"
+            f" SELECT COALESCE(MAX(CASE WHEN {calls} OR (({gave}) AND t.id NOT IN aside) THEN e.id END), 0),"
+            f" COALESCE(MAX(CASE WHEN {calls} OR (e.type <> 'commented' AND t.id NOT IN aside) THEN e.id END), 0)"
             " FROM tasks t JOIN events e ON e.task_id = t.id WHERE t.project_id = ? AND e.actor_id IS NOT ?",
-            (me, me, me, me, me, me, project_id, me),
+            (project_id, *but_named, me, me, me, me, me, me, project_id, me),
         )[0]
         return row[0], row[1]
 
     def handover(self, me: int, project_id: int) -> list[int]:
-        """The unfinished milestones whose tasks, at least one, are all finished, and on which, or on one of
+        """The unfinished milestones of agents whose tasks, at least one, are all finished, and on which, or on one of
         whose tasks (not one in the trash, where nobody can answer), no question of the PM waits: it proposes to
         finish the milestone, which a person agrees to."""
         blockers = (
@@ -223,7 +223,8 @@ class ReadyRepository(Repository):
             " AND t.deleted_at IS NULL AND t.type <> 'milestone'"
         )
         rows = self._db.query(
-            f"WITH {_MILESTONES} SELECT ms.id FROM ms WHERE EXISTS ({blockers})"
+            f"WITH {_MILESTONES} SELECT ms.id FROM ms JOIN tasks own ON own.id = ms.id"
+            f" WHERE {an_agents('own')} AND EXISTS ({blockers})"
             f" AND NOT EXISTS ({blockers} AND t.status IN {UNFINISHED_SQL})"
             " AND NOT EXISTS (SELECT 1 FROM questions q WHERE q.asked_by = ? AND q.answer IS NULL"
             " AND (q.task_id = ms.id OR EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks t"
@@ -234,11 +235,11 @@ class ReadyRepository(Repository):
         return [r[0] for r in rows]
 
     def unassigned(self, project_id: int) -> int:
-        """How many unfinished tasks of a project nobody has."""
+        """How many unfinished tasks of agents nobody has in a project."""
         return scalar_int(
             self._db.query(
-                "SELECT COUNT(*) FROM tasks WHERE project_id = ? AND deleted_at IS NULL AND assignee_id IS NULL"
-                f" AND type <> 'milestone' AND status IN {UNFINISHED_SQL}",
+                "SELECT COUNT(*) FROM tasks t WHERE t.project_id = ? AND t.deleted_at IS NULL AND t.assignee_id IS NULL"
+                f" AND t.type <> 'milestone' AND t.status IN {UNFINISHED_SQL} AND {an_agents('t')}",
                 (project_id,),
             )
         )

@@ -22,6 +22,14 @@ class MissingError(ToolError):
     """What the call names does not exist, or is out of the agent's reach: one and the same refusal."""
 
 
+class PersonsTaskError(ToolError):
+    """A person has or wrote the task. `task_id`: for who reads it in another place than the agent (executor.py)."""
+
+    def __init__(self, text: str, task_id: int):
+        super().__init__(text.format(id=task_id))
+        self.task_id = task_id
+
+
 class UpgradedError(FinalError):
     """The database file was upgraded since it was opened: the connection must be opened again."""
 
@@ -60,6 +68,23 @@ TEAMMATE_FIELDS = (
 )
 
 SAY_FIRST = "Say on task {id} what you did and what is left (`add_comment`), then assign it."
+# Whose a task is (access/rights.py).
+A_PERSONS = (
+    "Task {id} is a person's: read it only. They call you there (`@` and your id) when they want something of you."
+)
+ONLY_TALK = (
+    "Task {id} is a person's, who called you there: comment on it or attach files, nothing else. Work it asks for is a"
+    " task of your own, which that one waits for (`blocks`)."
+)
+TAKE_FIRST = (
+    "Task {id} is a person's, and nobody has it: first take it (`claim_task`), or assign it to a teammate"
+    " (`update_tasks`)."
+)
+TAKEN = "Task {id} is no longer yours: say in one comment what you did and what is left, then stop."
+AGENTS_ONLY = "An agent assigns tasks to agents only: ask people what you need of them (`ask_human`)."
+NOT_YOURS_TO_LINK = (
+    "Task {id} is a person's: it waits for a task of yours only when it is a milestone, or when they called you there."
+)
 CANNOT_TAKE_WORK = "Actor {id} cannot be given work: it is disabled"
 OTHER_TASK = "This session works on task {id} only."
 NOT_IN_SESSION = "This session works on task {id} only: {tool} is not one of its tools."
