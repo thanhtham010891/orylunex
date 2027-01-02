@@ -2,13 +2,14 @@
 trash."""
 
 import builtins
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Any, Unpack, get_type_hints
 
 from orylunex.actors.models import ActorKind
 from orylunex.actors.repository import ActorRepository
+from orylunex.core.acting import current
 from orylunex.core.clock import Clock
 from orylunex.core.errors import ForbiddenError, InvalidError, NotFoundError
 from orylunex.core.patch import check_fields, expect_version
@@ -21,6 +22,7 @@ from orylunex.wiki.excerpts import around, first_line
 from orylunex.wiki.models import (
     MAX_LEVELS,
     MAX_PAGES,
+    ActorRef,
     Excerpt,
     Page,
     PagePatch,
@@ -34,6 +36,11 @@ from orylunex.wiki.tree import Tree, height
 
 PURGED_AT_ONCE = 100
 """After how many pages a transaction that empties the trash ends."""
+Changed = Callable[[int, int, Collection[str]], None]
+"""Called with a project, a page of it, and what of it changed: title, description (its text), tags, place, files, or
+below (what is right below it)."""
+Trashed = Callable[[int, Sequence[int]], None]
+"""Called with a project and the pages of it that go to the trash."""
 PAGE_UPDATABLE_FIELDS = frozenset(get_type_hints(PagePatch))
 
 
@@ -53,7 +60,10 @@ class WikiService:
         clock: Clock,
         trash_retention_days: Callable[[], int],
         project_exists: Callable[[int], bool],
+        change_hooks: Sequence[Changed] = (),
+        trash_hooks: Sequence[Trashed] = (),
     ):
+        """The hooks are called in the transaction of the change."""
         self._pages = pages
         self._unit = pages.atomic  # the transaction of each write (unit_of_work)
         self._events = events
@@ -61,6 +71,8 @@ class WikiService:
         self._clock = clock
         self._trash = Retention(trash_retention_days, clock)
         self._project_exists = project_exists
+        self._change_hooks = change_hooks
+        self._trash_hooks = trash_hooks
 
     # ---------------- reads ----------------
 
@@ -128,6 +140,20 @@ class WikiService:
             raise RuntimeError("Nobody is there to write a page")
         return found
 
+    def _agreeing(self) -> ActorRef | None:
+        """The person who agreed to what an agent writes now: who is acting while its proposal runs."""
+        now = current() if self._events.by_an_assistant else None
+        return None if now is None or now.actor is None or now.actor["kind"] != ActorKind.HUMAN else now.actor
+
+    def _said(self, changes: dict[str, Any]) -> dict[str, Any]:
+        """What the history says of a change, with who agreed to it."""
+        agreed_by = self._agreeing()
+        return changes if agreed_by is None else {**changes, "agreed_by": agreed_by}
+
+    def _changed(self, project_id: int, page_id: int, what: Collection[str]) -> None:
+        for hook in self._change_hooks:
+            hook(project_id, page_id, what)
+
     def _expect(self, page_id: int, expected_version: int | None) -> Page:
         page = self.get(page_id)
         expect_version(page, expected_version, f"Page {page_id}")
@@ -158,7 +184,10 @@ class WikiService:
         page_id = self._pages.add(project_id, title, text, tags, self._editor(), now)
         self._place(Tree(self._pages.tree(project_id)), page_id, parent_id, before, after)
         self._events.add(page_id, "created", {"title": title}, now)
-        return self.get(page_id)
+        page = self.get(page_id)
+        if page.parent_id is not None:
+            self._changed(project_id, page.parent_id, {"below"})
+        return page
 
     @unit_of_work
     def update(self, /, page_id: int, expected_version: int | None = None, **changes: Unpack[PagePatch]) -> Page:
@@ -188,11 +217,16 @@ class WikiService:
         if updated.text != page.text:
             diff["text"] = {"from": len(page.text), "to": len(updated.text), **({"ticked": True} if ticked else {})}
         self._pages.write(updated, now)
-        event = self._events.add(page_id, "updated", diff, now)
+        event = self._events.add(page_id, "updated", self._said(diff), now)
         if not ticked and event.id is not None:
             self._pages.keep_text(page_id, event.id, page.text)
         if written:
             self._pages.edited(page_id, self._editor(), now)
+            agreed_by = self._agreeing()
+            # Who agrees to another title of a text nobody stands behind has not read that text.
+            if agreed_by is not None and (page.agreed or "text" in diff):
+                self._pages.confirm(page_id, agreed_by["id"], now)
+        self._changed(self._project(page), page_id, {"description" if name == "text" else name for name in diff})
         return self.get(page_id)
 
     def files_changed(self, page_id: int, now: datetime) -> int:
@@ -200,7 +234,9 @@ class WikiService:
         version of the page."""
         self._pages.raise_version([page_id], now)
         self._pages.edited(page_id, self._editor(), now)
-        return self.get(page_id).version
+        page = self.get(page_id)
+        self._changed(self._project(page), page_id, {"files"})
+        return page.version
 
     @unit_of_work
     def confirm(self, page_id: int, expected_version: int | None) -> Page:
@@ -213,6 +249,7 @@ class WikiService:
         now = self._clock()
         self._pages.confirm(page_id, person, now)
         self._events.add(page_id, "confirmed", {}, now)
+        self._changed(self._project(page), page_id, {"confirmed"})
         return self.get(page_id)
 
     @unit_of_work
@@ -245,7 +282,10 @@ class WikiService:
                 side: None if at is None else {"id": at, "title": tree.pages[at].title}
                 for side, at in (("from", page.parent_id), ("to", parent_id))
             }
-            self._events.add(page_id, "moved", {"parent": places}, self._clock())
+            self._events.add(page_id, "moved", self._said({"parent": places}), self._clock())
+            self._changed(self._project(page), page_id, {"place"})
+            if parent_id is not None:
+                self._changed(self._project(page), parent_id, {"below"})
         return self.get(page_id)
 
     @staticmethod
@@ -283,7 +323,9 @@ class WikiService:
         """Moves a page to the trash, with all pages below it."""
         page = self._expect(page_id, expected_version)
         branch = Tree(self._pages.tree(self._project(page))).branch(page_id)
-        self._trash_branch(page_ref(page), branch, {}, self._clock())
+        self._trash_branch(page_ref(page), branch, self._said({}), self._clock())
+        for hook in self._trash_hooks:
+            hook(self._project(page), branch)
         return self._stored(page_id)
 
     def _trash_branch(self, top: dict[str, Any], branch: Sequence[int], why: dict[str, Any], now: datetime) -> None:
@@ -333,7 +375,10 @@ class WikiService:
         self._events.add(page_id, "restored", {}, now)
         others = [i for i in together if i != page_id]
         self._events.add_to_tasks(others, "restored", {"with": page_ref(page)}, now)
-        return self.get(page_id)
+        back_again = self.get(page_id)
+        if back_again.parent_id is not None:
+            self._changed(to, back_again.parent_id, {"below"})
+        return back_again
 
     def _destination(self, page: Page, project_id: int | None) -> int:
         if page.project_id is not None:

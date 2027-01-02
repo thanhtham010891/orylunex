@@ -38,6 +38,8 @@ READING = [
     "read_attachment",
 ]
 WRITING = [
+    "write_page",
+    "trash_page",
     "create_plan",
     "create_tasks",
     "update_tasks",
@@ -56,6 +58,8 @@ WRITING = [
 PM_ONLY = (  # what a teammate is not offered in its session
     "my_work",
     "has_work",
+    "write_page",
+    "trash_page",
     "create_tasks",
     "link_tasks",
     "claim_task",
@@ -132,6 +136,8 @@ def test_a_project_manager_says_what_each_tool_can_do(do, over_mcp):
     assert {t.meta["anthropic/maxResultSizeChars"] for t in tools} == {200_000}
     marks = {t.name: (t.annotations.read_only_hint, t.annotations.destructive_hint) for t in tools}
     assert {name: marks[name] for name in WRITING} == {
+        "write_page": (False, True),
+        "trash_page": (False, True),
         "create_plan": (False, False),
         "create_tasks": (False, False),
         "update_tasks": (False, True),

@@ -1,28 +1,11 @@
-import { Fragment } from "react";
-import { Link } from "react-router";
 import { formatDay, plural } from "../../shared/lib/format";
-import { Collapsible } from "../../shared/ui/Collapsible";
-import { Icon } from "../../shared/ui/Icon";
-import { Markdown } from "../../shared/ui/Markdown";
-import { allShown } from "../../shared/lib/allShown";
 import { BeforeAfter } from "../../shared/ui/BeforeAfter";
-import {
-  byTask,
-  counts,
-  fieldLabel,
-  fieldValue,
-  finishes,
-  ofProject,
-  taskKey,
-  type TaskOfProposal,
-  titlesOf,
-} from "./describe";
+import { byTask, counts, finishes, ofProject, taskKey, titlesOf } from "./describe";
 import { MilestoneCode } from "../orbit";
-import type { Change, PlanOutcome, ProjectOfProposals, ProposalDetail } from "./types";
+import { PageChanges, TaskChanges, TaskName, type Titles } from "./Changes";
+import type { PlanOutcome, ProjectOfProposals, ProposalDetail } from "./types";
 
-type Titles = Map<string, string>;
-
-/** What a proposal would change, task by task; before it, what would stop it, and what a plan comes to. */
+/** What a proposal would change, task by task or page by page; before it, what would stop it, and what a plan comes to. */
 export function ProposalChanges({ proposal, project }: { proposal: ProposalDetail; project?: ProjectOfProposals }) {
   const { changes, plan, problem, texts } = proposal;
   const titles = titlesOf(proposal, changes);
@@ -41,9 +24,11 @@ export function ProposalChanges({ proposal, project }: { proposal: ProposalDetai
     // Every task is seen before it is agreed to. Only long descriptions are folded.
     <ul aria-label="What would change" className="divide-y divide-line rounded-lg border border-line">
       {groups.map((group) => (
-        <li key={group.key} className="grid gap-1.5 px-3 py-2.5">
+        <li key={group.key} className="grid grid-cols-[minmax(0,1fr)] gap-1.5 px-3 py-2.5">
           {ofProject(group) ? (
             <ProjectChanges group={group} />
+          ) : group.changes[0]?.page ? (
+            <PageChanges changes={group.changes} project={proposal.project_id} />
           ) : (
             <TaskChanges
               changes={group.changes}
@@ -103,16 +88,6 @@ function ProjectChanges({ group }: { group: ReturnType<typeof byTask>[number] })
     ));
 }
 
-function TaskName({ of, titles }: { of: TaskOfProposal; titles: Titles }) {
-  const title = titles.get(taskKey(of));
-  if (!of.task) return <>{title ?? "a new task"}</>;
-  return (
-    <Link to={`/tasks/${of.task}`} className="text-fg hover:text-primary">
-      #{of.task} {title}
-    </Link>
-  );
-}
-
 function PlanSummary({ plan, titles }: { plan: PlanOutcome; titles: Titles }) {
   const undated = plan.without_due_date.length;
   return (
@@ -154,92 +129,5 @@ function PlanSummary({ plan, titles }: { plan: PlanOutcome; titles: Titles }) {
         </div>
       )}
     </div>
-  );
-}
-
-/** All that happens to one task: a new one with its fields in one line, or each field with the value before and after. */
-function TaskChanges({
-  changes,
-  titles,
-  finished,
-  project,
-}: {
-  changes: Change[];
-  titles: Titles;
-  finished: boolean;
-  project: number;
-}) {
-  const [first] = changes;
-  if (!first) return null;
-  const made = changes.some((c) => c.act === "make");
-  const fields = changes.flatMap((c) => c.fields).filter((f) => !(made && f.name === "title"));
-  const short = fields.filter((f) => f.name !== "description");
-  const has = (act: Change["act"]) => changes.some((c) => c.act === act);
-  const blockers = (act: "link" | "unlink") =>
-    changes.filter((c) => c.act === act).map((c) => ({ task: c.blocked_by, new: c.blocked_by_new }));
-  return (
-    <>
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium break-words">
-        {made && <span className="chip">New</span>}
-        {first.milestone && (
-          <span className="chip">
-            <Icon name="diamond" className="size-3" />
-            Milestone
-          </span>
-        )}
-        <span className="min-w-0 break-words">
-          <TaskName of={first} titles={titles} />
-        </span>
-      </p>
-      {made && short.length > 0 && (
-        <p className="text-fg-2">
-          {short.map((f) => `${fieldLabel(f.name)}: ${fieldValue(f.name, f.after)}`).join(" · ")}
-        </p>
-      )}
-      {!made &&
-        short.map((f) => (
-          <p key={f.name} className="break-words text-fg-2">
-            {fieldLabel(f.name)}: <del>{fieldValue(f.name, f.before)}</del>
-            <span aria-hidden="true"> → </span>
-            <ins className="font-medium text-fg no-underline">{fieldValue(f.name, f.after)}</ins>
-          </p>
-        ))}
-      {finished && first.milestone && first.task && <MilestoneCode project={project} task={first.task} />}
-      {has("trash") && <p className="text-danger">Moves to the trash</p>}
-      {has("attach") && <p className="text-fg-2">Gets a file</p>}
-      <Blockers label="Waits for" of={blockers("link")} titles={titles} />
-      <Blockers label="No longer waits for" of={blockers("unlink")} titles={titles} />
-      {fields
-        .filter((f) => f.name === "description")
-        .map((f) =>
-          made ? (
-            <Collapsible key={f.name} compact counted>
-              <Markdown text={f.after ?? ""} plugin={allShown} />
-            </Collapsible>
-          ) : (
-            <BeforeAfter
-              key={f.name}
-              before={f.before ?? ""}
-              after={f.after ?? ""}
-              labels={["Description before", "Description after"]}
-            />
-          ),
-        )}
-    </>
-  );
-}
-
-function Blockers({ label, of, titles }: { label: string; of: TaskOfProposal[]; titles: Titles }) {
-  if (!of.length) return null;
-  return (
-    <p className="text-fg-2">
-      {label}{" "}
-      {of.map((blocker, i) => (
-        <Fragment key={taskKey(blocker)}>
-          {i > 0 && ", "}
-          <TaskName of={blocker} titles={titles} />
-        </Fragment>
-      ))}
-    </p>
   );
 }

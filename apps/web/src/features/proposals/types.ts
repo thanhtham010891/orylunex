@@ -4,6 +4,8 @@ type Schemas = components["schemas"];
 
 /** A decision of a project's PM that waits: `waits_for` says for whom. */
 export type Proposal = Schemas["ProposalOut"];
+/** Told of one that was approved here, and done. */
+export type OnApplied = (proposal: Proposal) => void;
 /** With what it would change if it were approved now. */
 export type ProposalDetail = Schemas["ProposalDetailOut"];
 export type Change = Schemas["ChangeOut"];

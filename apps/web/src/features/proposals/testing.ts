@@ -14,6 +14,7 @@ export const makeProposal = (fields: Partial<Proposal> = {}): Proposal => ({
   state: "waits_person",
   waits_for: "a person",
   tasks: [],
+  pages: [],
   milestones: [],
   created_at: "2026-12-20T09:00:00+00:00",
   decided_by: null,
@@ -24,6 +25,7 @@ export const makeProposal = (fields: Partial<Proposal> = {}): Proposal => ({
 export const makeChange = (fields: Partial<Change>): Change => ({
   act: "change",
   task: null,
+  page: null,
   new: null,
   title: "",
   milestone: false,

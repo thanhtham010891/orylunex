@@ -13,6 +13,8 @@ const ACTS: Record<string, string> = {
   link_tasks: "a change of what waits for what",
   shift_followers: "to move the tasks that follow",
   set_brief: "another description of the project",
+  write_page: "a change of a wiki page",
+  trash_page: "to move a wiki page to the trash",
 };
 
 export const waits = ({ state }: Pick<Proposal, "state">) => state.startsWith("waits_");
@@ -24,10 +26,12 @@ export function proposes({ proposer, tool, state, tasks }: Proposal): string {
   return `${proposer.name} proposes ${ACTS[tool] ?? "a change"}`;
 }
 
-/** The tasks it is about, which tell it from the others: ": #14 Beta and 2 more". Not those a plan only starts from, nor
- * on the page of the task. */
-export function about({ tool, state, tasks }: Proposal, page?: number): string {
-  const [first, ...more] = tasks;
+/** The tasks or pages of the wiki it is about, which tell it from the others: ": #14 Beta and 2 more". Not those a plan
+ * only starts from, nor where a page would go, nor on the page of the task. */
+export function about({ tool, state, tasks, pages }: Proposal, page?: number): string {
+  const [first, ...more] = tool === "write_page" ? pages.slice(0, 1) : [...tasks, ...pages];
+  if (first?.id === page && tool === "trash_page" && more.length)
+    return ` with the ${plural(more.length, "page")} inside it`;
   if (!first || first.id === page || state === "waits_merge" || tool === "create_plan" || tool === "create_tasks")
     return "";
   return `: #${first.id} ${visible(first.title)}${more.length ? ` and ${more.length} more` : ""}`;
@@ -38,8 +42,9 @@ export function about({ tool, state, tasks }: Proposal, page?: number): string {
 export function titled(proposal: Proposal): { title: string; rest: string } {
   const own = headline(proposal.why);
   if (own) return { ...own, title: visible(own.title) };
-  const { title } = proposal.tasks[0] ?? {};
-  const short = proposal.tasks.length === 1 && title ? visible(title) : `${proposes(proposal)}${about(proposal)}`;
+  const named = [...proposal.tasks, ...proposal.pages];
+  const { title } = named[0] ?? {};
+  const short = named.length === 1 && title ? visible(title) : `${proposes(proposal)}${about(proposal)}`;
   return { title: short, rest: proposal.why };
 }
 
@@ -94,12 +99,20 @@ export function fieldValue(name: string, value: string | null): string {
   return name === "priority" ? fieldLabel(value) : visible(value);
 }
 
-/** A task of a proposal: one there is, by its id, or a new one, by its place among those it makes. */
+/** A page of the wiki says it in other words than a task. */
+export const pageFieldLabel = (name: string) =>
+  name === "below" ? "Inside" : name === "before" ? "Right before" : fieldLabel(name);
+export const pageFieldValue = (name: string, value: string | null) =>
+  name === "below" && !value ? "the top of the wiki" : fieldValue(name, value);
+
+/** A task or a page of a proposal: one there is, by its id, or a new one, by its place among those it makes. */
 export interface TaskOfProposal {
   task?: number | null;
+  page?: number | null;
   new?: number | null;
 }
-export const taskKey = ({ task, new: place }: TaskOfProposal) => (task ? `#${task}` : `new ${place ?? ""}`);
+export const taskKey = ({ task, page, new: place }: TaskOfProposal) =>
+  (task ?? page) ? `#${task ?? page}` : `new ${place ?? ""}`;
 
 /** The changes of one task. */
 interface Group {
@@ -127,7 +140,7 @@ export function counts(groups: Group[]): string {
   const about = groups.filter((g) => !ofProject(g));
   if (about.length < 2) return "";
   const kinds = about.map(({ changes }) => {
-    if (changes.some((c) => c.act === "trash")) return "trash";
+    if (changes.some((c) => c.act === "trash" || c.act === "trash_page")) return "trash";
     if (!changes.some((c) => c.act === "make")) return "changed";
     return changes[0]?.milestone ? "milestone" : "task";
   });

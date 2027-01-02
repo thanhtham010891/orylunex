@@ -791,7 +791,7 @@
       },
       "ChangeOut": {
         "additionalProperties": false,
-        "description": "One change. `task`: an existing task; `new`: the place of a new one among those the call makes, from 1. The same\nfor the task that blocks it, of a link.",
+        "description": "One change. `task`: an existing task; `page`: one of the wiki; `new`: the place of a new one among those\nthe call makes, from 1. The same for the task that blocks it, of a link.",
         "properties": {
           "act": {
             "title": "Act",
@@ -841,6 +841,17 @@
             ],
             "title": "New"
           },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
           "task": {
             "anyOf": [
               {
@@ -860,6 +871,7 @@
         "required": [
           "act",
           "task",
+          "page",
           "new",
           "title",
           "milestone",
@@ -4076,6 +4088,13 @@
             ],
             "title": "Not Tried"
           },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalTaskOut"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
           "plan": {
             "anyOf": [
               {
@@ -4155,6 +4174,7 @@
           "state",
           "waits_for",
           "tasks",
+          "pages",
           "milestones",
           "created_at",
           "decided_by",
@@ -4171,7 +4191,7 @@
       },
       "ProposalOut": {
         "additionalProperties": false,
-        "description": "A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once\nits call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if\nany, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran\nor looked at, if anything. `milestones`: those it finishes.",
+        "description": "A decision of a project's PM that waits, or waited. `tasks`, `pages`: the existing tasks, and pages of the wiki,\nit changes or names (empty once its call is no longer kept). `reason`: of one sent back or void; of one applied, the\nnote it was approved with, if any, which also ends the reason of one that was void when approved. `not_tried`: what\nits proposer says nobody ran or looked at, if anything. `milestones`: those it finishes.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -4221,6 +4241,13 @@
               }
             ],
             "title": "Not Tried"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalTaskOut"
+            },
+            "title": "Pages",
+            "type": "array"
           },
           "project_id": {
             "title": "Project Id",
@@ -4273,6 +4300,7 @@
           "state",
           "waits_for",
           "tasks",
+          "pages",
           "milestones",
           "created_at",
           "decided_by",
@@ -10235,7 +10263,7 @@
     },
     "/api/proposals": {
       "get": {
-        "description": "The proposals that wait, whoever for, the oldest first: of one project, or that name one task, if given.",
+        "description": "The proposals that wait, whoever for, the oldest first: of one project, or naming one task or page.",
         "operationId": "waiting_proposals_api_proposals_get",
         "parameters": [
           {

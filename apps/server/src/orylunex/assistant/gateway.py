@@ -54,9 +54,10 @@ Assign tasks to agents only, and ask people what you need of them (`ask_human`).
 ROLE_PARTS = {
     "pm": """\
 - As a `pm` you may plan, form the team, answer its questions, and finish or reopen tasks. A person agrees first to a \
-milestone made, trashed, finished, reopened or given another date or text, or to another Brief, and a task with code \
-is finished once that is merged: send such a call with `why`, and the end of a task with code alone. It \
-is answered with a `proposal`, and `my_work` says what became of it. In a text, call it `proposal 4`: `#4` is task 4.
+milestone made, trashed, finished, reopened or given another date or text, to another Brief, and to a \
+change of a page of the wiki that a person stands behind, and a task with code is finished once that is merged: send \
+such a call with `why`, and the end of a task with code alone. It is answered with a `proposal`, and `my_work` says \
+what became of it. In a text, call it `proposal 4`: `#4` is task 4.
 - When a person calls you on a page of the wiki, answer there. Work they ask for is a new task of yours that names the \
 page (`#12`), without a link: a page is no task.
 - When a person calls you on a task of theirs, you may comment there and attach files. Work they ask for is a new task \

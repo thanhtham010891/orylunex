@@ -922,7 +922,7 @@ export interface paths {
     };
     /**
      * Waiting Proposals
-     * @description The proposals that wait, whoever for, the oldest first: of one project, or that name one task, if given.
+     * @description The proposals that wait, whoever for, the oldest first: of one project, or naming one task or page.
      */
     get: operations["waiting_proposals_api_proposals_get"];
     put?: never;
@@ -2459,8 +2459,8 @@ export interface components {
     };
     /**
      * ChangeOut
-     * @description One change. `task`: an existing task; `new`: the place of a new one among those the call makes, from 1. The same
-     *     for the task that blocks it, of a link.
+     * @description One change. `task`: an existing task; `page`: one of the wiki; `new`: the place of a new one among those
+     *     the call makes, from 1. The same for the task that blocks it, of a link.
      */
     ChangeOut: {
       /** Act */
@@ -2475,6 +2475,8 @@ export interface components {
       milestone: boolean;
       /** New */
       new: number | null;
+      /** Page */
+      page: number | null;
       /** Task */
       task: number | null;
       /** Title */
@@ -3681,6 +3683,8 @@ export interface components {
       milestones: number[];
       /** Not Tried */
       not_tried: string | null;
+      /** Pages */
+      pages: components["schemas"]["ProposalTaskOut"][];
       plan: components["schemas"]["PlanOutcomeOut"] | null;
       /** Problem */
       problem: string | null;
@@ -3703,10 +3707,10 @@ export interface components {
     };
     /**
      * ProposalOut
-     * @description A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
-     *     its call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if
-     *     any, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran
-     *     or looked at, if anything. `milestones`: those it finishes.
+     * @description A decision of a project's PM that waits, or waited. `tasks`, `pages`: the existing tasks, and pages of the wiki,
+     *     it changes or names (empty once its call is no longer kept). `reason`: of one sent back or void; of one applied, the
+     *     note it was approved with, if any, which also ends the reason of one that was void when approved. `not_tried`: what
+     *     its proposer says nobody ran or looked at, if anything. `milestones`: those it finishes.
      */
     ProposalOut: {
       /**
@@ -3723,6 +3727,8 @@ export interface components {
       milestones: number[];
       /** Not Tried */
       not_tried: string | null;
+      /** Pages */
+      pages: components["schemas"]["ProposalTaskOut"][];
       /** Project Id */
       project_id: number;
       proposer: components["schemas"]["ProposalActorOut"];

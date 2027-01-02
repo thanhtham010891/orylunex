@@ -51,7 +51,8 @@ PROPOSAL = (
 
 REFERENCES: dict[str, str] = {
     **dict.fromkeys(("page.id", "page.below", "pages[].id", "named_pages[].id", "mentioned_you[].page.id"), "page"),
-    **dict.fromkeys(("wiki.pages[].id", "wiki.pages[].below"), "page"),
+    **dict.fromkeys(("wiki.pages[].id", "wiki.pages[].below", "waiting[].below", "waiting[].before"), "page"),
+    "changes[].page": "page",
     # Tasks: a task of a member project (in the trash too: a dry run's or the history's).
     **dict.fromkeys(("*.id", "*.task.id", "*.task", "*.blocker", "critical_path.task_ids[]"), "task"),
     **dict.fromkeys(("critical_path.tasks[]", "tasks[].blocked_by[]", "*.blocked_by[].id", "*.blocks[].id"), "task"),
@@ -78,7 +79,9 @@ REFERENCES: dict[str, str] = {
     "team.teammates[].id": "actor",
     # A question waiting for this agent, as its PM (my_work.questions_for_you).
     "*.question_id": "question",
-    **dict.fromkeys(("proposal", "replaces[]", "proposals[].proposal", "earlier[].proposal"), "proposal"),
+    **dict.fromkeys(
+        ("proposal", "replaces[]", "waiting[].proposal", "proposals[].proposal", "earlier[].proposal"), "proposal"
+    ),
     **dict.fromkeys(("changes[].blocked_by", "named[].id"), "task"),
     # Actors the agent sees: the people, and the agents of its projects.
     **dict.fromkeys(
@@ -213,7 +216,7 @@ PLAIN = {
     # the wiki: get_brief, get_task, read_wiki
     *(f"{at}pages[].{k}" for at in ("", "wiki.") for k in ("title", "agreed")),
     "pages[].excerpt",
-    *("wiki.hash", "wiki.pages[].empty", "named_pages[].title"),
+    *("waiting[].text", "waiting[].trash", "wiki.hash", "wiki.pages[].empty", "named_pages[].title"),
     *(f"page.{k}" for k in ("text", "edited_at", "agreed")),
     *(f"page.{who}.{k}" for who in ("edited_by", "confirmed_by") for k in ("name", "kind")),
     # my_work, recent_activity

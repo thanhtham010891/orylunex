@@ -25,10 +25,10 @@ class ProposalTaskOut(ResponseModel):
 
 
 class ProposalOut(ResponseModel):
-    """A decision of a project's PM that waits, or waited. `tasks`: the existing tasks it changes or names (empty once
-    its call is no longer kept). `reason`: of one sent back or void; of one applied, the note it was approved with, if
-    any, which also ends the reason of one that was void when approved. `not_tried`: what its proposer says nobody ran
-    or looked at, if anything. `milestones`: those it finishes."""
+    """A decision of a project's PM that waits, or waited. `tasks`, `pages`: the existing tasks, and pages of the wiki,
+    it changes or names (empty once its call is no longer kept). `reason`: of one sent back or void; of one applied, the
+    note it was approved with, if any, which also ends the reason of one that was void when approved. `not_tried`: what
+    its proposer says nobody ran or looked at, if anything. `milestones`: those it finishes."""
 
     id: int
     project_id: int
@@ -39,6 +39,7 @@ class ProposalOut(ResponseModel):
     state: State
     waits_for: str | None
     tasks: list[ProposalTaskOut]
+    pages: list[ProposalTaskOut]
     milestones: list[int]
     created_at: datetime
     decided_by: ProposalActorOut | None
@@ -53,11 +54,12 @@ class FieldChangeOut(ResponseModel):
 
 
 class ChangeOut(ResponseModel):
-    """One change. `task`: an existing task; `new`: the place of a new one among those the call makes, from 1. The same
-    for the task that blocks it, of a link."""
+    """One change. `task`: an existing task; `page`: one of the wiki; `new`: the place of a new one among those
+    the call makes, from 1. The same for the task that blocks it, of a link."""
 
     act: str
     task: int | None
+    page: int | None
     new: int | None
     title: str
     milestone: bool
@@ -120,11 +122,15 @@ Titles = Callable[[Iterable[int]], dict[int, str]]
 
 
 def router(proposals: ProposalService, titles: Titles, guarded: Guard) -> APIRouter:
-    """`titles`: {task id: title} of the active tasks among some ids."""
+    """`titles`: {number: title} of the active tasks, and the pages, also in the trash, among some numbers."""
     api = APIRouter(prefix="/api")
 
     def out(found: list[Proposal]) -> list[dict[str, Any]]:
-        named = titles({t for p in found if p.basis is not None for t in p.basis.task_ids})
+        named = titles({t for p in found if p.basis is not None for t in p.basis.task_ids | p.basis.page_ids})
+
+        def those(numbers: Iterable[int]) -> list[dict[str, Any]]:
+            return [{"id": n, "title": named[n]} for n in numbers if n in named]
+
         return [
             {
                 "id": p.id,
@@ -135,9 +141,8 @@ def router(proposals: ProposalService, titles: Titles, guarded: Guard) -> APIRou
                 "not_tried": p.not_tried,
                 "state": p.state,
                 "waits_for": p.waits_for,
-                "tasks": [
-                    {"id": t, "title": named[t]} for t in sorted(p.basis.task_ids if p.basis else ()) if t in named
-                ],
+                "tasks": those(sorted(p.basis.task_ids) if p.basis else ()),
+                "pages": those(p.basis.pages if p.basis else ()),
                 "milestones": sorted(p.basis.milestones if p.basis else ()),
                 "created_at": p.created_at,
                 "decided_by": p.decided_by,
@@ -153,7 +158,7 @@ def router(proposals: ProposalService, titles: Titles, guarded: Guard) -> APIRou
         task: Annotated[int | None, Query(ge=1, le=MAX_ID)] = None,
         person: Annotated[bool, Query(description="Only those that wait for a person")] = False,
     ) -> list[dict[str, Any]]:
-        """The proposals that wait, whoever for, the oldest first: of one project, or that name one task, if given."""
+        """The proposals that wait, whoever for, the oldest first: of one project, or naming one task or page."""
 
         def run() -> list[dict[str, Any]]:
             found = proposals.waiting(project, task)

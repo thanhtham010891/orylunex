@@ -155,6 +155,8 @@ def build_services(
         clock=clock,
         trash_retention_days=settings.trash_retention_days,
         project_exists=lambda i: projects_repo.get(i) is not None,
+        change_hooks=[work.on_page_changed],
+        trash_hooks=[work.on_pages_trashed],
     )
     projects.delete_hooks.append(wiki.project_deleted)
 

@@ -344,6 +344,10 @@ def sweep_arguments(org, tool_names):
         "read_wiki": [{"page": t} for t in [*pages, *tasks]]
         + [{"project": code} for code in codes]
         + [{"project": code, "text": "page"} for code in codes],
+        "write_page": [{"project": code, "title": "New"} for code in codes]
+        + [{"project": "AA", "title": "New", at: t} for t in [*pages, *tasks] for at in ("below", "before")]
+        + [{"page": t, "version": 1, "title": "Renamed", "why": "Told so"} for t in [*pages, *tasks]],
+        "trash_page": [{"page": t, "version": 1, "why": "Told so"} for t in [*pages, *tasks]],
         "get_plan": [{"project": code} for code in codes],
         "get_brief": [{"project": code} for code in codes],
         "team_status": [{"project": code} for code in codes],

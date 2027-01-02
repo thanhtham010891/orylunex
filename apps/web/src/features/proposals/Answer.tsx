@@ -6,7 +6,7 @@ import { useActionToast } from "../../shared/ui/Toast";
 import { useUnsavedGuard } from "../../shared/ui/useUnsavedGuard";
 import { useApprove, useSendBack } from "./api";
 import { outcome, waits } from "./describe";
-import type { Proposal } from "./types";
+import type { OnApplied, Proposal } from "./types";
 
 /** What a text is written for. */
 type Writing = "send_back" | "approve";
@@ -14,6 +14,7 @@ type Writing = "send_back" | "approve";
 /**
  * Approve, at once or with a note, and Send back, which needs a reason; its proposer reads both. Once it no longer waits,
  * what became of it, in the same place. `now`: the proposal as last read. `ready`: it can be approved.
+ * `onApplied`: once it was, before anything is read again.
  */
 export function Answer({
   proposal,
@@ -21,16 +22,22 @@ export function Answer({
   gone,
   now,
   ready,
+  onApplied,
 }: {
   proposal: Proposal;
   labelId: string;
   gone: boolean;
   now?: Proposal;
   ready: boolean;
+  onApplied?: OnApplied;
 }) {
-  const approve = useApprove();
-  const sendBack = useSendBack();
   const { toast } = useActionToast();
+  const approve = useApprove((done) => {
+    if (done.state !== "applied") return;
+    toast("Approved: the changes are made");
+    onApplied?.(proposal);
+  });
+  const sendBack = useSendBack();
   const [writing, setWriting] = useState<Writing | null>(null);
   const [text, setText] = useState("");
   const [cancelled, setCancelled] = useState<Writing | null>(null);
@@ -40,15 +47,13 @@ export function Answer({
   const busy = approve.isPending || sendBack.isPending;
   const mine = approve.data ?? sendBack.data;
   const ended = mine ?? (now && !waits(now) ? now : gone ? proposal : undefined);
+  const tried = !!mine || !!approve.error || !!sendBack.error;
   const { error, isPending } = noting ? approve : sendBack;
   const cannot = !text.trim() || !!over || busy || (noting && !ready);
   const guard = useUnsavedGuard(!!text.trim() && !ended, "What you wrote to a proposal is not sent, and will be lost.");
 
-  const agreed = (done: Proposal) => {
-    if (done.state === "applied") toast("Approved: the changes are made");
-  };
   function agree() {
-    approve.mutate({ id: proposal.id }, { onSuccess: agreed });
+    approve.mutate({ id: proposal.id });
   }
 
   function write(what: Writing) {
@@ -66,7 +71,7 @@ export function Answer({
   function submit(event?: FormEvent) {
     event?.preventDefault();
     if (cannot || ended) return;
-    if (noting) approve.mutate({ id: proposal.id, note: text }, { onSuccess: agreed });
+    if (noting) approve.mutate({ id: proposal.id, note: text });
     else
       sendBack.mutate(
         { id: proposal.id, reason: text },
@@ -79,7 +84,7 @@ export function Answer({
     <div aria-live={busy || (mine && mine.state !== "void") ? "off" : "polite"}>
       {ended && (
         <div
-          ref={mine && focusIfLost}
+          ref={tried ? focusIfLost : undefined}
           tabIndex={-1}
           className="flex min-h-7 flex-wrap items-center justify-end gap-x-1 text-[13px] text-fg-2 outline-none"
         >

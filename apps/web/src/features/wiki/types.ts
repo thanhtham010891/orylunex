@@ -25,6 +25,11 @@ interface Change<T> {
   to: T;
 }
 
+/** Who agreed to it, when an agent had to ask. */
+interface Agreed {
+  agreed_by?: { name: string };
+}
+
 /** An entry of the history of a page (the shapes: history/models.py). */
 export type PageEvent = TimelineEvent &
   (
@@ -32,11 +37,15 @@ export type PageEvent = TimelineEvent &
     | {
         type: "updated";
         /** `text`: the lengths of both, and whether only boxes were ticked. */
-        changes: { title?: Change<string>; tags?: Change<string[]>; text?: Change<number> & { ticked?: true } };
+        changes: {
+          title?: Change<string>;
+          tags?: Change<string[]>;
+          text?: Change<number> & { ticked?: true };
+        } & Agreed;
       }
-    | { type: "trashed"; changes: { with?: Named; project?: { name: string } | null } }
+    | { type: "trashed"; changes: { with?: Named; project?: { name: string } | null } & Agreed }
     | { type: "restored"; changes: { with?: Named } }
-    | { type: "moved"; changes: { parent: Change<Named | null> } }
+    | { type: "moved"; changes: { parent: Change<Named | null> } & Agreed }
     | { type: "confirmed" | "confirmation_removed"; changes: Record<string, never> }
     | { type: "attachment_added" | "attachment_deleted"; changes: { filename: string; size: number } }
     | { type: "commented"; changes: { body: string } }

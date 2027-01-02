@@ -26,7 +26,13 @@ def tools_for(access: Access, membership: Membership) -> list[Tool[Any]]:
     tools += Proposals(access).tools() + Wiki(access).tools()
     tools += files.reading_tools() + Ready(access).tools() + Running(access).tools()
     if membership.roles:
-        tools += Writes(access).tools() + Roster(access).tools() + team.writing_tools() + files.writing_tools()
+        tools += (
+            Wiki(access).writing_tools()
+            + Writes(access).tools()
+            + Roster(access).tools()
+            + team.writing_tools()
+            + files.writing_tools()
+        )
     if not membership.leads():
         tools = [t for t in tools if t.internal or for_a_teammate(t.name, t.writes)]
     return tools

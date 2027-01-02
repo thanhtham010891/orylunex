@@ -250,7 +250,7 @@ def create_app(
         ),
         proposals_api.router(
             services.proposals,
-            lambda ids: {n.id: n.title for n in services.numbers.many(ids).values() if not n.in_trash},
+            lambda ids: {n.id: n.title for n in services.numbers.many(ids).values() if n.is_page or not n.in_trash},
             guarded,
         ),
         reports_api.router(services.reports, guarded),

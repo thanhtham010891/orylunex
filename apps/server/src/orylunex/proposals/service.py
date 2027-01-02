@@ -157,9 +157,11 @@ class ProposalService:
         return found, shown, self._proposals.of_chain(found.chain_id, found.id)
 
     def waiting(self, project_id: int | None = None, task_id: int | None = None) -> list[Proposal]:
-        """Those that wait, whoever for, the oldest first; those that name a task, if given."""
+        """Those that wait, whoever for, the oldest first; those that name a task, or a page, if given."""
         found = self._proposals.waiting(project_id)
-        return found if task_id is None else [p for p in found if p.basis is not None and task_id in p.basis.task_ids]
+        if task_id is None:
+            return found
+        return [p for p in found if p.basis is not None and task_id in p.basis.task_ids | p.basis.page_ids]
 
     def waiting_for_people(self) -> dict[int, int]:
         """{project id: how many wait for a person}, those without any left out."""

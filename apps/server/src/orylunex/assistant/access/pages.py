@@ -1,6 +1,8 @@
 """Barrier 2, the reads of the wiki: the pages of the agent's projects, all of them, whoever wrote them. What a page
 names is another thing: a task it mentions is shown only to an agent that sees that task."""
 
+from typing import Any
+
 from orylunex.assistant.access.membership import Membership
 from orylunex.assistant.access.rights import Rights
 from orylunex.assistant.errors import not_found
@@ -11,6 +13,7 @@ from orylunex.wiki.tree import Tree
 
 MAX_RELATED = 5
 MAX_NAMING = MAX_PAGES
+SHOWN_OF_A_CALL = ("title", "text", "tags", "below", "before")
 
 
 class PageView:
@@ -37,6 +40,19 @@ class PageView:
         if page.project_id not in self._m.projects:
             raise not_found("Page", page_id)
         return page
+
+    def waiting(self, page: Page) -> list[dict[str, Any]]:
+        """For the PM: what it proposed for a page and a person has not decided yet, as it was given."""
+        if not self._m.is_pm(page.project_id):
+            return []
+        found = [p for p in self._f.proposals.waiting(page.project_id, page.id) if p.call and p.basis]
+        return [
+            {"proposal": p.id, "trash": True}
+            if p.tool == "trash_page"
+            else {"proposal": p.id, **{k: v for k, v in (p.call or {}).items() if k in SHOWN_OF_A_CALL}}
+            for p in found
+            if (p.call or {}).get("page") == page.id or p.tool == "trash_page"
+        ]
 
     def linked(self, number: int) -> list[PageTitle]:
         """The pages the text of a task or page mentions, then the newest of those that mention it."""
