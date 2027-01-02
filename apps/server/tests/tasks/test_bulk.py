@@ -51,6 +51,16 @@ def test_a_refusal_names_its_task_and_undoes_the_others(client, add_task):
     assert get(client, inbox)["project_id"] is None
 
 
+def test_assigns_several_tasks_to_somebody_or_to_nobody(client, add_task):
+    tasks = [add_task(client, "A"), add_task(client, "B", assignee_id=1)]
+    for who in (1, None):
+        res = client.post("/api/tasks/bulk", json={"tasks": versions(*tasks), "changes": {"assignee_id": who}})
+        tasks = res.json()
+        assert [t["assignee_id"] for t in tasks] == [who, who]
+    res = client.post("/api/tasks/bulk", json={"tasks": versions(*tasks), "changes": {"assignee_id": 99}})
+    assert res.status_code == 422
+
+
 def test_files_tasks_of_the_inbox_in_a_project(client, add_task):
     project = client.post("/api/projects", json={"name": "P"}).json()
     a, b = add_task(client, "A"), add_task(client, "B")

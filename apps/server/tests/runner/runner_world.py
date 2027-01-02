@@ -4,7 +4,8 @@ import subprocess
 
 STEERING = "CLAUDE.md"
 PM, DEV, REVIEWER = "act_pm000000", "act_dev00000", "act_rev00000"
-NUMBERS = {PM: 1, DEV: 2, REVIEWER: 3}
+PERSON = "a person"
+NUMBERS = {PM: 1, DEV: 2, REVIEWER: 3, PERSON: 9}
 TODO, DOING, REVIEW, ACCEPTANCE = "To do", "In progress", "Review", "Acceptance"
 
 
@@ -137,7 +138,10 @@ class World:
     def view(self):
         def shown(row):
             keys = ("id", "status_name", "waits", "person")
-            return {k: row[k] for k in keys} | {"assignee": NUMBERS.get(row["agent"])}
+            return {k: row[k] for k in keys} | {
+                "assignee": NUMBERS.get(row["agent"]),
+                "persons": row["agent"] == PERSON,
+            }
 
         def mine(agent):
             found = [t for t in self.tasks.values() if t["agent"] == agent and t["id"] not in self.hidden]

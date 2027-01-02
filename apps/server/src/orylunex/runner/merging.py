@@ -8,7 +8,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
-from orylunex.runner.choose import View, open_tasks, stick
+from orylunex.runner.choose import View, is_persons, open_tasks, stick
 from orylunex.runner.commits import ConflictError, GitError, milestone_branch, task_branch
 from orylunex.runner.git import OutError, Repo
 from orylunex.runner.guard import StuckError
@@ -75,8 +75,11 @@ class Code:
                         self._left.setdefault(task_id, self._steady() + SOON)
                         continue
                     task.leftover = "left"
-                    self._stick(view, task_id, never)
-                    stuck.append(task_id)
+                    if is_persons(open_tasks(view).get(task_id, {})):  # nobody of the team goes on there
+                        self._owner.say(f"{never}: it stays in the folder of the task", task=task_id, bad=True)
+                    else:
+                        self._stick(view, task_id, never)
+                        stuck.append(task_id)
             except OutError as exc:  # until the owner switches to another branch
                 self._out[task_id] = self._steady() + ASIDE
                 self._owner.once(f"task {task_id}: {exc}", f"out-task:{task_id}", task=task_id, bad=True)

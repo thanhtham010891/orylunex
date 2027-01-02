@@ -97,6 +97,8 @@ export const keys = {
   orbitConfiguration: (project: number) => ["orbit-configuration", project] as const,
   /** Every actor and its work, on the Activity page. */
   team: (project?: number | "none") => ["team", project ?? "all"] as const,
+  /** What the agents of a project leave to the people, or whether one task is of that; with versions. */
+  leftToPeople: (project: number, task?: number) => ["left-to-people", project, task ?? "all"] as const,
   /** Each agent's state (working, waiting, not seen), asked at every ring of the server and every 30 seconds by the Activity page. */
   presence: (project?: number) => ["presence", project ?? "all"] as const,
   /** What the sessions of the agents do, asked at every ring of the server and every 30 seconds by the pages that show it. */

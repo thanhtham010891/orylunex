@@ -72,6 +72,7 @@ class Live:
     commits_only: bool = False
     renewed: float = 0  # when its token was last renewed
     to_stop: bool = False  # it was told to stop
+    taken: float = 0  # when it was told that a person took its task
     lost: bool = False  # Orylunex ended its session
     told: float = 0  # when it was last said to the server
     told_steps: int = 0  # and how many changes of its steps it had then

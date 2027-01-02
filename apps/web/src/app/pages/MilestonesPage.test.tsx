@@ -26,6 +26,22 @@ describe("MilestonesPage", () => {
     setOrgPrefs({ timezone: "UTC", week_start: 0, working_days: [0, 1, 2, 3, 4] });
   });
 
+  it("says which milestone ahead is ready to finish: all of its tasks are done", async () => {
+    const ahead = [
+      milestone({ id: 4, title: "Beta", due: "2027-03-01", blocked_by: { open: 0, total: 4 } }),
+      milestone({ id: 5, title: "Launch", due: "2027-03-02" }),
+    ];
+    fakeApi({
+      "GET /api/tasks": ({ search }) =>
+        search.get("status") === "open" ? { body: ahead, total: 2 } : { body: [], total: 0 },
+    });
+    renderApp(<MilestonesPage />, { route: "/milestones?project=3" });
+    const [beta, launch] = within(await screen.findByRole("list", { name: "Upcoming" })).getAllByRole("listitem");
+    expect(beta?.textContent).toContain("Ready to finish");
+    expect(beta?.textContent).toContain("Mar 1");
+    expect(launch?.textContent).not.toContain("Ready to finish");
+  });
+
   it("lists the milestones ahead, nearest first, and those reached, each with its progress", async () => {
     const calls = fakeApi({
       "GET /api/tasks": ({ search }) =>

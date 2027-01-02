@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 from runner_world import ACCEPTANCE, DEV, DOING, PM, STEERING, TODO, commit, git
 
+from orylunex.runner import merging
 from orylunex.runner.choose import WORK, Start, observe
 from orylunex.runner.server import NotFoundError, UnavailableError
 
@@ -433,6 +434,14 @@ def test_uncommitted_work_is_committed_by_who_left_it_once(stage, repo):
     (asked,) = s.of("commit")
     assert asked["resume"] and asked["talk"] == s.of("dev")[0]["talk"]
     assert "left.txt" in repo.files(repo.commit_of(M40))
+
+
+def test_work_left_uncommitted_on_a_task_a_person_took_makes_nothing_stuck(stage, monkeypatch):
+    s = stage({40: [1]})
+    monkeypatch.setattr(merging, "is_persons", lambda task: task["id"] == 1)  # taken while it was asked to commit
+    s.plan(dev=["dirty"], commit=["dirty"], reviewer=["hang"])
+    s.until(lambda: any("it stays in the folder of the task" in line for line in s.said))
+    assert s.state.tasks[1].stuck is None
 
 
 @pytest.mark.parametrize(("ends", "asked"), [(["dirty", "dirty"], 1), (["limit", "dirty", "dirty"], 2)])

@@ -21,7 +21,8 @@ const FEATURE_USES = {
   orbit: ["tasks", "sessions"],
   // What the sessions of agents do, on the cards of their tasks and of the team.
   sessions: [],
-  tasks: ["projects", "sessions"],
+  // Who several tasks can be given to: the agents of their project.
+  tasks: ["projects", "sessions", "agents"],
   dependencies: ["tasks"],
   attachments: ["tasks"],
   // Turns a recording attached to a task into text, and attaches that.

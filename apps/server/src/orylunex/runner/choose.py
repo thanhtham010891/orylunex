@@ -167,10 +167,20 @@ def worn_out(
 # ---------------- what may start ----------------
 
 
+def is_persons(task: dict[str, Any]) -> bool:
+    """Whether the open task is a person's, which no agent works on. An Orylunex from before does not say."""
+    return bool(task.get("persons"))
+
+
+def _held(milestone: dict[str, Any]) -> bool:
+    return bool(milestone["open"]) and all(is_persons(t) or t["waits"] == "person" for t in milestone["open"])
+
+
 def current_milestones(state: State, view: View) -> list[int]:
     """The milestones worked on, the current one first: at most two, the second once every task of the first is
-    finished or when its branch was made already. Those whose branches exist keep their order, whatever their dates."""
-    known = {m["id"]: m for m in view["milestones"] if m["tasks"]}
+    finished, or when its branch was made already. Those whose branches exist keep their order, whatever their dates.
+    One that only people can bring further has nothing to work on, and takes no place."""
+    known = {m["id"]: m for m in view["milestones"] if m["tasks"] and not _held(m)}
     ordered = [i for i in state.order if i in known] + [i for i in known if i not in state.order]
     if not ordered:
         return []

@@ -104,6 +104,30 @@ class StuckTaskOut(ResponseModel):
     since: str
 
 
+class LeftTaskOut(ResponseModel):
+    id: int
+    title: str
+    version: int
+
+
+class HeldOut(ResponseModel):
+    """A milestone of which only tasks of people are left."""
+
+    milestone: LeftTaskOut
+    tasks: list[LeftTaskOut]
+
+
+class LeftToPeopleOut(ResponseModel):
+    """What the agents of a project leave alone. `pm`: its active project manager; without one, the rest is empty.
+    `unseen`: the newest 200 of the `total` unfinished tasks that people made and nobody has, which the agents do not
+    see. `held`: the milestones that wait for people only."""
+
+    pm: ActorRefOut | None
+    total: int
+    unseen: list[LeftTaskOut]
+    held: list[HeldOut]
+
+
 class LatestOut(ResponseModel):
     """The id of the newest event (0: none yet)."""
 
@@ -124,6 +148,25 @@ def router(team: TeamQueries, guarded: Guard, live: Live, signed_in: Callable[[R
         the latest active first."""
         project_filter = parse_project_filter(project)
         return guarded(lambda: [m.to_dict() for m in team.members(project_filter)])
+
+    @api.get("/team/left-to-people", response_model=LeftToPeopleOut, dependencies=allow_query("project", "task"))
+    def left_to_people(
+        project: Annotated[int, Query(ge=1, le=MAX_ID)],
+        task: Annotated[int | None, Query(ge=1, le=MAX_ID, description="Only whether the PM does not see it")] = None,
+    ) -> dict[str, Any]:
+        """The tasks of a project that its agents leave to the people, to give them to its PM, and the milestones
+        that wait for them."""
+
+        def run() -> dict[str, Any]:
+            left = team.left_to_people(project, task)
+            return {
+                "pm": left.pm and {"id": left.pm.id, "name": left.pm.name, "kind": left.pm.kind},
+                "total": left.total,
+                "unseen": left.unseen,
+                "held": [{"milestone": m, "tasks": tasks} for m, tasks in left.held],
+            }
+
+        return guarded(run)
 
     @api.get("/team/presence", response_model=list[PresenceOut], dependencies=allow_query("project"))
     def presence(

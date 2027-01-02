@@ -25,6 +25,7 @@ class BulkPatch(TypedDict, total=False):
     priority: Priority
     due: date | None
     project_id: int | None
+    assignee_id: int | None
 
 
 class _Tags(TypedDict, total=False):

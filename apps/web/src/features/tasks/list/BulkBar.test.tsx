@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { LIMITS } from "../../../shared/api/limits";
 import { dayNumber, fromDayNumber } from "../../../shared/lib/dates";
@@ -6,6 +7,13 @@ import { orgTodayIso } from "../../../shared/lib/orgDate";
 import { fakeApi, renderApp } from "../../../shared/test/render";
 import { makeTask } from "../testing";
 import { BulkBar } from "./BulkBar";
+
+const ACTORS = [
+  { id: 1, name: "alice", kind: "human", disabled: false },
+  { id: 2, name: "bob", kind: "human", disabled: true },
+  { id: 3, name: "pm-bot", kind: "agent", disabled: false },
+  { id: 4, name: "other-bot", kind: "agent", disabled: false },
+];
 
 const none = () => undefined;
 
@@ -41,6 +49,74 @@ describe("BulkBar", () => {
     expect(screen.getByText(`At most ${LIMITS.bulkTasks} tasks at once: unselect 2.`)).toBeTruthy();
     for (const [role, name] of ACTIONS) expect(disabled(role, name)).toBe(true);
     expect(calls.some((c) => c.path.startsWith("/api/tasks/bulk"))).toBe(false);
+  });
+
+  it("gives the tasks of one project to one of its agents, a person or nobody", async () => {
+    const project = { id: 7, name: "Shop", color: "blue" as const };
+    const tasks = [makeTask({ id: 1, project }), makeTask({ id: 2, project })];
+    const calls = fakeApi({
+      "GET /api/projects": () => ({ body: [] }),
+      "GET /api/actors": () => ({ body: ACTORS }),
+      "GET /api/projects/7/team": () => ({ body: { lead: { id: 3, name: "pm-bot", disabled: false }, teammates: [] } }),
+      "POST /api/tasks/bulk": () => ({ body: tasks }),
+    });
+    renderApp(<BulkBar tasks={tasks} home={false} onClear={none} onTrashed={none} />);
+    await screen.findByRole("option", { name: "pm-bot" });
+    const assignee = screen.getByRole("combobox", { name: "Set assignee" });
+    expect(
+      within(assignee)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Assignee…", "Nobody", "alice", "pm-bot"]);
+    for (const [value, id] of [
+      ["3", 3],
+      ["nobody", null],
+    ] as const) {
+      fireEvent.change(assignee, { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      await waitFor(() =>
+        expect(calls.filter((c) => c.path === "/api/tasks/bulk").at(-1)?.body).toMatchObject({
+          changes: { assignee_id: id },
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Apply" })).toBeNull());
+    }
+  });
+
+  it("forgets a chosen agent once the selection has a task it cannot work on", async () => {
+    fakeApi({
+      "GET /api/projects": () => ({ body: [] }),
+      "GET /api/actors": () => ({ body: ACTORS }),
+      "GET /api/projects/7/team": () => ({ body: { lead: { id: 3, name: "pm-bot", disabled: false }, teammates: [] } }),
+    });
+    const shop = makeTask({ id: 1, project: { id: 7, name: "Shop", color: "blue" as const } });
+    function Growing() {
+      const [more, setMore] = useState(false);
+      return (
+        <>
+          <button onClick={() => setMore(true)}>More</button>
+          <BulkBar tasks={more ? [shop, makeTask({ id: 2 })] : [shop]} home onClear={none} onTrashed={none} />
+        </>
+      );
+    }
+    renderApp(<Growing />);
+    await screen.findByRole("option", { name: "pm-bot" });
+    const assignee = screen.getByRole<HTMLSelectElement>("combobox", { name: "Set assignee" });
+    fireEvent.change(assignee, { target: { value: "3" } });
+    expect(screen.getByRole("button", { name: "Apply" })).toBeTruthy();
+    fireEvent.click(screen.getByText("More"));
+    expect(assignee.value).toBe("");
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+  });
+
+  it("offers only people for tasks of several projects", async () => {
+    fakeApi({ "GET /api/projects": () => ({ body: [] }), "GET /api/actors": () => ({ body: ACTORS }) });
+    const project = { id: 7, name: "Shop", color: "blue" as const };
+    renderApp(
+      <BulkBar tasks={[makeTask({ id: 1, project }), makeTask({ id: 2 })]} home onClear={none} onTrashed={none} />,
+    );
+    expect(await screen.findByRole("option", { name: "alice" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "pm-bot" })).toBeNull();
   });
 
   it("sets the due date of all of them with one click", async () => {

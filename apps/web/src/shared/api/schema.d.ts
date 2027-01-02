@@ -1727,6 +1727,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/team/left-to-people": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Left To People
+     * @description The tasks of a project that its agents leave to the people, to give them to its PM, and the milestones
+     *     that wait for them.
+     */
+    get: operations["left_to_people_api_team_left_to_people_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/team/presence": {
     parameters: {
       query?: never;
@@ -2191,11 +2212,17 @@ export interface components {
     };
     /**
      * BulkChanges
-     * @description The same change for each task. Fields left out stay as they are; `due: null` clears the due date.
+     * @description The same change for each task. Fields left out stay as they are; `due: null` clears the due date, and
+     *     `assignee_id: null` gives them to nobody.
      */
     BulkChanges: {
       /** Add Tags */
       add_tags?: string[];
+      /**
+       * Assignee Id
+       * @description An actor (GET /api/actors)
+       */
+      assignee_id?: number | null;
       /** Due */
       due?: string | null;
       priority?: components["schemas"]["Priority"] | null;
@@ -2441,6 +2468,15 @@ export interface components {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
     };
+    /**
+     * HeldOut
+     * @description A milestone of which only tasks of people are left.
+     */
+    HeldOut: {
+      milestone: components["schemas"]["LeftTaskOut"];
+      /** Tasks */
+      tasks: components["schemas"]["LeftTaskOut"][];
+    };
     /** HolidayIn */
     HolidayIn: {
       /**
@@ -2506,6 +2542,30 @@ export interface components {
       id: number;
       /** Name */
       name: string;
+    };
+    /** LeftTaskOut */
+    LeftTaskOut: {
+      /** Id */
+      id: number;
+      /** Title */
+      title: string;
+      /** Version */
+      version: number;
+    };
+    /**
+     * LeftToPeopleOut
+     * @description What the agents of a project leave alone. `pm`: its active project manager; without one, the rest is empty.
+     *     `unseen`: the newest 200 of the `total` unfinished tasks that people made and nobody has, which the agents do not
+     *     see. `held`: the milestones that wait for people only.
+     */
+    LeftToPeopleOut: {
+      /** Held */
+      held: components["schemas"]["HeldOut"][];
+      pm: components["schemas"]["ActorRefOut"] | null;
+      /** Total */
+      total: number;
+      /** Unseen */
+      unseen: components["schemas"]["LeftTaskOut"][];
     };
     /** LinkCheck */
     LinkCheck: {
@@ -7678,6 +7738,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TeamMemberOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  left_to_people_api_team_left_to_people_get: {
+    parameters: {
+      query: {
+        project: number;
+        /** @description Only whether the PM does not see it */
+        task?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LeftToPeopleOut"];
         };
       };
       /** @description Validation Error */

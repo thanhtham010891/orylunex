@@ -68,7 +68,9 @@ function MilestoneRow({ task }: { task: Task }) {
         {task.title}
       </Link>
       <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-1.5 pl-8 sm:w-auto sm:flex-nowrap sm:pl-0">
-        {total ? (
+        {total && done === total && !reached ? (
+          <span className="w-36 text-xs font-medium text-success">Ready to finish</span>
+        ) : total ? (
           <div className="flex w-36 items-center gap-2" title="Tasks leading to this milestone that are done">
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
               <div
