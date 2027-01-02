@@ -42,7 +42,10 @@ def needs(e: Effect) -> Needs:
     ends = e.closes or e.reopens or (e.finished and "status" in e.fields)  # the last: Done or Skipped is an outcome
     if e.milestone and (e.act in ("make", "trash") or ends or MILESTONE_FIELDS & e.fields.keys()):
         return BOTH
-    if e.act == "brief":
+    # The order of the pages in a folder is nothing anybody agreed to.
+    if e.act == "brief" or (
+        e.agreed and (e.act == "trash_page" or (e.act == "change_page" and {*e.fields} - {"before"}))
+    ):
         return BOTH
     if e.act in ("make", "trash", "link", "unlink", "team") or e.closes or e.reopens or e.shifted:
         return OTHER_PM

@@ -219,6 +219,7 @@ def calls(world: World):
                 ("get_proposal", lambda _t: {"id": 1}, None),
                 ("set_team", lambda _t, c=c: {"project": c, "team": [NEW_TEAMMATE]}, None),
                 ("set_team", lambda _t, c=c: {"project": c, "team": []}, None),
+                ("write_page", lambda _t, c=c: {"project": c, "title": "New"}, None),
                 ("set_brief", lambda _t, c=c: {"project": c, "brief": "New", "why": "Told so"}, None),
                 (
                     "create_plan",

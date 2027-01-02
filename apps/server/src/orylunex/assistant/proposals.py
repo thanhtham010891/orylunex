@@ -86,7 +86,8 @@ class Proposals:
             Tool(
                 "get_proposal",
                 "One proposal of a project where you are the PM: why, who it waits for, what it would change if it ran"
-                " now (`changes`: a new task is `new`, by its place, and an existing one `task`; the next ones with"
+                " now (`changes`: a new task is `new`, by its place, an existing one `task`, and a page of the wiki"
+                " `page`; the next ones with"
                 " `offset`), of a plan its critical path (`plan_outcome`), what would stop it (`problem`), of a task it"
                 " finishes the text last agreed beside the one of now (`texts`), and what became of the earlier ones"
                 " (`earlier`).",

@@ -23,15 +23,21 @@ WAITS_FOR = {State.WAITS_PM: "the other PM", State.WAITS_PERSON: "a person", Sta
 
 USES = "uses"
 """What a call does with a task it names and does not change, such as the blocker of a new one."""
+OF_PAGE = "page_"
+"""Begins what a call does with a page of a wiki: with a field of it, "trash", or USES for the page above it."""
 
 
 @dataclass(frozen=True)
 class Touch:
     """One thing a call changes: a field of a task, a link of two (`tasks`: the one that waits, its blocker), or
-    "trash"."""
+    "trash". The same of a page, whose number is then in `tasks`, as no task has it."""
 
     what: str
     tasks: tuple[int, ...]
+
+    @property
+    def of_page(self) -> bool:
+        return self.what.startswith(OF_PAGE)
 
 
 @dataclass(frozen=True)
@@ -61,12 +67,21 @@ class Basis:
     @property
     def task_ids(self) -> set[int]:
         """Every existing task it names."""
-        return {t for touch in self.touches for t in touch.tasks}
+        return {t for touch in self.touches if not touch.of_page for t in touch.tasks}
+
+    @property
+    def pages(self) -> list[int]:
+        """Every existing page of a wiki it names, those it changes first."""
+        return list(dict.fromkeys(p for touch in self.touches if touch.of_page for p in touch.tasks))
+
+    @property
+    def page_ids(self) -> set[int]:
+        return set(self.pages)
 
     @property
     def changed(self) -> set[int]:
         """The existing tasks it changes or trashes themselves, not only links."""
-        return {t for touch in self.acts if touch.what != "link" for t in touch.tasks}
+        return {t for touch in self.acts if touch.what != "link" and not touch.of_page for t in touch.tasks}
 
     @property
     def ends(self) -> set[int]:
@@ -80,7 +95,7 @@ class Basis:
 
     @property
     def acts(self) -> set[Touch]:
-        return {t for t in self.touches if t.what != USES}
+        return {t for t in self.touches if t.what not in (USES, OF_PAGE + USES)}
 
     @property
     def new_titles(self) -> set[str]:
@@ -91,12 +106,15 @@ class Basis:
         return {str(title[1]).casefold() for title in made if title}
 
     def clashes(self, other: "Basis") -> bool:
-        """Whether both change one field or link, or one trashes a task the other names."""
+        """Whether both change one field or link, or one trashes a task or a page the other names."""
 
         def trashes(basis: "Basis") -> set[int]:
-            return {i for t in basis.touches if t.what == "trash" for i in t.tasks}
+            return {i for t in basis.touches if t.what in ("trash", OF_PAGE + "trash") for i in t.tasks}
 
-        return bool(self.acts & other.acts or trashes(self) & other.task_ids or trashes(other) & self.task_ids)
+        def names(basis: "Basis") -> set[int]:
+            return basis.task_ids | basis.page_ids
+
+        return bool(self.acts & other.acts or trashes(self) & names(other) or trashes(other) & names(self))
 
 
 @dataclass(frozen=True)

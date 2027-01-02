@@ -88,6 +88,12 @@ function describe(event: PageEvent, page: WikiPage, restore: Restore): Described
   }
 }
 
+/** With who agreed to it, when an agent had to ask. */
+function agreed(event: PageEvent, described: DescribedEvent): DescribedEvent {
+  const by = "agreed_by" in event.changes && event.changes.agreed_by;
+  return by ? { ...described, lines: [...described.lines, `Agreed to by ${by.name}`] } : described;
+}
+
 /** All that happened to a page, newest first; a change of the text opens what it replaced, which `restore` puts back. */
 export function PageHistory({ page, restore }: { page: WikiPage; restore: Restore }) {
   const history = usePageHistory(page.id);
@@ -99,7 +105,7 @@ export function PageHistory({ page, restore }: { page: WikiPage; restore: Restor
       count={history.total || undefined}
       bodyClassName="px-4 py-4"
     >
-      <ActivityTimeline history={history} describe={(event) => describe(event, page, restore)} />
+      <ActivityTimeline history={history} describe={(event) => agreed(event, describe(event, page, restore))} />
     </Section>
   );
 }

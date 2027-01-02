@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { LIMITS } from "../../shared/api/limits";
 import { focusIfLost } from "../../shared/lib/focus";
@@ -24,8 +24,19 @@ function standing(page: WikiPage): [did: string, by: string, at: string] {
   return [did, page.edited_by.name, page.edited_at];
 }
 
-/** The top of a page: its number and title, who stands behind it, its tags, and what is done to it as a whole. */
-export function PageHead({ page, project, tree }: { page: WikiPage; project: number; tree: Tree }) {
+/** The top of a page: its number and title, who stands behind it, its tags, and what is done to it as a whole. `notice`: a
+ * line below. */
+export function PageHead({
+  page,
+  project,
+  tree,
+  notice,
+}: {
+  page: WikiPage;
+  project: number;
+  tree: Tree;
+  notice: ReactNode;
+}) {
   const edit = useEditPage(page.id);
   const confirm = useConfirmPage(page.id);
   const { toast, fail } = useActionToast();
@@ -107,6 +118,7 @@ export function PageHead({ page, project, tree }: { page: WikiPage; project: num
             <TagChip key={tag} tag={tag} />
           ))}
         </div>
+        {notice}
       </div>
       {!title.editing && (
         <MoreMenu>

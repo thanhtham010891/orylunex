@@ -6,9 +6,9 @@ import { QueryError } from "../../shared/ui/Feedback";
 import { Section } from "../../shared/ui/Section";
 import type { InboxSource } from "../../shared/ui/Inbox";
 import { useProjectProposals, useProposalsForPeople, useTaskProposals } from "./api";
-import { ofMilestone, proposes, titled, waits } from "./describe";
+import { about, ofMilestone, proposes, titled, waits } from "./describe";
 import { ProposalCard } from "./ProposalCard";
-import type { ProjectOfProposals, Proposal } from "./types";
+import type { OnApplied, ProjectOfProposals, Proposal } from "./types";
 
 const Paused = () => (
   <p className="mb-3 text-[13px] text-warning">
@@ -23,11 +23,13 @@ function Cards({
   of,
   task,
   opened,
+  onApplied,
 }: {
   kept: Kept<Proposal>[];
   of?: ProjectOfProposals;
   task?: number;
   opened: number;
+  onApplied?: OnApplied;
 }) {
   return (
     <>
@@ -42,6 +44,7 @@ function Cards({
             plain
             project={of}
             task={task}
+            onApplied={onApplied}
           />
         ))}
       </ol>
@@ -112,8 +115,16 @@ export function OneProposal({ proposal, of }: { proposal: Proposal; of?: Project
 const OPENED = 3;
 const ON_TASK = "task-proposals";
 
-/** On a task's page: the proposals that name the task, whoever they wait for. Nothing while there is none. */
-export function TaskProposals({ task, of }: { task: number; of?: ProjectOfProposals }) {
+/** On the page of a task, or a page of the wiki: the proposals that name it, whoever they wait for. Nothing while there is none. */
+export function TaskProposals({
+  task,
+  of,
+  onApplied,
+}: {
+  task: number;
+  of?: ProjectOfProposals;
+  onApplied?: OnApplied;
+}) {
   const { data, error } = useTaskProposals(task);
   const kept = useKept(data);
   const { hash, key } = useLocation();
@@ -134,20 +145,21 @@ export function TaskProposals({ task, of }: { task: number; of?: ProjectOfPropos
         count={data?.length || null}
         bodyClassName="grid gap-3 px-4 py-3.5"
       >
-        <Cards kept={kept} of={of} task={task} opened={OPENED} />
+        <Cards kept={kept} of={of} task={task} opened={OPENED} onApplied={onApplied} />
       </Section>
     </div>
   );
 }
 
-/** Under a task's status: that a proposal names it and whom it waits for, a link to it. */
+/** Under a task's status, or the title of a page of the wiki: that a proposal names it and whom it waits for, a link to it. */
 export function TaskProposalLine({ task }: { task: number }) {
   const { data } = useTaskProposals(task);
   const [first, ...more] = data ?? [];
   if (!first) return null;
   return (
-    <Link to={`#${ON_TASK}`} className="w-full pt-1 text-xs text-warning hover:underline">
-      {proposes(first)}: waits for {first.waits_for}
+    <Link to={`#${ON_TASK}`} className="w-full pt-1 text-xs [overflow-wrap:anywhere] text-warning hover:underline">
+      {proposes(first)}
+      {about(first, task)}: waits for {first.waits_for}
       {more.length > 0 && `, and ${more.length} more`}
     </Link>
   );

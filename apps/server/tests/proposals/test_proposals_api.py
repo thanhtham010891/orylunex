@@ -70,6 +70,40 @@ def test_approve_makes_the_changes_as_the_proposer(client, pm, held):
     assert (again.status_code, again.json()["code"]) == (409, "already_decided")
 
 
+def test_a_change_of_a_page_names_it_apart_from_the_tasks(client, pm):
+    words = client.post(f"/api/projects/{pm.project}/wiki", json={"title": "Words"}).json()
+    page = client.post(f"/api/projects/{pm.project}/wiki", json={"title": "Stage", "text": "One row"}).json()
+    held = pm("write_page", page=page["id"], version=1, text="Two rows", below=words["id"], why="It moved")["proposal"]
+    [listed] = client.get(f"/api/proposals?task={page['id']}").json()
+    named = [{"id": page["id"], "title": "Stage"}, {"id": words["id"], "title": "Words"}]
+    assert (listed["id"], listed["tasks"], listed["pages"]) == (held, [], named)
+    [change] = client.get(f"/api/proposals/{held}").json()["changes"]
+    assert (change["act"], change["task"], change["page"], change["title"]) == (
+        "change_page",
+        None,
+        page["id"],
+        "Stage",
+    )
+    assert change["fields"] == [
+        {"name": "text", "before": "One row", "after": "Two rows"},
+        {"name": "below", "before": None, "after": "Words"},
+    ]
+    assert client.post(f"/api/proposals/{held}/approve").json()["state"] == "applied"
+    now = client.get(f"/api/wiki/{page['id']}").json()
+    assert (now["text"], now["parent_id"], now["confirmed_by"]["name"]) == ("Two rows", words["id"], "Me")
+
+
+def test_a_proposal_still_names_the_pages_it_trashed(client, pm):
+    wiki = f"/api/projects/{pm.project}/wiki"
+    inside, top = (client.post(wiki, json={"title": title}).json()["id"] for title in ("Backups", "Server"))
+    client.put(f"/api/wiki/{inside}/place", json={"parent_id": top})
+    held = pm("trash_page", page=top, version=1, why="Old")["proposal"]
+    named = [{"id": top, "title": "Server"}, {"id": inside, "title": "Backups"}]
+    assert client.get(f"/api/proposals/{held}").json()["pages"] == named
+    client.post(f"/api/proposals/{held}/approve")
+    assert client.get(f"/api/proposals/{held}").json()["pages"] == named
+
+
 def test_approve_takes_a_note_its_proposer_reads(client, pm, held):
     url = f"/api/proposals/{held[0]}/approve"
     assert client.post(url, json={"note": "x" * 2_001}).status_code == 422

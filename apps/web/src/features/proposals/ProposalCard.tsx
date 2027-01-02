@@ -11,7 +11,7 @@ import { useProposal } from "./api";
 import { about, asksFor, notTried, ofMilestone, proposes, titled, waits } from "./describe";
 import { MilestoneTasks } from "./MilestoneTasks";
 import { ProposalChanges } from "./ProposalChanges";
-import type { ProjectOfProposals, Proposal, ProposalDetail } from "./types";
+import type { OnApplied, ProjectOfProposals, Proposal, ProposalDetail } from "./types";
 
 /**
  * One decision of a PM: what it proposes and why, what would change, and the two answers of a person. `opened`: what would
@@ -27,6 +27,7 @@ export function ProposalCard({
   project,
   task,
   above,
+  onApplied,
 }: {
   proposal: Proposal;
   gone: boolean;
@@ -36,6 +37,7 @@ export function ProposalCard({
   task?: number;
   /** A word before all of it, when it is not `plain`. */
   above?: ReactNode;
+  onApplied?: OnApplied;
 }) {
   const [open, setOpen] = useState<"at once" | "asked" | null>(opened ? "at once" : null);
   const { data: now, error } = useProposal(proposal.id, open !== null, gone);
@@ -124,6 +126,7 @@ export function ProposalCard({
       now={now}
       // Nothing is approved unseen, nor when it could not be done.
       ready={!!now && now === shown && !problem && !project?.agents_paused_at && tasksRead}
+      onApplied={onApplied}
     />
   );
   if (!plain)

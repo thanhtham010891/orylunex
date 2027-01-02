@@ -1,11 +1,7 @@
-import { type ReactNode, useLayoutEffect } from "react";
-import { Link, Navigate, useLocation, useOutletContext, useParams, useSearchParams } from "react-router";
-import { useAgentsToCall } from "../../features/agents";
-import { AttachmentPanel, useTextFiles } from "../../features/attachments";
-import { PageComments } from "../../features/history";
+import { useLayoutEffect } from "react";
+import { Link, Navigate, useOutletContext, useParams, useSearchParams } from "react-router";
 import { useProjects } from "../../features/projects";
-import { EmptyWiki, NewPage, PageView, pathTo, useWikiPage, useWikiTree, WikiSide } from "../../features/wiki";
-import { ApiError } from "../../shared/api/http";
+import { EmptyWiki, NewPage, pathTo, useWikiTree, WikiSide } from "../../features/wiki";
 import { blockingError } from "../../shared/api/refresh";
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { useMediaQuery } from "../../shared/lib/useMediaQuery";
@@ -14,7 +10,7 @@ import { Breadcrumbs, type Crumb, PageHeader, QueryError, SkeletonList } from ".
 import { Icon } from "../../shared/ui/Icon";
 import { useFoldedSidebar } from "../useFoldedSidebar";
 import { projectCrumbs } from "./crumbs";
-import { TakesFiles } from "./TakesFiles";
+import { ShownPage } from "./ShownPage";
 import { ToPage } from "./ToPage";
 
 type Tree = NonNullable<ReturnType<typeof useWikiTree>["data"]>;
@@ -90,7 +86,7 @@ function Wiki({ project, tree, at }: { project: number; tree: Tree; at?: string 
               <NewPage key={inside.get("in")} project={project} tree={tree} inside={Number(inside.get("in")) || null} />
             </>
           ) : (
-            id !== undefined && <Shown key={id} id={id} project={project} tree={tree} />
+            id !== undefined && <ShownPage key={id} id={id} project={project} tree={tree} />
           )}
         </div>
       </div>
@@ -101,33 +97,4 @@ function Wiki({ project, tree, at }: { project: number; tree: Tree; at?: string 
 function useProjectCrumbs(id: number): (...pages: Crumb[]) => Crumb[] {
   const project = useProjects().data?.find((p) => p.id === id);
   return (...pages) => (project ? projectCrumbs(project, ...pages) : pages);
-}
-
-/** One page. By page: an editor, a comment or uploads of one never go on to the next. */
-function Shown({ id, project, tree }: { id: number; project: number; tree: Tree }): ReactNode {
-  const { data: page, error } = useWikiPage(id);
-  const { hash } = useLocation();
-  const agents = useAgentsToCall(project, undefined);
-  // Apart, so that each text says and waits for its own uploads only.
-  const writing = useTextFiles(id);
-  const commenting = useTextFiles(id);
-  // In the trash, or gone: said as at the address of a task.
-  if (blockingError(error, page) && error instanceof ApiError && error.status === 404) return <ToPage id={id} />;
-  if (blockingError(error, page)) return <QueryError error={error} what="Page" id={id} />;
-  if (!page) return <SkeletonList count={3} />;
-  // An address written by hand.
-  if (page.project_id !== null && page.project_id !== project)
-    return <Navigate to={{ pathname: wikiHref(page.project_id, id), hash }} replace />;
-  return (
-    <TakesFiles>
-      <PageView
-        page={page}
-        project={project}
-        tree={tree}
-        files={writing}
-        attachments={<AttachmentPanel taskId={id} />}
-        comments={<PageComments page={page} files={commenting} agents={agents} />}
-      />
-    </TakesFiles>
-  );
 }

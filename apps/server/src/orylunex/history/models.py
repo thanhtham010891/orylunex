@@ -26,6 +26,7 @@ MAX_HISTORY_PAGE = 100
 # lengths, as for a description, and {"ticked": true} if boxes alone were ticked; and for pages only:
 #   moved                 {"parent": {"from": {"id", "title"} | None, "to": {"id", "title"} | None}}  (None: the top)
 #   confirmed / confirmation_removed   {}
+# updated, moved and trashed have "agreed_by" too, {"id", "name", "kind"} of a person, when an agent proposed it.
 EVENT_TYPES = Literal[
     "created",
     "updated",

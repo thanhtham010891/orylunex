@@ -9,6 +9,7 @@ from orylunex.actors.models import ActorKind, Role
 from orylunex.actors.roster import TeamChange, Wanted
 from orylunex.assistant.access.effects import Effects
 from orylunex.assistant.access.lookup import Lookup
+from orylunex.assistant.access.page_writes import PageWrites
 from orylunex.assistant.access.rights import Right
 from orylunex.assistant.access.view import MemberView
 from orylunex.assistant.errors import (
@@ -80,6 +81,7 @@ class MemberWrites:
         self._since = since
         self.effects = Effects()
         """What the call changes: every method below notes it, or the gate refuses the call."""
+        self.pages = PageWrites(features, view, self.effects, replaying=replaying)
 
     def _open(self, task_id: int, need: Right = Right.WORK) -> Task:
         """A member task whose project's agents are not paused, where the agent has the right it needs, and the one

@@ -7,11 +7,13 @@ from orylunex.actors.models import ActorKind, Role
 from orylunex.actors.repository import ActorRepository
 from orylunex.core.clock import Clock, utcnow
 from orylunex.core.repository import unit_of_work
-from orylunex.proposals.models import Basis, Proposal, State, Touch, Work
+from orylunex.proposals.models import OF_PAGE, Basis, Proposal, State, Touch, Work
 from orylunex.proposals.repository import ProposalRepository, WorkRepository
 from orylunex.proposals.service import NO_HOME, MergingError
 from orylunex.tasks.models import Task, TaskType
 
+LABELS = {"description": "text"}
+"""What people call a field of a page, where a basis has another name."""
 NEWER_WORK = "Milestone {milestone} got more work since: {task}. It is proposed again once that is finished"
 
 
@@ -113,6 +115,31 @@ class WorkService:
         elif actor.projects.get(task.project_id) not in (Role.PM.value, Role.DEPUTY.value):
             self._void_closings(task, reason, lambda _: True)
 
+    # ---------------- hooks of the wiki (services.py) ----------------
+
+    def on_page_changed(self, project_id: int, page_id: int, fields: Collection[str]) -> None:
+        """What waits to change the same of a page, or to trash it, was proposed for what it said before."""
+        same = {Touch(OF_PAGE + name, (page_id,)): LABELS.get(name, name) for name in sorted(fields)}
+        for proposal in self._waiting(project_id):
+            touches = set() if proposal.basis is None else set(proposal.basis.touches)
+            changed = [label for touch, label in same.items() if touch in touches]
+            if changed:
+                what = f"The {' and the '.join(changed)} of page {page_id} changed since"
+                self._end(proposal, what, by=self._itself(proposal))
+            elif Touch(OF_PAGE + "trash", (page_id,)) in touches:
+                self._end(proposal, f"Page {page_id} was changed since", by=self._itself(proposal))
+
+    def on_pages_trashed(self, project_id: int, page_ids: Collection[int]) -> None:
+        for proposal in self._waiting(project_id):
+            gone = set() if proposal.basis is None else proposal.basis.page_ids.intersection(page_ids)
+            if gone:
+                self._end(proposal, f"Page {min(gone)} was moved to the trash", by=self._itself(proposal))
+
+    def _itself(self, proposal: Proposal) -> int | None:
+        """The proposer, when these changes are its own: it is not started again to learn of them."""
+        proposer: int = proposal.proposer["id"]
+        return proposer if self._author() == proposer else None
+
     def _void_closings(self, task: Task, reason: str, which: Callable[[Proposal], bool]) -> None:
         for proposal in self._waiting(task.project_id):
             if proposal.basis is not None and task.stored_id in proposal.basis.closes and which(proposal):
@@ -149,8 +176,7 @@ class WorkService:
                 task = f"task {task_id}"
                 if home != project_id or aside:
                     task = "a task in another project" if home != project_id else "a task nobody has"
-                by = proposal.proposer["id"] if self._author() == proposal.proposer["id"] else None
-                self._end(proposal, NEWER_WORK.format(milestone=milestone, task=task), by=by)
+                self._end(proposal, NEWER_WORK.format(milestone=milestone, task=task), by=self._itself(proposal))
                 break
 
     def _waiting(self, project_id: int | None) -> list[Proposal]:

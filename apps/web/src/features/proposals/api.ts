@@ -48,11 +48,13 @@ export const useProposal = (id: number, enabled: boolean, gone: boolean) =>
 
 /** Approving changes tasks as any edit does. Offline it fails, and says so: held back, it would be sent when nobody looks
  * at the proposal any more. So does sending back. */
-export function useApprove() {
+export function useApprove(onApproved: (done: Proposal) => void) {
   const invalidate = useInvalidateAll();
   return useMutation({
     mutationFn: ({ id, note }: { id: number; note?: string }) => proposalsApi.approve(id, note),
     networkMode: "always",
+    // Here, not where it is called: what it was called from may be gone with what it changes.
+    onSuccess: onApproved,
     onSettled: invalidate,
   });
 }

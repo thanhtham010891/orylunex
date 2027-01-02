@@ -2,6 +2,7 @@ import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-l
 import { Outlet, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeProject } from "../../features/projects/testing";
+import { makeChange, makeDetail, makeProposal } from "../../features/proposals/testing";
 import { makePage, makeTitle, PAGES } from "../../features/wiki/testing";
 import { type Call, fakeApi, renderApp, type Routes as Api } from "../../shared/test/render";
 import { WikiPage } from "./WikiPage";
@@ -28,6 +29,7 @@ function open(
   const calls = fakeApi({
     "GET /api/projects": () => [makeProject({ id: 9, name: "Shop" })],
     "GET /api/actors": () => [],
+    "GET /api/proposals": () => [],
     "GET /api/projects/9/wiki": () => now.pages,
     "GET /api/projects/9/team": () => ({ lead: { id: 5, name: "pm-bot", disabled: false }, teammates: [] }),
     ...Object.fromEntries(
@@ -437,6 +439,75 @@ describe("WikiPage", () => {
     expect(within(screen.getByRole("region", { name: "Comments" })).getByText("Good")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(within(screen.getByRole("tabpanel", { name: "Text" })).getByText("What we sell.")).toBeTruthy();
+  });
+
+  it("shows what the PM would change of a page, and takes the answer there", async () => {
+    const pages = [{ id: 7, title: "Words" }];
+    const waits = makeProposal({ id: 3, project_id: 9, tool: "write_page", why: "The price is new", pages });
+    const field = (name: string, before: string | null, after: string | null) => ({ name, before, after });
+    const fields = [
+      field("title", "Words", "Names"),
+      field("text", "Prices\n\nIt costs 5", "Prices\n\nIt costs 6"),
+      field("below", "Product", null),
+      field("before", null, "Release"),
+    ];
+    const changes = [makeChange({ act: "change_page", page: 7, title: "Words", fields })];
+    const { sent } = open("/projects/9/wiki/7", {
+      api: {
+        "GET /api/proposals": () => [waits],
+        "GET /api/proposals/3": () => makeDetail(waits, { changes }),
+        "POST /api/proposals/3/approve": () => ({ ...waits, state: "applied" }),
+      },
+    });
+    const would = within(await screen.findByRole("list", { name: "What would change" }));
+    const line = screen.getByRole("link", { name: "lead-bot proposes a change of a wiki page: waits for a person" });
+    expect(line.getAttribute("href")).toBe("/projects/9/wiki/7#task-proposals");
+    expect(would.getByRole("link", { name: "#7 Words" }).getAttribute("href")).toBe("/projects/9/wiki/7");
+    expect(would.getByText("Names", { selector: "ins" })).toBeTruthy();
+    expect(would.getByText("the top of the wiki")).toBeTruthy();
+    expect(would.getByText("It costs 6", { selector: "ins *" })).toBeTruthy();
+    expect(would.getByText("Release").closest("p")?.textContent).toBe("Right before: Release");
+    expect(would.getByText("What changes in the text")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(sent("POST", "/api/proposals/3/approve")).toBeTruthy());
+  });
+
+  it("leaves a page for the one above it when its trashing was approved there, and says so", async () => {
+    const pages = [{ id: 5, title: "Server" }];
+    const waits = makeProposal({ id: 3, project_id: 9, tool: "trash_page", why: "Old", pages });
+    const changes = [makeChange({ act: "trash_page", page: 5, title: "Server" })];
+    open("/projects/9/wiki/5", {
+      api: {
+        "GET /api/proposals": () => [waits],
+        "GET /api/proposals/3": () => makeDetail(waits, { changes }),
+        "POST /api/proposals/3/approve": () => ({ ...waits, pages: [], state: "applied" }),
+      },
+    });
+    await screen.findByText("Moves to the trash");
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await title("Release");
+    expect(where()).toBe("/projects/9/wiki/4");
+    expect(screen.getByText("Approved: the changes are made")).toBeTruthy();
+  });
+
+  it("says who agreed to a change, and that a page would go to the trash", async () => {
+    const pages = [{ id: 7, title: "Words" }];
+    const waits = makeProposal({ id: 3, project_id: 9, tool: "trash_page", why: "Old", pages });
+    const changes = [makeChange({ act: "trash_page", page: 7, title: "Words" })];
+    const event = {
+      ...{ id: 20, type: "updated", via: "assistant", created_at: "2026-12-20T09:00:00+00:00" },
+      ...{ actor: { id: 5, name: "pm-bot", kind: "agent" } },
+      changes: { title: { from: "Word", to: "Words" }, agreed_by: { id: 1, name: "alice", kind: "human" } },
+    };
+    open("/projects/9/wiki/7#history", {
+      api: {
+        "GET /api/proposals": () => [waits],
+        "GET /api/proposals/3": () => makeDetail(waits, { changes }),
+        "GET /api/tasks/7/history": () => ({ body: [event], total: 1 }),
+      },
+    });
+    expect(await screen.findByText("Agreed to by alice")).toBeTruthy();
+    expect(await screen.findByText("Moves to the trash")).toBeTruthy();
   });
 
   it("lists the pages inside one, and says when it has no text", async () => {

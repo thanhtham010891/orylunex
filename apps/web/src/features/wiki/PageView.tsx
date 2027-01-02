@@ -14,20 +14,24 @@ import type { WikiPage } from "./types";
 import { plainLine } from "./words";
 
 /** One page of a wiki: its text, files and history in tabs, then the pages inside it. `files`: those its text can name;
- * `attachments`, `comments`: from the features that have them. */
+ * `notice` (a line at its top), `attachments`, `proposals`, `comments`: from the features that have them. */
 export function PageView({
   page,
   project,
   tree,
   files,
+  notice,
   attachments,
+  proposals,
   comments,
 }: {
   page: WikiPage;
   project: number;
   tree: Tree;
   files?: TextFiles;
+  notice: ReactNode;
   attachments: ReactNode;
+  proposals: ReactNode;
   comments: ReactNode;
 }) {
   const edit = useInlineEdit();
@@ -51,7 +55,7 @@ export function PageView({
 
   return (
     <>
-      <PageHead page={page} project={project} tree={tree} />
+      <PageHead page={page} project={project} tree={tree} notice={notice} />
       <div className="flex min-w-0 flex-col gap-4">
         <TabbedSection
           label="Page"
@@ -71,6 +75,7 @@ export function PageView({
             },
           ]}
         />
+        {proposals}
         {page.below.length > 0 && (
           <Section
             id="pages-inside"

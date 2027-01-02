@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { about, byTask, counts, outcome, proposes } from "./describe";
+import { about, byTask, counts, outcome, proposes, titled } from "./describe";
 import { ALICE, makeChange, makeProposal } from "./testing";
 
 const TASKS = [
@@ -13,6 +13,20 @@ describe("the words of a proposal", () => {
     expect(proposes(of) + about(of)).toBe("lead-bot proposes to move the tasks that follow: #7 Beta and 1 more");
     expect(about(of, 7)).toBe("");
     expect(about(makeProposal({ tool: "create_plan", tasks: TASKS }))).toBe("");
+  });
+
+  it("name a page of the wiki, but not the one it would go into", () => {
+    const pages = [TASKS[0], TASKS[1]].flatMap((t) => t ?? []);
+    const moved = makeProposal({ tool: "write_page", why: "", pages });
+    expect(proposes(moved) + about(moved)).toBe("lead-bot proposes a change of a wiki page: #7 Beta");
+    expect(about(moved, 7)).toBe("");
+    const trashed = makeProposal({ tool: "trash_page", why: "", pages });
+    expect(titled(trashed).title).toBe("lead-bot proposes to move a wiki page to the trash: #7 Beta and 1 more");
+    expect(proposes(trashed) + about(trashed, 7)).toBe(
+      "lead-bot proposes to move a wiki page to the trash with the 1 page inside it",
+    );
+    const both = pages.map((p) => makeChange({ act: "trash_page", page: p.id, title: p.title }));
+    expect(counts(byTask(both))).toBe("2 to the trash");
   });
 
   it("say what became of it", () => {

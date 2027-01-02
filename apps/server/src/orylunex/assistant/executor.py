@@ -20,6 +20,8 @@ from orylunex.proposals.repository import WorkRepository
 from orylunex.proposals.service import AgentsPausedError, CannotRunError, MergingError
 
 PERSONS_NOW = "Task {id} is a person's now: agents leave it as it is"
+PLACES = ("place", "before")
+NAMES_OF_A_PAGE = {"description": "text", "place": "below"}
 GONE = "{name} is no longer the PM of this project"
 
 
@@ -150,17 +152,20 @@ class _Display:
         shown = [e for e in effects if e.act != "say"]
         ids = {v for e in shown for v in e.fields.get("assignee_id", ()) if v is not None}
         self._people = {a.id: a.name for a in self._f.actors.many(ids)}
+        places = [v for e in shown for name in PLACES for v in e.fields.get(name, ()) if v is not None]
+        self._pages = {p.id: p.title for p in self._f.wiki.titles(places)}
         projects = {e.project_id for e in shown if e.project_id is not None}
         self._statuses = {s.id: s.name for s in self._f.projects.statuses_of(projects)}
         return [
             {
                 "act": e.act,
                 "task": e.task_id,
+                "page": e.page_id,
                 "new": e.new,
                 "title": e.title,
                 "milestone": e.milestone,
                 "fields": [
-                    {"name": name.removesuffix("_id"), "before": self._text(name, old), "after": self._text(name, new)}
+                    {"name": self._name(e, name), "before": self._text(name, old), "after": self._text(name, new)}
                     for name, (old, new) in e.fields.items()
                 ],
                 "blocked_by": e.blocker,
@@ -169,11 +174,18 @@ class _Display:
             for e in shown
         ]
 
+    @staticmethod
+    def _name(effect: Effect, field: str) -> str:
+        """As the tool that changes it calls it."""
+        return field.removesuffix("_id") if effect.page_id is None else NAMES_OF_A_PAGE.get(field, field)
+
     def _text(self, name: str, value: Any) -> str | None:
         if value is None:
             return None
         if name == "assignee_id":
             return self._people.get(value)
+        if name in PLACES:
+            return self._pages.get(value)
         if name == "status":
             return self._statuses.get(value, str(value))
         return ", ".join(value) if isinstance(value, list) else str(value)
