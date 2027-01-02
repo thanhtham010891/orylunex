@@ -25,6 +25,8 @@ OLDEST = (2, 1, 314)
 LOOK_AGAIN = 300
 SOON = 60
 """Seconds until the sandbox is looked at again: when it held, and when that could not be told."""
+COMES_UP = 8
+"""Seconds the MCP server may take: the service starts it and orbit at the same time, as after a restart."""
 
 
 def programs(team: Team) -> tuple[str, str]:
@@ -50,10 +52,22 @@ def claude_of(team: Team) -> str:
     return claude
 
 
-def check_project(client: Client, team: Team) -> View:
-    """The project is there, and the lead is its PM."""
+def _first_answer(client: Client, team: Team, look: Callable[[], None]) -> View:
+    end = time.monotonic() + COMES_UP
+    while True:
+        look()
+        try:
+            return client.ready(team.project)
+        except NoAnswerError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.3)
+
+
+def check_project(client: Client, team: Team, look: Callable[[], None] = lambda: None) -> View:
+    """The project is there, and the lead is its PM. `look`: called while it is waited for."""
     try:
-        answer = client.ready(team.project)
+        answer = _first_answer(client, team, look)
     except RefusedError:
         raise TeamEndsError("Orylunex refuses the token of the PM agent: start again", "token") from None
     except NotFoundError:

@@ -72,7 +72,8 @@ def allowed_tools(team: Team, kind: str) -> list[str]:
     for command in READ_GIT + (WRITE_GIT if writes else ()):
         found += [f"Bash(git {command})", f"Bash(git {command} *)"]
     if team.check and writes:
-        found += [f"Bash({team.check})", f"Bash({team.check} *)"]
+        # `echo`: agents end a check with `; echo "exit=$?"`, and the whole line is refused without it.
+        found += [f"Bash({team.check})", f"Bash({team.check} *)", "Bash(echo *)"]
     return [*found, *(team.allowed_tools if writes else ())]
 
 
@@ -390,7 +391,8 @@ def extra_text(team: Team, kind: str, facts: dict[str, str]) -> str:
         f"- Commands you may run: git {', '.join(git)}{', the check command' * bool(team.check and works)},"
         + "".join(f" {rule}," for rule in team.allowed_tools if works and rule.startswith("Bash("))
         + " and those that only read (`ls`, `cat`, `grep`, `tail`), also in a pipe. A line with anything else, such as"
-        " `$?` or a loop, is refused whole: that does not mean that all commands are. Write files with your tools."
+        " a loop, is refused whole: that does not mean that all commands are. Run the part you need alone, as it is"
+        " written here, before you say that it is refused. Write files with your tools."
     )
     reach = f"only {', '.join(team.network)}" if team.network else "nothing outside this machine"
     reach = reach if team.sandbox else "what this machine reaches"

@@ -74,7 +74,8 @@ class Base:
             title = f"{name} has new commits ({tip[:10]}): use them"
         else:
             gone = self.repo.count(seen, tip)
-            title = f"{name} was rewritten ({tip[:10]}), {gone} commits are not in it any more: use it as it is"
+            commits = "1 commit is" if gone == 1 else f"{gone} commits are"
+            title = f"{name} was rewritten ({tip[:10]}), {commits} not in it any more: use it as it is"
             shown += f"\nNot in it any more: git log {tip[:10]}..{seen[:10]}"
         self.owner.withdraw("base:", f"base:{tip}")
         return self.owner.agrees(

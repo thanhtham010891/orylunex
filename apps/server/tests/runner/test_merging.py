@@ -292,7 +292,7 @@ def test_what_is_used_for_nobody_is_refused(desk, tmp_path):
     desk.close(1)
     desk.go()
     ((task, how),) = desk.world.given_back
-    assert task == 1 and "outside" in how["refused"][0] and not desk.world.finished
+    assert task == 1 and "outside" in how["unfit"][0] and not desk.world.finished
 
 
 # ---------------- the branches around it ----------------

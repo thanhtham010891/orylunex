@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, model_validator
 
 from orylunex.assistant.access.binding import Access
+from orylunex.assistant.access.records import CONFLICTS, REFUSED, UNFIT
 from orylunex.assistant.access.refs import ActorRef, ProjectCode, ProposalRef, TaskRef
 from orylunex.assistant.toolbox import Tool
 from orylunex.core.errors import InvalidError
@@ -48,18 +49,21 @@ class BeginMergeInput(StrictBody):
 
 
 class EndMergeInput(StrictBody):
-    """How a merge went: the commit is in the branch, or the files that conflict or that the owner refused."""
+    """How a merge went: the commit is in the branch, or the files that conflict or that the owner refused, or why
+    it is a commit nobody can use."""
 
     id: ProposalRef
     commit: Commit | None = None
     conflicts: Files | None = None
     refused: Files | None = None
+    unfit: Files | None = None
 
     @model_validator(mode="after")
     def _one(self) -> "EndMergeInput":
-        if sum(v is not None for v in (self.commit, self.conflicts, self.refused)) != 1:
-            raise InvalidError("Give one of commit, conflicts and refused")
-        if not all(name.isprintable() for name in [*(self.conflicts or ()), *(self.refused or ())]):
+        said = (self.conflicts, self.refused, self.unfit)
+        if sum(v is not None for v in (self.commit, *said)) != 1:
+            raise InvalidError("Give one of commit, conflicts, refused and unfit")
+        if not all(name.isprintable() for names in said for name in names or ()):
             raise InvalidError("A file name is one line")
         return self
 
@@ -91,8 +95,11 @@ class Running:
         records, project_id = self._a.records, self._a.resolved.proposals[data.id]
         if data.commit is not None:
             return records.merged(data.id, project_id, data.commit)
-        files = data.refused or data.conflicts or []
-        return records.not_merged(data.id, project_id, files, refused=data.refused is not None)
+        if data.conflicts is not None:
+            return records.not_merged(data.id, project_id, data.conflicts, CONFLICTS)
+        if data.refused is not None:
+            return records.not_merged(data.id, project_id, data.refused, REFUSED)
+        return records.not_merged(data.id, project_id, data.unfit or [], UNFIT)
 
     def tools(self) -> list[Tool[Any]]:
         def tool(name: str, description: str, model: type[Any], run: Any) -> Tool[Any]:

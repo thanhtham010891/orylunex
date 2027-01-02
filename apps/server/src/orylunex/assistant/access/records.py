@@ -17,6 +17,13 @@ from orylunex.team.sessions import SessionNote
 
 SECONDS = int(LIVES.total_seconds())
 MAX_FILES_SAID = 20
+CONFLICTS = "Its code conflicts with its milestone's branch in"
+# What to do comes first: a PM that is told only why waits for a person, and says it to nobody.
+REFUSED = (
+    "Write on the task what was refused, and assign it to a teammate again, to do without that. If it cannot be done"
+    " without, say so to a person in a comment. The owner did not allow the change of"
+)
+UNFIT = "Tell a person in a comment on the task: its code cannot be merged as it is, because"
 UNMERGED = """\
 This task was closed with commits that are not merged: they stay on the branch `orylunex/task-{task}`, at `{commit}`. \
 Reopened, it goes on there."""
@@ -101,16 +108,13 @@ class RunnerRecords:
             raise not_found("Proposal", proposal_id)
         return self._ended(self._f.proposals.merged(proposal_id, commit))
 
-    def not_merged(self, proposal_id: int, project_id: int, files: Sequence[str], *, refused: bool) -> dict[str, Any]:
-        """`refused`: the owner of the machine said no to a change of these files; else they are in conflict."""
+    def not_merged(self, proposal_id: int, project_id: int, said: Sequence[str], why: str) -> dict[str, Any]:
+        """`why`: CONFLICTS, REFUSED or UNFIT, which `said`, files for the first two, goes on."""
         self._as_pm(project_id, "Proposal", proposal_id)
-        said = ", ".join(files[:MAX_FILES_SAID])
-        if len(files) > MAX_FILES_SAID:
-            said += f" and {len(files) - MAX_FILES_SAID} more"
-        why = (
-            "The owner did not allow the change of" if refused else "Its code conflicts with its milestone's branch in"
-        )
-        return self._ended(self._f.proposals.not_merged(proposal_id, f"{why} {said}"))
+        listed = ", ".join(said[:MAX_FILES_SAID])
+        if len(said) > MAX_FILES_SAID:
+            listed += f" and {len(said) - MAX_FILES_SAID} more"
+        return self._ended(self._f.proposals.not_merged(proposal_id, f"{why} {listed}"))
 
     @staticmethod
     def _ended(proposal: Proposal) -> dict[str, Any]:

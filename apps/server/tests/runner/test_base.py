@@ -130,7 +130,7 @@ def test_a_rewritten_base_is_told_with_what_went(places, repo):
     commit(repo.path, "new.txt", "x\n")
     places.base.follow()
     (question,) = places.owner.questions.values()
-    assert "was rewritten" in question.title and "1 commits are not in it" in question.title
+    assert "was rewritten" in question.title and "1 commit is not in it" in question.title
     assert old[:10] in question.shown
 
 

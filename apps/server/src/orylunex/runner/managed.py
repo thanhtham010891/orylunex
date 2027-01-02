@@ -168,7 +168,7 @@ class _Managed:
         end_leftovers(store.folder / "locks", owner.say)  # first: they work unwatched
         self._step("project")
         client = Client(team.server, team.lead, is_here=on_this_machine(team.server))
-        view = start.check_project(client, team)
+        view = start.check_project(client, team, self._stopper.look)
         self._step("login")
         if not logged_in(claude, environment(team, team.worktrees, os.environ)):
             raise TeamEndsError("Claude Code is not logged in: log in with claude /login, then start again", "login")

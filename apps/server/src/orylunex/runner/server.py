@@ -165,7 +165,7 @@ class Client:
         return self._say("POST", f"/agent/merges/{proposal}/begin", {})
 
     def end_merge(self, proposal: int, **how: Any) -> dict[str, Any]:
-        """`how`: one of `commit`, `conflicts` and `refused` (names of files)."""
+        """`how`: one of `commit`, `conflicts` and `refused` (names of files), and `unfit` (why)."""
         return self._say("POST", f"/agent/merges/{proposal}/end", how)
 
     def rings(self, project: str, after: str) -> Iterator[str]:
