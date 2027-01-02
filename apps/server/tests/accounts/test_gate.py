@@ -45,6 +45,7 @@ ADMIN_ONLY = {
     ("PUT", "/api/settings/default-statuses"),
     ("PUT", "/api/settings/holidays"),
     ("DELETE", "/api/trash"),
+    ("DELETE", "/api/trash/pages/{page_id}"),
     ("DELETE", "/api/trash/schedules/{schedule_id}"),
     ("DELETE", "/api/trash/{task_id}"),
 }
@@ -178,6 +179,7 @@ def test_what_a_member_is_refused_changes_nothing(admin, member):
         ("DELETE", f"/api/projects/{project['id']}", None),
         ("DELETE", f"/api/trash/{task['id']}", None),
         ("DELETE", f"/api/trash/schedules/{schedule['id']}", None),
+        ("DELETE", "/api/trash/pages/1", None),
         ("DELETE", "/api/trash", None),
     ):
         assert refusal(member.request(method, path, json=body)) == (403, "admin_only"), (method, path)

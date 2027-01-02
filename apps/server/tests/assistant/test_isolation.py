@@ -1,8 +1,8 @@
 """What an agent reaches: its projects, and nothing else.
-The org of these tests: projects AA and CC, project ZU (not a member), tasks in Home, and links, mentions, history and
-questions across them. The agent is the PM of AA and CC, or a teammate of both in a session on a task of AA, which
-reaches AA only. Everything of ZU and of Home is named "Zulu" or "Homeonly", and the agent of ZU "zulu-bot", so that a
-leak shows in any text; CC is "Charlie"."""
+The org of these tests: projects AA and CC, project ZU (not a member), tasks in Home, a page in each wiki, and links,
+mentions, history and questions across them. The agent is the PM of AA and CC, or a teammate of both in a session on a
+task of AA, which reaches AA only. Everything of ZU and of Home is named "Zulu" or "Homeonly", and the agent of ZU
+"zulu-bot", so that a leak shows in any text; CC is "Charlie"."""
 
 import json
 import re
@@ -44,7 +44,9 @@ class Org:
     role: str = "pm"
 
     def outside_tasks(self):
-        return {self.ids[k] for k in ("b1", "b2", "home", *(["c1"] if self.role == "teammate" else []))}
+        return {
+            self.ids[k] for k in ("b1", "b2", "home", "page_b", *(["c1", "page_c"] if self.role == "teammate" else []))
+        }
 
     def questions_not_mine(self):
         """The questions whose id the agent may never see: those not sent to it as its PM."""
@@ -114,6 +116,12 @@ def build_org(tmp_path, role="pm"):
         "att_home": base.attachments.add(home.id, "homeonly.txt", b"homeonly").id,
     }
     base.comments.add(b1.id, "Zulu comment")
+    page_a = base.wiki.add(a.id, "Alpha page", f"See #{a1.id} and #{b1.id}", ["alphatag"])
+    page_b = base.wiki.add(b.id, "Zulu page", f"See #{a1.id} and #{page_a.id}", ["alphatag"])
+    page_c = base.wiki.add(c.id, "Charlie page", f"See #{page_a.id}", ["alphatag"])
+    base.wiki.update(page_a.id, text=f"See #{a1.id}, #{b1.id} and #{page_b.id}")
+    attachments["att_page_b"] = base.attachments.add(page_b.id, "zulu-page.txt", b"zulu").id
+    base.comments.add(page_b.id, f"@{agent.id} Zulu comment on a page")
     proposals = []
     for code, project, by, blocker in (("ZU", b.id, mate, a1.id), ("AA", a.id, alpha_pm, a2.id)):
         goal = {
@@ -165,6 +173,9 @@ def build_org(tmp_path, role="pm"):
         "c1": c1.id,
         "home": home.id,
         "gone": gone.id,
+        "page_a": page_a.id,
+        "page_b": page_b.id,
+        "page_c": page_c.id,
         "other": other.id,
         "mate": mate.id,
         "q_to_me": q_to_pm if role == "pm" else None,
@@ -269,6 +280,7 @@ def assert_nothing_outside(org, text, what):
         ("status", org.ids["st_b"]),
         ("attachment", org.ids["att_b"]),
         ("attachment", org.ids["att_home"]),
+        ("attachment", org.ids["att_page_b"]),
         ("actor", org.ids["other"]),
     }
     if org.role == "teammate":
@@ -312,8 +324,9 @@ def sweep_arguments(org, tool_names):
     """Every id of AA and CC, every id of ZU and Home, every code and filter, every assignee."""
     i = org.ids
     tasks = [i[k] for k in ("a1", "a2", "c1", "b1", "b2", "home", "gone")] + [NEVER]
+    pages = [i[k] for k in ("page_a", "page_b", "page_c")]
     statuses = [i[k] for k in ("st_a", "st_b", "st_c")]
-    attachments = [i[k] for k in ("att_a", "att_b", "att_c", "att_home")]
+    attachments = [i[k] for k in ("att_a", "att_b", "att_c", "att_home", "att_page_b")]
     codes = ["AA", "CC", "ZU", UNUSED_CODE]
     filters = [None, ["AA"], ["AA", "CC"], ["AA", "ZU"], ["ZU"]]
     assignees = [org.agent_id, 1, i["other"]]
@@ -327,7 +340,10 @@ def sweep_arguments(org, tool_names):
         + [{"assignee": a} for a in assignees]
         + [{"status_id": s} for s in statuses]
         + [{"text": "zulu"}, {"overdue": True}],
-        "get_task": [{"id": t} for t in tasks],
+        "get_task": [{"id": t} for t in [*tasks, *pages]],
+        "read_wiki": [{"page": t} for t in [*pages, *tasks]]
+        + [{"project": code} for code in codes]
+        + [{"project": code, "text": "page"} for code in codes],
         "get_plan": [{"project": code} for code in codes],
         "get_brief": [{"project": code} for code in codes],
         "team_status": [{"project": code} for code in codes],
@@ -338,12 +354,12 @@ def sweep_arguments(org, tool_names):
         "get_proposal": [{"id": p} for p in [*i["proposals"], NEVER]],
         "has_work": [{}],
         "recent_activity": [projects({"hours": 48}, f) for f in filters],
-        "read_attachment": [{"task": t, "attachment": a} for t in tasks for a in attachments],
+        "read_attachment": [{"task": t, "attachment": a} for t in [*tasks, *pages] for a in attachments],
         "create_tasks": [
             {"project": code, "tasks": [{"title": "New", "assignee_id": a}]} for code in codes for a in assignees
         ]
         + [{"project": code, "tasks": [{"title": "New", "blocks": [t]}]} for code in codes for t in tasks],
-        "update_tasks": [{"tasks": [{"id": t, "version": 1, "title": "Renamed"}]} for t in tasks]
+        "update_tasks": [{"tasks": [{"id": t, "version": 1, "title": "Renamed"}]} for t in [*tasks, *pages]]
         + [{"tasks": [{"id": i["a1"], "version": 1, "status_id": s}]} for s in statuses]
         + [{"tasks": [{"id": i["a1"], "version": 1, "assignee_id": a}]} for a in assignees]
         + [{"tasks": [{"id": i["a2"], "version": 1, "status": "done"}]}],
@@ -354,7 +370,7 @@ def sweep_arguments(org, tool_names):
         "claim_task": [{"id": t, "version": 1} for t in tasks],
         "post_report": [{"project": code, "title": "Week", "body": "Fine"} for code in codes],
         "ask_human": [{"id": t, "question": "Why?"} for t in tasks],
-        "add_comment": [{"id": t, "body": "Seen"} for t in tasks],
+        "add_comment": [{"id": t, "body": "Seen"} for t in [*tasks, *pages]],
         "attach_text": [{"id": t, "filename": "n.txt", "content": "x"} for t in tasks],
         "create_plan": [
             {"project": code, "tasks": [{"ref": "r", "title": "T", "blocked_by": [t]}], "dry_run": True}
@@ -364,7 +380,7 @@ def sweep_arguments(org, tool_names):
         "shift_followers": [
             {"task": t, "old_date": "2026-12-16", "new_date": "2026-12-17", "dry_run": True} for t in tasks
         ],
-        "trash_tasks": [{"tasks": [{"id": t, "version": 1}]} for t in tasks],
+        "trash_tasks": [{"tasks": [{"id": t, "version": 1}]} for t in [*tasks, *pages]],
         "set_brief": [{"project": code, "brief": "Another", "why": "Told so"} for code in codes],
         "set_team": [
             {"project": code, "team": [{"name": "zoe", "about": "Works", "model": "sonnet"}]} for code in codes

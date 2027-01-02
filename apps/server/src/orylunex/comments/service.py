@@ -12,9 +12,8 @@ from orylunex.core.repository import unit_of_work
 from orylunex.core.text import clean_required, outside_code
 from orylunex.history.models import TaskEvent
 from orylunex.history.repository import EventRepository
-from orylunex.tasks.lookup import active_task
 from orylunex.tasks.models import ProjectsIn
-from orylunex.tasks.repository import TaskRepository
+from orylunex.tasks.numbers import NumberRepository
 
 MAX_COMMENT_LENGTH = 50_000
 """As long as a task's description."""
@@ -29,12 +28,12 @@ MENTIONS_KEPT_IN_VIEW = timedelta(days=7)
 class CommentService:
     def __init__(
         self,
-        tasks: TaskRepository,
+        numbers: NumberRepository,
         events: EventRepository,
         mentions: AgentMentionRepository,
         clock: Clock = utcnow,
     ):
-        self._tasks = tasks
+        self._numbers = numbers
         self._events = events
         self._mentions = mentions
         self._unit = events.atomic
@@ -42,14 +41,16 @@ class CommentService:
 
     @unit_of_work
     def add(self, task_id: int, body: str, *, note: bool = False) -> TaskEvent:
-        """A comment on an active task, by whoever the services were built for (`actor` of build_services). `note`:
-        an agent wrote it for its own next session."""
+        """A comment on an active task or page, by whoever the services were built for (`actor` of build_services).
+        `note`: an agent wrote it for its own next session."""
         body = clean_required(body, "A comment", MAX_COMMENT_LENGTH)
-        active_task(self._tasks, task_id)
+        holder = self._numbers.active(task_id)
         event = self._events.add(task_id, COMMENTED, {"body": body} | ({"note": True} if note else {}), self._clock())
         mentioned = [int(n) for n in AGENT_MENTION.findall(outside_code(body))]
         if mentioned and event.id is not None:
-            self._mentions.add(event.id, task_id, mentioned, self._events.actor_id, MAX_AGENTS_MENTIONED)
+            self._mentions.add(
+                event.id, task_id, mentioned, self._events.actor_id, MAX_AGENTS_MENTIONED, only_pm=holder.is_page
+            )
         return event
 
     def mentioning(
@@ -70,6 +71,6 @@ class CommentService:
         return self._mentions.said(task_id, actor_id, since)
 
     def newest(self, task_id: int, limit: int) -> tuple[list[TaskEvent], int]:
-        """The newest comments of an active task, and how many it has."""
-        active_task(self._tasks, task_id)
+        """The newest comments of an active task or page, and how many it has."""
+        self._numbers.active(task_id)
         return self._events.list(task_id, limit, only=(COMMENTED,)), self._events.count(task_id, only=(COMMENTED,))

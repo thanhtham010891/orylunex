@@ -49,6 +49,7 @@ from orylunex.schedules.service import ScheduleService
 from orylunex.settings.repository import SettingsRepository
 from orylunex.settings.service import SettingsService
 from orylunex.tasks.bulk import BulkTaskService
+from orylunex.tasks.numbers import NumberRepository
 from orylunex.tasks.queries import TaskQueries
 from orylunex.tasks.repository import TaskRepository
 from orylunex.tasks.service import TaskService
@@ -61,6 +62,8 @@ from orylunex.timeline.queries import TimelineQueries
 from orylunex.timeline.repository import BaselineRepository, FollowerRepository, PlanRepository
 from orylunex.timeline.service import TimelineService
 from orylunex.timeline.shift import ShiftService
+from orylunex.wiki.repository import PageRepository
+from orylunex.wiki.service import WikiService
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,7 @@ class Services:
     bulk_tasks: BulkTaskService
     task_queries: TaskQueries
     projects: ProjectService
+    wiki: WikiService
     schedules: ScheduleService
     schedule_queries: ScheduleQueries
     ordering: OrderService
@@ -92,6 +96,7 @@ class Services:
     whose: WhoseRepository
     orbit: OrbitService
     orbit_questions: OrbitQuestionService
+    numbers: NumberRepository
     clock: Clock
 
 
@@ -111,6 +116,7 @@ def build_services(
     every change made through these services, and `actor` names who made them; with neither, each is marked with whoever
     is acting (core/acting.py). `password_cost`: what a password check costs (tests lower it). `executor` runs the
     proposals that are agreed (agents.py)."""
+    pages_repo, numbers = PageRepository(db), NumberRepository(db)
     tasks_repo, projects_repo, events = TaskRepository(db), ProjectRepository(db), EventRepository(db, via, actor)
     actors_repo = ActorRepository(db)
     dependencies_repo = DependencyRepository(db)
@@ -141,6 +147,16 @@ def build_services(
 
     actors = ActorService(actors_repo, clock=clock, project_exists=lambda i: projects_repo.get(i) is not None)
     projects = ProjectService(projects_repo, events, clock=clock)
+
+    wiki = WikiService(
+        pages_repo,
+        events,
+        actors_repo,
+        clock=clock,
+        trash_retention_days=settings.trash_retention_days,
+        project_exists=lambda i: projects_repo.get(i) is not None,
+    )
+    projects.delete_hooks.append(wiki.project_deleted)
 
     schedule_queries = ScheduleQueries(
         schedules_repo,
@@ -173,7 +189,7 @@ def build_services(
         change_guards=[work.check_not_merging],
         trash_hooks=[work.on_trashed],
         back_hooks=[work.on_back],
-        trash_emptiers=[schedules.empty_trash],
+        trash_emptiers=[schedules.empty_trash, wiki.empty_trash],
     )
 
     def leaves(project_id: int, actor_id: int) -> None:
@@ -196,11 +212,13 @@ def build_services(
         bulk_tasks=BulkTaskService(tasks_repo, tasks),
         task_queries=TaskQueries(
             tasks_repo,
+            numbers,
             events,
             org_time=org_time,
             trash_retention_days=settings.trash_retention_days,
         ),
         projects=projects,
+        wiki=wiki,
         schedules=schedules,
         schedule_queries=schedule_queries,
         ordering=OrderService(OrderRepository(db), tasks_repo, tasks),
@@ -209,12 +227,14 @@ def build_services(
             AttachmentRepository(db),
             FileStore(files_dir),
             tasks_repo,
+            numbers,
             events,
             clock=clock,
             max_total_bytes=max_files_bytes,
             size_limits=size_limits,
+            page_changed=wiki.files_changed,
         ),
-        comments=CommentService(tasks_repo, events, AgentMentionRepository(db), clock=clock),
+        comments=CommentService(numbers, events, AgentMentionRepository(db), clock=clock),
         questions=QuestionService(QuestionRepository(db), tasks_repo, events, clock=clock),
         proposals=ProposalService(
             proposals_repo,
@@ -229,7 +249,7 @@ def build_services(
             project_exists=lambda i: projects_repo.get(i) is not None,
             org_time=org_time,
         ),
-        mentions=MentionService(MentionRepository(db), tasks_repo),
+        mentions=MentionService(MentionRepository(db), numbers),
         timeline=TimelineService(plans, baselines, clock=clock),
         timeline_queries=TimelineQueries(
             plans,
@@ -255,6 +275,7 @@ def build_services(
         whose=WhoseRepository(db),
         orbit=orbit,
         orbit_questions=OrbitQuestionService(OrbitQuestionRepository(db), events, clock=clock),
+        numbers=numbers,
         clock=clock,
     )
 
@@ -270,6 +291,7 @@ def register_jobs(scheduler: Scheduler, services: Services) -> None:
         try:
             services.tasks.purge_expired()
             services.schedules.purge_expired()
+            services.wiki.purge_expired()
         finally:
             services.attachments.remove_deleted()
 

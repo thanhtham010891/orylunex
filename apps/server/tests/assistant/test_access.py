@@ -29,6 +29,7 @@ AGENT = Actor(
 TASKS = {10: 1, 11: 1, 20: 2, 30: 3, 40: None}
 STATUSES = {100: 1, 200: 2, 300: 3}
 ATTACHMENTS = {1000: 1, 2000: 2}
+PAGES = {70: 1, 80: 2}
 ACTORS = {1, 5, 6}
 
 
@@ -37,6 +38,9 @@ class FakeLookup:
         return {i: TASKS[i] for i in ids if i in TASKS}
 
     any_tasks = active_tasks
+
+    def pages(self, ids):
+        return {i: PAGES[i] for i in ids if i in PAGES}
 
     def statuses(self, ids):
         return {i: STATUSES[i] for i in ids if i in STATUSES}
@@ -238,6 +242,7 @@ def test_every_event_type_of_the_history_is_classified():
     from orylunex.history.models import EVENT_TYPES
 
     classified = redact.PLAIN_EVENTS | redact.QUESTION_EVENTS | redact.LINK_EVENTS | {"trashed", "updated"}
+    classified |= redact.PAGE_EVENTS
     assert set(get_args(EVENT_TYPES)) == classified
 
 

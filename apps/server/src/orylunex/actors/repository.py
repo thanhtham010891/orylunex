@@ -204,14 +204,17 @@ class ActorRepository(Repository):
 
     def has_traces(self, actor_id: int) -> bool:
         """Whether anything names the actor: an event it made, a task assigned to it (in the trash too), a question
-        it asked, a report or a proposal it made."""
+        it asked, a report or a proposal it made, a page it wrote last or
+        confirmed, a file it added."""
         rows = self._db.query(
             "SELECT EXISTS (SELECT 1 FROM events WHERE actor_id = ?)"
             " OR EXISTS (SELECT 1 FROM tasks WHERE assignee_id = ?)"
             " OR EXISTS (SELECT 1 FROM questions WHERE asked_by = ? OR recipient_id = ? OR answered_by = ?)"
             " OR EXISTS (SELECT 1 FROM project_reports WHERE author_id = ?)"
+            " OR EXISTS (SELECT 1 FROM wiki_pages WHERE edited_by = ? OR confirmed_by = ?)"
+            " OR EXISTS (SELECT 1 FROM attachments WHERE added_by = ?)"
             " OR EXISTS (SELECT 1 FROM proposals WHERE proposer_id = ?) AS used",
-            (actor_id,) * 7,
+            (actor_id,) * 10,
         )
         return bool(rows[0]["used"])
 

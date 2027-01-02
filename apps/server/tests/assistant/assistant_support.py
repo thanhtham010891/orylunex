@@ -59,5 +59,6 @@ def features_of(services) -> Features:
         settings=services.settings,
         team=services.team,
         whose=services.whose,
+        wiki=services.wiki,
         clock=services.clock,
     )

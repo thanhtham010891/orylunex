@@ -16,6 +16,7 @@ const FILE = {
   size: 10,
   sha256: "",
   created_at: "2026-12-01T00:00:00Z",
+  added_by: null,
 };
 const ENGLISH = { code: "en", name: "English", model: "en.gz", size: 32_201_841 };
 const VIETNAMESE = { code: "vi", name: "Vietnamese", model: "vi.gz", size: 36_794_068 };

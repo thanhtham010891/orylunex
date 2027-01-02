@@ -85,6 +85,11 @@ AGENTS_ONLY = "An agent assigns tasks to agents only: ask people what you need o
 NOT_YOURS_TO_LINK = (
     "Task {id} is a person's: it waits for a task of yours only when it is a milestone, or when they called you there."
 )
+IS_A_PAGE = "Page {id} is in the wiki and is no task: read it with `read_wiki`."
+IS_A_TASK = "Task {id} is no page of a wiki: read it with `get_task`."
+ONLY_THE_PM_TALKS = (
+    "Page {id} is in the wiki, where of the agents only the PM comments: tell it what is wrong or missing."
+)
 CANNOT_TAKE_WORK = "Actor {id} cannot be given work: it is disabled"
 OTHER_TASK = "This session works on task {id} only."
 NOT_IN_SESSION = "This session works on task {id} only: {tool} is not one of its tools."

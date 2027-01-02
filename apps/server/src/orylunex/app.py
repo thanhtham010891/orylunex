@@ -76,6 +76,8 @@ from orylunex.tasks.serializer import TaskSerializer
 from orylunex.team import api as team_api
 from orylunex.timeline import api as timeline_api
 from orylunex.web import OPEN_PAGES, STATIC_DIR, html_shell, mount_ui
+from orylunex.wiki import api as wiki_api
+from orylunex.wiki.models import Page
 
 APP_NAME = "Orylunex"
 
@@ -130,6 +132,7 @@ def create_app(
     guarded = Guard(
         {
             Task: serializer.one,
+            Page: lambda page: wiki_api.page_out(services.wiki, page),
             Schedule: schedule_serializer.one,
             Project: lambda project: projects_api.serialize_one(services.projects, project),
             Team: roster_api.team_out,
@@ -231,6 +234,7 @@ def create_app(
             admin,
             after_purge=purge_files,
         ),
+        wiki_api.router(services.wiki, guarded, admin, after_purge=purge_files),
         timeline_api.router(services.timeline_queries, services.timeline, services.shift, guarded),
         ordering_api.router(services.ordering, serializer, guarded),
         dependencies_api.router(services.dependencies, guarded),
@@ -245,7 +249,9 @@ def create_app(
             lambda request: services.orbit_questions.by_project() if is_admin(request) else {},
         ),
         proposals_api.router(
-            services.proposals, lambda ids: {t.stored_id: t.title for t in services.task_queries.many(ids)}, guarded
+            services.proposals,
+            lambda ids: {n.id: n.title for n in services.numbers.many(ids).values() if not n.in_trash},
+            guarded,
         ),
         reports_api.router(services.reports, guarded),
         projects_api.router(services.projects, guarded, admin),

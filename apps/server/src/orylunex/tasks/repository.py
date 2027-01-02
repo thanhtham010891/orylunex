@@ -11,7 +11,7 @@ from orylunex.contents.repository import ContentRepository
 from orylunex.core.db import Database
 from orylunex.core.placing import top_position
 from orylunex.core.repository import Repository, dt, id_chunks, iso, scalar_int
-from orylunex.core.status import UNFINISHED_SQL
+from orylunex.core.status import NO_PAGE, PAGE_STATUS, UNFINISHED_SQL
 from orylunex.tasks.models import (
     ANY_PROJECT,
     Priority,
@@ -45,7 +45,7 @@ TOP_POSITION = top_position("?")
 def _where(f: TaskFilter) -> tuple[str, list[object]]:
     """The WHERE clause of a filter. Values go in as parameters; statuses, enum values, are written as
     literals so that SQLite can match them against the partial index on unfinished tasks."""
-    clauses = ["t.deleted_at IS NULL"]
+    clauses = ["t.deleted_at IS NULL", f"t.status {NO_PAGE}"]
     params: list[object] = []
     if f.project is not ANY_PROJECT:
         condition, values = project_condition(f.project)
@@ -193,16 +193,20 @@ def _row_params(task: Task) -> tuple[object, ...]:
 
 
 # Tasks (not runs: they go with their schedule) in the trash since a given time.
-IN_TRASH = "t.deleted_at IS NOT NULL AND t.deleted_at >= ? AND t.type <> 'schedule'"
+IN_TRASH = f"t.deleted_at IS NOT NULL AND t.deleted_at >= ? AND t.type <> 'schedule' AND t.status {NO_PAGE}"
 
 
 class TaskRepository(Repository):
+    """The tasks. No read gives a page of a wiki, which is a row of `tasks` too (wiki/repository.py reads those)."""
+
     def __init__(self, db: Database):
         super().__init__(db)
         self._contents = ContentRepository(db)
 
     def _select(self, where: str, params: tuple[object, ...] = ()) -> list[Task]:
-        rows = self._db.query(f"SELECT {TASK_COLUMNS} FROM tasks t {WITH_CONTENT} WHERE {where}", params)
+        rows = self._db.query(
+            f"SELECT {TASK_COLUMNS} FROM tasks t {WITH_CONTENT} WHERE t.status {NO_PAGE} AND {where}", params
+        )
         return [row_to_task(r) for r in rows]
 
     def list(self) -> list[Task]:
@@ -231,7 +235,7 @@ class TaskRepository(Repository):
         """Each tag of the active tasks with how many have it: most used first, ties in name order."""
         rows = self._db.query(
             "SELECT j.value, COUNT(*) AS n FROM tasks t JOIN contents c ON c.id = t.content_id, json_each(c.tags) j"
-            " WHERE t.deleted_at IS NULL GROUP BY j.value ORDER BY n DESC, j.value LIMIT ?",
+            f" WHERE t.deleted_at IS NULL AND t.status {NO_PAGE} GROUP BY j.value ORDER BY n DESC, j.value LIMIT ?",
             (limit,),
         )
         return [(r[0], r[1]) for r in rows]
@@ -240,7 +244,7 @@ class TaskRepository(Repository):
         """Counts of the active tasks (closed runs included) of `project`: per status, per project status (only
         for one project), and overdue (unfinished with a due date before `today`), in three aggregate queries."""
         extra, values = project_condition(project)
-        condition, params = "t.deleted_at IS NULL" + extra, list(values)
+        condition, params = f"t.deleted_at IS NULL AND t.status {NO_PAGE}{extra}", list(values)
         per_status = {
             r[0]: r[1]
             for r in self._db.query(
@@ -269,6 +273,14 @@ class TaskRepository(Repository):
         found = self._select("t.id = ?", (task_id,))
         return found[0] if found else None
 
+    def is_page(self, number: int) -> bool:
+        """Whether the number is that of an active page of a wiki."""
+        return bool(
+            self._db.query(
+                f"SELECT 1 FROM tasks WHERE id = ? AND status = '{PAGE_STATUS}' AND deleted_at IS NULL", (number,)
+            )
+        )
+
     def unfinished_of(self, project_id: int, assignee_id: int) -> builtins.list[int]:
         """The ids of the active unfinished tasks of a project assigned to one actor, in id order."""
         rows = self._db.query(
@@ -289,7 +301,7 @@ class TaskRepository(Repository):
         """{task id: its project id (None: Home)} of the tasks among `task_ids`, active or in the trash."""
         result: dict[int, int | None] = {}
         for marks, chunk in id_chunks(task_ids):
-            rows = self._db.query(f"SELECT id, project_id FROM tasks WHERE id IN ({marks})", chunk)
+            rows = self._db.query(f"SELECT id, project_id FROM tasks WHERE id IN ({marks}) AND status {NO_PAGE}", chunk)
             result.update({r["id"]: r["project_id"] for r in rows})
         return result
 
@@ -298,7 +310,8 @@ class TaskRepository(Repository):
         result: dict[int, int | None] = {}
         for marks, chunk in id_chunks(task_ids):
             rows = self._db.query(
-                f"SELECT id, project_id FROM tasks WHERE id IN ({marks}) AND deleted_at IS NULL", chunk
+                f"SELECT id, project_id FROM tasks WHERE id IN ({marks}) AND deleted_at IS NULL AND status {NO_PAGE}",
+                chunk,
             )
             result.update({r["id"]: r["project_id"] for r in rows})
         return result
@@ -392,7 +405,7 @@ class TaskRepository(Repository):
         with self._db.transaction() as conn:
             rows = conn.execute(
                 "SELECT id, content_id FROM tasks WHERE deleted_at IS NOT NULL AND schedule_id IS NULL"
-                " AND deleted_at < ? ORDER BY id LIMIT ?",
+                f" AND status {NO_PAGE} AND deleted_at < ? ORDER BY id LIMIT ?",
                 (before.isoformat(), limit),
             ).fetchall()
             for marks, chunk in id_chunks(r[0] for r in rows):

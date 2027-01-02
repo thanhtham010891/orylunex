@@ -20,6 +20,12 @@ MAX_HISTORY_PAGE = 100
 #                         wrote it for its own next session
 #   asked                 {"question_id": int, "question": str}  (an agent asked the people, see questions/)
 #   answered              {"question_id": int, "question": str, "answer": str}
+#
+# Of a page of a wiki: created, trashed, restored (with {"with": {"id", "title"}} when it went, or came, along with a
+# page above it), commented, attachment_added and attachment_deleted as above; updated has title, tags and "text": its
+# lengths, as for a description, and {"ticked": true} if boxes alone were ticked; and for pages only:
+#   moved                 {"parent": {"from": {"id", "title"} | None, "to": {"id", "title"} | None}}  (None: the top)
+#   confirmed / confirmation_removed   {}
 EVENT_TYPES = Literal[
     "created",
     "updated",
@@ -32,6 +38,9 @@ EVENT_TYPES = Literal[
     "commented",
     "asked",
     "answered",
+    "moved",
+    "confirmed",
+    "confirmation_removed",
 ]
 
 # A task's conversation: the comments, and the questions of the agents with their answers (shown apart from the

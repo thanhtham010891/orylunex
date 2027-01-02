@@ -24,6 +24,11 @@ class Lookup:
         """{task id: project id (None: Home)} of the tasks among `ids` that exist, in the trash too."""
         return self._seen(self._f.queries.project_ids(ids))
 
+    def pages(self, ids: Iterable[int]) -> dict[int, int]:
+        """{page id: project id} of the active pages of the wikis among `ids`. Agents see every page of their
+        projects."""
+        return self._f.wiki.places(ids)
+
     def statuses(self, ids: Iterable[int]) -> dict[int, int]:
         """{status id: project id} of the statuses among `ids`."""
         return self._f.projects.status_projects(ids)
@@ -33,7 +38,7 @@ class Lookup:
         return self._f.projects.status_categories(ids)
 
     def attachments(self, ids: Iterable[int]) -> dict[int, int | None]:
-        """{attachment id: project id of its task (None: Home)} of the attachments among `ids` on active tasks."""
+        """{attachment id: project id of its task (None: Home) or page} of those among `ids` on active ones."""
         found = self._f.attachments.places(ids)
         return {i: project for i, (task, project) in found.items() if task not in self._rights.hidden}
 

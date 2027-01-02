@@ -9,6 +9,7 @@ from typing import Any
 from orylunex.actors.models import Actor, ActorKind, Role
 from orylunex.assistant.access.lookup import Lookup
 from orylunex.assistant.access.membership import Membership
+from orylunex.assistant.access.pages import PageView
 from orylunex.assistant.access.redact import Redactor
 from orylunex.assistant.access.rights import Rights
 from orylunex.assistant.errors import ALREADY_ANSWERED, CANNOT_TAKE_WORK, NOW_OWNERS, ToolError, not_found
@@ -42,6 +43,7 @@ class MemberView:
         self.membership = membership
         self.rights = Rights(features, membership, everything=everything, own=own)
         self.lookup = Lookup(features, self.rights)
+        self.pages = PageView(features, membership, self.rights)
         self._redact = Redactor(membership, self.lookup)
 
     @property
@@ -290,8 +292,8 @@ class MemberView:
     def mentions_of_me(
         self, projects: ProjectsIn, limit: int, read_at: Mapping[int, datetime]
     ) -> tuple[list[tuple[TaskEvent, str]], int]:
-        """The comments on member tasks that mention the agent, of the last 7 days or since it last read their project
-        (`read_at`) if longer ago, the newest first, and how many."""
+        """The comments on member tasks and pages that mention the agent, of the last 7 days or since it last read
+        their project (`read_at`) if longer ago, the newest first, and how many."""
         self._inside(projects)
         return self._f.comments.mentioning(self.membership.agent.id, projects, limit, read_at)
 

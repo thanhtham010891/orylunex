@@ -6,7 +6,7 @@ from datetime import datetime
 
 from orylunex.core.placing import default_status, top_position
 from orylunex.core.repository import Repository, dt, id_chunks, inserted_id, iso, not_among
-from orylunex.core.status import CATEGORIES, UNFINISHED_SQL
+from orylunex.core.status import CATEGORIES, NO_PAGE, UNFINISHED_SQL
 from orylunex.core.text import name_key
 from orylunex.projects.models import DEFAULT_STATUSES, Project, ProjectStatus
 
@@ -97,7 +97,8 @@ class ProjectRepository(Repository):
         rows = self._db.query(
             "SELECT p.id, COUNT(t.id) AS task_count,"
             f" COALESCE(SUM(t.status IN {UNFINISHED_SQL}), 0) AS unfinished_count"
-            f" FROM projects p LEFT JOIN tasks t ON t.project_id = p.id AND t.deleted_at IS NULL{shown}"
+            f" FROM projects p LEFT JOIN tasks t ON t.project_id = p.id AND t.deleted_at IS NULL"
+            f" AND t.status {NO_PAGE}{shown}"
             f"{where} GROUP BY p.id",
             (*left_out, *params),
         )
@@ -106,7 +107,7 @@ class ProjectRepository(Repository):
     def active_task_ids(self, project_id: int, runs: bool = True) -> builtins.list[int]:
         """Active tasks of the project; without `runs`, the runs of schedules are left out."""
         rows = self._db.query(
-            "SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL"
+            f"SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL AND status {NO_PAGE}"
             f"{'' if runs else ' AND schedule_id IS NULL'} ORDER BY id",
             (project_id,),
         )
@@ -283,9 +284,9 @@ class ProjectRepository(Repository):
         return cur.rowcount > 0
 
     def delete(self, project_id: int, now: datetime) -> bool:
-        """Delete a project. Its active tasks and schedules move to the trash and get a new version; they lose
-        the project and their project status (ON DELETE SET NULL). A schedule goes to the trash with all its
-        runs; a run never goes alone."""
+        """Delete a project, whose pages are in the trash already. Its active tasks and schedules move to the trash and
+        get a new version; they lose the project and their project status (ON DELETE SET NULL). A schedule goes to the
+        trash with all its runs; a run never goes alone."""
         stamp = now.isoformat()
         with self._db.transaction() as conn:
             schedules = "SELECT id FROM schedules WHERE project_id = ? AND deleted_at IS NULL"
@@ -301,7 +302,8 @@ class ProjectRepository(Repository):
             )
             conn.execute(
                 "UPDATE tasks SET deleted_at = CASE WHEN schedule_id IS NULL THEN ? ELSE deleted_at END,"
-                " updated_at = ?, version = version + 1 WHERE project_id = ? AND deleted_at IS NULL",
+                " updated_at = ?, version = version + 1 WHERE project_id = ? AND deleted_at IS NULL"
+                f" AND status {NO_PAGE}",
                 (stamp, stamp, project_id),
             )
             # Its questions that waited for an agent (its PM) wait for the people, for good: the tasks leave it.
@@ -317,7 +319,7 @@ class ProjectRepository(Repository):
                 "UPDATE tasks SET status_id = NULL, position = position"
                 f" + {top_position('NULL')}"
                 " - (SELECT MAX(o.position) FROM tasks o WHERE o.project_id = :project)"
-                " WHERE project_id = :project",
+                f" WHERE project_id = :project AND status {NO_PAGE}",
                 {"project": project_id},
             )
             cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))

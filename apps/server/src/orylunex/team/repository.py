@@ -6,10 +6,10 @@ from typing import Any
 
 from orylunex.core.acting import FIRST_ADMIN
 from orylunex.core.repository import Repository, dt, id_chunks, not_among, utc_iso
-from orylunex.core.status import UNFINISHED_SQL
+from orylunex.core.status import NO_PAGE, UNFINISHED_SQL
 from orylunex.core.waiting import owner_condition, pm_condition
 from orylunex.history.models import TaskEvent
-from orylunex.history.repository import EVENT_COLUMNS, JOIN_ACTOR, task_event
+from orylunex.history.repository import EVENT_COLUMNS, JOIN_ACTOR, NOT_OF_A_PAGE, task_event
 from orylunex.tasks.models import ANY_PROJECT, ProjectFilter, ProjectsIn, project_condition, projects_in_sql
 from orylunex.tasks.whose import put_aside
 from orylunex.team.models import Presence, TaskRef
@@ -75,10 +75,10 @@ def _reasons(
         (
             # In the trash too: the project as a whole is the PM's. A task never leaves its project. Not a comment: one
             # that calls the PM is `mentioned`, any other is not for it. Nor a task a person put aside, finished or
-            # not, unless the Brief names it.
+            # not, unless the Brief names it. Nor a page of the wiki.
             "project",
             " AND m.role = 'pm' AND t.project_id = m.project_id AND e.type <> 'commented'"
-            f" AND NOT ({put_aside('t')}{but})",
+            f" AND t.status {NO_PAGE} AND NOT ({put_aside('t')}{but})",
             but_named,
         ),
     ]
@@ -91,12 +91,12 @@ def _last_event(project: ProjectFilter) -> tuple[str, tuple[object, ...]]:
     half."""
     params: tuple[object, ...] = ()
     if project is ANY_PROJECT:
-        of_task = "e.task_id IS NOT NULL"
+        of_task = f"e.task_id IS NOT NULL AND {NOT_OF_A_PAGE}"
     else:
         condition, params = project_condition(project)
         if project is None:
             condition += " AND t.deleted_at IS NULL"
-        of_task = f"e.task_id IN (SELECT t.id FROM tasks t WHERE 1{condition})"
+        of_task = f"e.task_id IN (SELECT t.id FROM tasks t WHERE t.status {NO_PAGE}{condition})"
     sql = (
         f"NULLIF(MAX(COALESCE((SELECT e.id FROM events e WHERE e.actor_id = a.id AND {of_task}"
         f" ORDER BY e.id DESC LIMIT 1), 0), CASE WHEN a.id = {FIRST_ADMIN}"

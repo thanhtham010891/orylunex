@@ -70,7 +70,7 @@ export interface ActivityFilters {
 export type HistoryPart = "story" | "all";
 
 /** Where on the task page an event shows: its conversation, its files, or its activity (the hash of the link). */
-export function taskAnchor(type: TaskEvent["type"]): "comments" | "attachments" | "activity" {
+export function taskAnchor(type: string): "comments" | "attachments" | "activity" {
   if (type === "commented" || type === "asked" || type === "answered") return "comments";
   if (type === "attachment_added" || type === "attachment_deleted") return "attachments";
   return "activity";

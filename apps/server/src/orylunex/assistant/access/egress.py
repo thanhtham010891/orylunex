@@ -50,6 +50,8 @@ PROPOSAL = (
 )
 
 REFERENCES: dict[str, str] = {
+    **dict.fromkeys(("page.id", "page.below", "pages[].id", "named_pages[].id", "mentioned_you[].page.id"), "page"),
+    **dict.fromkeys(("wiki.pages[].id", "wiki.pages[].below"), "page"),
     # Tasks: a task of a member project (in the trash too: a dry run's or the history's).
     **dict.fromkeys(("*.id", "*.task.id", "*.task", "*.blocker", "critical_path.task_ids[]"), "task"),
     **dict.fromkeys(("critical_path.tasks[]", "tasks[].blocked_by[]", "*.blocked_by[].id", "*.blocks[].id"), "task"),
@@ -99,6 +101,7 @@ EXEMPT = {
     "questions[].answered_by.id",
     "team[].id",
     "you.id",
+    *("page.edited_by.id", "page.confirmed_by.id"),  # of a page of a member project, even once out of it
     *("decided_by.id", "proposals[].decided_by.id", "earlier[].decided_by.id"),  # the people who decide
     "*.changes.assignee.from.id",
     "*.changes.assignee.to.id",
@@ -207,12 +210,18 @@ PLAIN = {
     "pm.name",
     "projects[].pm.name",
     "questions[].answered_by.name",
+    # the wiki: get_brief, get_task, read_wiki
+    *(f"{at}pages[].{k}" for at in ("", "wiki.") for k in ("title", "agreed")),
+    "pages[].excerpt",
+    *("wiki.hash", "wiki.pages[].empty", "named_pages[].title"),
+    *(f"page.{k}" for k in ("text", "edited_at", "agreed")),
+    *(f"page.{who}.{k}" for who in ("edited_by", "confirmed_by") for k in ("name", "kind")),
     # my_work, recent_activity
     *(f"{kind}[].{k}" for kind in ("waiting_for_answer", "answered") for k in ("task.title", "by.name")),
     *(f"{kind}[].{k}" for kind in ("waiting_for_answer", "answered") for k in ("question", "asked_at")),
     *(f"{kind}[].{k}" for kind in ("waiting_for_answer", "answered") for k in ("answer", "answered_at")),
     *(f"questions_for_you[].{k}" for k in ("question", "asked_at", "escalates_at", "asker.name", "task.title")),
-    *(f"mentioned_you[].{k}" for k in ("task.title", "by.name", "comment", "at")),
+    *(f"mentioned_you[].{k}" for k in ("task.title", "page.title", "by.name", "comment", "at")),
     # has_work: reasons and counts only
     "work",
     "new[]",
@@ -360,6 +369,7 @@ class EgressGuard:
     def _check(self, result: dict[str, Any]) -> None:
         wanted: dict[str, dict[Any, str]] = {
             "task": {},
+            "page": {},
             "status": {},
             "attachment": {},
             "code": {},
@@ -380,6 +390,7 @@ class EgressGuard:
         inside = self._m.projects
         checks = (
             ("task", self._lookup.any_tasks),
+            ("page", self._lookup.pages),
             ("status", self._lookup.statuses),
             ("attachment", self._lookup.attachments),
             ("proposal", self._lookup.proposals),
@@ -415,7 +426,10 @@ class EgressGuard:
 
     # ---------------- refusals ----------------
 
-    NUMBERS = re.compile(r"(?:(?<!run )#|\b[Tt]ask |\b[Ss]tatus |\b[Aa]ttachment )(\d+)")
+    NUMBERS = re.compile(
+        r"(?:(?<!run )#|\b[Tt]ask |\b[Ss]tatus |\b[Aa]ttachment )(\d+)|\bPage (\d+)(?= (?:not found|is |keeps ))"
+    )
+    """A page only as this server words it: `Page 404` may be how an agent named a task of its plan."""
     QUESTIONS = re.compile(r"\b[Qq]uestion (\d+)")
     CODES = re.compile(r"\b[Pp]roject ([A-Z][A-Z0-9-]{1,9})\b")
 
@@ -427,15 +441,16 @@ class EgressGuard:
             # A question is named only by the id the call was given: never looked up as anything else.
             log.error("tool %s: its refusal was replaced: it named another question", tool)
             return GENERIC
-        numbers = {int(n) for n in self.NUMBERS.findall(text)} - named_numbers
+        numbers = {int(a or b) for a, b in self.NUMBERS.findall(text)} - named_numbers
         codes = set(self.CODES.findall(text)) - {c for c in named if isinstance(c, str)} - set(self._m.codes)
         inside = self._m.projects
         if numbers:
             tasks = self._lookup.any_tasks(numbers)
             statuses = self._lookup.statuses(numbers)
             attachments = self._lookup.attachments(numbers)
+            pages = self._lookup.pages(numbers)
             for n in numbers:
-                if not any(found.get(n) in inside for found in (tasks, statuses, attachments)):
+                if not any(found.get(n) in inside for found in (tasks, pages, statuses, attachments)):
                     log.error("tool %s: its refusal was replaced: it named something unknown", tool)
                     return GENERIC
         if codes:

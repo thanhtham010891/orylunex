@@ -26,6 +26,9 @@ PROJECT_EVENT_COLUMNS = EVENT_COLUMNS.replace(
 JOIN_ACTOR = f"LEFT JOIN actors a ON a.id = {MADE_BY}"
 WITH_ACTOR = f"e {JOIN_ACTOR}"
 
+# An event of a page is no news of the work: no feed shows one.
+NOT_OF_A_PAGE = "NOT EXISTS (SELECT 1 FROM wiki_pages w WHERE w.page_id = e.task_id)"
+
 FeedKind = Literal["comments", "status", "assigned"]
 
 # The events of each kind of the activity feed: the conversation (comments, questions and their answers), the changes
@@ -95,6 +98,11 @@ class EventRepository(Repository):
         """What marks an event recorded now."""
         now = current() if self._via is None and self._actor is None else None
         return (now.via, now.actor) if now else (self._via, self._actor)
+
+    @property
+    def by_an_assistant(self) -> bool:
+        """Whether an agent is at work, also one that did not name itself."""
+        return self._by()[0] == "assistant"
 
     @property
     def actor_id(self) -> int | None:
@@ -194,7 +202,8 @@ class EventRepository(Repository):
         rows = self._db.query(
             f"SELECT {EVENT_COLUMNS}, e.task_id, c.title FROM events {WITH_ACTOR}"
             " JOIN tasks t ON t.id = e.task_id JOIN contents c ON c.id = t.content_id"
-            f" WHERE e.id >= (SELECT MIN(+id) FROM events WHERE created_at > ?) AND e.created_at > ?{where}"
+            f" WHERE e.id >= (SELECT MIN(+id) FROM events WHERE created_at > ?) AND e.created_at > ?"
+            f" AND {NOT_OF_A_PAGE}{where}"
             " ORDER BY e.id DESC LIMIT ?",
             (since.isoformat(), since.isoformat(), *params, limit),
         )
@@ -217,7 +226,7 @@ class EventRepository(Repository):
         ("none": of the active tasks of Home: those of a deleted project are in the trash without a project, and are
         not Home's); of one kind (FEED_KINDS) if given.
         """
-        where = ["e.task_id IS NOT NULL"]
+        where = ["e.task_id IS NOT NULL", NOT_OF_A_PAGE]
         params: builtins.list[object] = []
         source = "events e"
         if project_id is not None:

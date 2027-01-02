@@ -9,7 +9,7 @@ from datetime import date, datetime, time
 from typing import Any
 
 from orylunex.core.repository import Repository, id_chunks
-from orylunex.core.status import UNFINISHED_SQL
+from orylunex.core.status import NO_PAGE, UNFINISHED_SQL
 from orylunex.tasks.models import (
     ANY_PROJECT,
     PlanTask,
@@ -69,7 +69,8 @@ class PlanRepository(Repository):
     def _plan_rows(self, condition: str, params: tuple[Any, ...]) -> builtins.list[PlanTask]:
         rows = self._db.query(
             "SELECT t.id, c.title, t.type, t.status, t.status_id, t.priority, t.project_id, t.start_date,"
-            f" t.start_time, t.due, t.due_time FROM tasks t {WITH_CONTENT} WHERE {condition} ORDER BY t.id",
+            f" t.start_time, t.due, t.due_time FROM tasks t {WITH_CONTENT} WHERE t.status {NO_PAGE} AND {condition}"
+            " ORDER BY t.id",
             params,
         )
         return [

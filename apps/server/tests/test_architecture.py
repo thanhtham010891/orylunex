@@ -27,6 +27,8 @@ ALLOWED = {
     "history": {"core"},
     "projects": {"core", "history"},
     "tasks": {"core", "history", "projects", "contents", "actors"},
+    # Pages of the projects: rows of `tasks` that are no work, so no feature of the work knows them.
+    "wiki": {"core", "actors", "contents", "history", "tasks"},
     "ordering": {"core", "tasks"},
     "dependencies": {"core", "history", "tasks"},
     "attachments": {"core", "history", "tasks"},
@@ -73,6 +75,7 @@ ALLOWED = {
         "settings",
         "team",
         "reports",
+        "wiki",
     },
 }
 
@@ -352,7 +355,7 @@ def test_the_check_of_versioned_types_finds_one_not_registered(tmp_path):
 
 STATUS_SETS = {frozenset({"open", "in_progress", "pending"}), frozenset({"done", "missed", "skipped"})}
 # The schema is written out, as it is stored; a migration keeps the words of its day.
-STATUS_SET_HOMES = {"core/status.py", "core/schema.py", "core/migrations.py"}
+STATUS_SET_HOMES = {"core/status.py", "core/schema.py", "core/migrations.py", "core/team_migrations.py"}
 
 
 def status_sets(path: Path) -> int:

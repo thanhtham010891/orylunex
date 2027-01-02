@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, StrictStr
 
 from orylunex.assistant.access.lookup import Lookup
 from orylunex.assistant.access.membership import Membership
-from orylunex.assistant.errors import not_found
+from orylunex.assistant.errors import IS_A_PAGE, IS_A_TASK, ToolError, not_found
 from orylunex.core.http import Id
 from orylunex.projects.models import MAX_CODE_LENGTH
 
@@ -21,6 +21,7 @@ class Kind(StrEnum):
     """What an id names, as its not-found error says it."""
 
     TASK = "Task"
+    PAGE = "Page"
     STATUS = "Status"
     ATTACHMENT = "Attachment"
     ACTOR = "Actor"
@@ -36,9 +37,13 @@ class Ref:
 
     kind: Kind
     role: bool = True
+    page: bool = False
+    """Of a task: a page of the wiki will do too, as both have comments and files."""
 
 
 TaskRef = Annotated[Id, Ref(Kind.TASK)]
+PageRef = Annotated[Id, Ref(Kind.PAGE)]
+TaskOrPageRef = Annotated[Id, Ref(Kind.TASK, page=True)]
 StatusRef = Annotated[Id, Ref(Kind.STATUS)]
 AttachmentRef = Annotated[Id, Ref(Kind.ATTACHMENT)]
 ActorRef = Annotated[Id, Ref(Kind.ACTOR)]
@@ -128,10 +133,11 @@ def collect(model: BaseModel) -> list[Found]:
 
 @dataclass
 class Resolved:
-    """What the references of one call name, all checked: tasks, statuses and attachments with their project,
+    """What the references of one call name, all checked: tasks, pages, statuses and attachments with their project,
     project codes (upper case) with their id, actors that exist."""
 
     tasks: dict[int, int] = field(default_factory=dict)
+    pages: dict[int, int] = field(default_factory=dict)
     statuses: dict[int, int] = field(default_factory=dict)
     attachments: dict[int, int] = field(default_factory=dict)
     projects: dict[str, int] = field(default_factory=dict)
@@ -150,6 +156,20 @@ def _display(kind: Kind, value: int | str) -> int | str:
     return value.strip().upper() if kind == Kind.PROJECT and isinstance(value, str) else value
 
 
+def _other_kind(ref: Ref, value: int, inside: frozenset[int], lookup: Lookup) -> tuple[Kind, int] | None:
+    """What is not there as a task may be a page, and the other way round: its kind and project when the reference takes
+    that too; a refusal that says what it is when it does not. None: there is nothing the agent sees."""
+    if ref.kind == Kind.TASK:
+        page = lookup.pages([value]).get(value)
+        if page in inside and page is not None:
+            if ref.page:
+                return Kind.PAGE, page
+            raise ToolError(IS_A_PAGE.format(id=value))
+    elif ref.kind == Kind.PAGE and lookup.active_tasks([value]).get(value) in inside:
+        raise ToolError(IS_A_TASK.format(id=value))
+    return None
+
+
 def check(tool: str, writes: bool, data: BaseModel, membership: Membership, lookup: Lookup) -> Resolved:
     """Resolves every reference of `data` (one query per kind): a thing that does not exist and a thing outside the
     agent's projects raise the same not-found error, the first in the order of the input. Then, for a tool that
@@ -164,6 +184,7 @@ def check(tool: str, writes: bool, data: BaseModel, membership: Membership, look
     inside = membership.projects
     where: dict[Kind, dict[Any, int | None]] = {
         Kind.TASK: dict(lookup.active_tasks(ids.get(Kind.TASK, ()))),
+        Kind.PAGE: dict(lookup.pages(ids[Kind.PAGE])) if Kind.PAGE in ids else {},
         Kind.STATUS: dict(lookup.statuses(ids.get(Kind.STATUS, ()))),
         Kind.ATTACHMENT: dict(lookup.attachments(ids.get(Kind.ATTACHMENT, ()))),
         Kind.QUESTION: (
@@ -188,10 +209,15 @@ def check(tool: str, writes: bool, data: BaseModel, membership: Membership, look
                 raise not_found(kind.value, value)
         else:
             project = where[kind].get(value)
+            if project not in inside and isinstance(value, int):
+                other = _other_kind(ref, value, inside, lookup)
+                if other is not None:
+                    kind, project = other
             if project is None or project not in inside or not isinstance(value, int):
                 raise not_found(kind.value, _display(kind, value))
             found = {
                 Kind.TASK: resolved.tasks,
+                Kind.PAGE: resolved.pages,
                 Kind.STATUS: resolved.statuses,
                 Kind.ATTACHMENT: resolved.attachments,
                 Kind.QUESTION: resolved.questions,

@@ -249,4 +249,110 @@ TEAM_MIGRATIONS: list[str] = [
     CREATE UNIQUE INDEX idx_orbit_questions_unsettled ON orbit_questions (project_id, key) WHERE settled = 0;
     CREATE INDEX idx_orbit_questions_project ON orbit_questions (project_id);
     """,
+    # 37: the pages of a project's wiki. A page is a row of `tasks`, so that it has a number, comments, files and a
+    # history, with a type and a status of its own that no work has. The table is rebuilt, as a CHECK cannot be altered;
+    # its rows, ids and indexes stay as they were.
+    """
+    CREATE TABLE tasks_new (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        type             TEXT    NOT NULL CHECK (type IN ('normal', 'schedule', 'milestone', 'page')),
+        project_id       INTEGER REFERENCES projects (id) ON DELETE SET NULL,
+        status_id        INTEGER REFERENCES project_statuses (id) ON DELETE SET NULL,
+        content_id       TEXT    NOT NULL REFERENCES contents (id),
+        priority         TEXT    NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high')),
+        status           TEXT    NOT NULL DEFAULT 'open'
+                                 CHECK (status IN ('open', 'in_progress', 'pending', 'done', 'missed', 'skipped',
+                                                   'none')),
+        completed_at     TEXT,
+        start_date       TEXT,
+        start_time       TEXT    CHECK (start_time GLOB '[0-2][0-9]:[0-5][0-9]' AND start_time < '24:00'),
+        due              TEXT,
+        due_time         TEXT    CHECK (due_time GLOB '[0-2][0-9]:[0-5][0-9]' AND due_time < '24:00'),
+        due_at           TEXT,
+        schedule_id      INTEGER REFERENCES schedules (id) ON DELETE CASCADE,
+        run_no           INTEGER,
+        position         INTEGER NOT NULL DEFAULT 0,
+        resume_on        TEXT    CHECK (resume_on GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+        resume_status    TEXT    CHECK (resume_status IN ('open', 'in_progress')),
+        resume_status_id INTEGER REFERENCES project_statuses (id) ON DELETE SET NULL,
+        version          INTEGER NOT NULL DEFAULT 1,
+        created_at       TEXT    NOT NULL,
+        updated_at       TEXT    NOT NULL,
+        deleted_at       TEXT,
+        assignee_id      INTEGER REFERENCES actors (id),
+        due_zone         TEXT,
+        CHECK ((type = 'schedule') = (schedule_id IS NOT NULL AND run_no IS NOT NULL AND due IS NOT NULL)),
+        CHECK (type = 'schedule' OR due_at IS NULL),
+        CHECK (type <> 'schedule' OR (start_time IS NULL AND due_time IS NULL)),
+        CHECK (type <> 'milestone' OR (due IS NOT NULL AND start_date IS NULL AND status IN ('open', 'done'))),
+        CHECK (type = 'schedule' OR status NOT IN ('missed', 'skipped')),
+        CHECK (type <> 'schedule' OR status <> 'pending'),
+        CHECK (type = 'page' OR (status IN ('open', 'in_progress', 'pending')) = (completed_at IS NULL)),
+        CHECK ((type = 'page') = (status = 'none')),
+        CHECK (type <> 'page' OR (completed_at IS NULL AND start_date IS NULL AND due IS NULL AND assignee_id IS NULL
+                                  AND schedule_id IS NULL AND run_no IS NULL AND due_zone IS NULL)),
+        CHECK (status_id IS NULL OR (project_id IS NOT NULL AND status IN ('open', 'in_progress', 'pending', 'done'))),
+        CHECK (status = 'pending' OR (resume_on IS NULL AND resume_status IS NULL AND resume_status_id IS NULL)),
+        CHECK (start_time IS NULL OR start_date IS NOT NULL),
+        CHECK (due_time IS NULL OR due IS NOT NULL),
+        CHECK (start_date IS NULL OR due IS NULL OR start_date <= due),
+        CHECK (start_date IS NULL OR due IS NULL OR start_date < due
+               OR start_time IS NULL OR due_time IS NULL OR start_time < due_time)
+    );
+    INSERT INTO tasks_new (id, type, project_id, status_id, content_id, priority, status, completed_at, start_date,
+                           start_time, due, due_time, due_at, schedule_id, run_no, position, resume_on,
+                           resume_status, resume_status_id, version, created_at, updated_at, deleted_at,
+                           assignee_id, due_zone)
+        SELECT id, type, project_id, status_id, content_id, priority, status, completed_at, start_date,
+               start_time, due, due_time, due_at, schedule_id, run_no, position, resume_on,
+               resume_status, resume_status_id, version, created_at, updated_at, deleted_at,
+               assignee_id, due_zone FROM tasks;
+    -- Ids are never reused: the new table goes on from the old one's last id, not from its newest row's.
+    DELETE FROM sqlite_sequence WHERE name = 'tasks_new';
+    INSERT INTO sqlite_sequence (name, seq) SELECT 'tasks_new', seq FROM sqlite_sequence WHERE name = 'tasks';
+    DROP TABLE tasks; ALTER TABLE tasks_new RENAME TO tasks;
+
+    CREATE UNIQUE INDEX idx_tasks_run           ON tasks (schedule_id, run_no) WHERE schedule_id IS NOT NULL;
+    CREATE INDEX        idx_tasks_open          ON tasks (due)
+        WHERE status IN ('open', 'in_progress', 'pending') AND deleted_at IS NULL;
+    CREATE INDEX        idx_tasks_project       ON tasks (project_id, status) WHERE deleted_at IS NULL;
+    CREATE INDEX        idx_tasks_position      ON tasks (project_id, position);
+    CREATE INDEX        idx_tasks_status        ON tasks (status_id) WHERE status_id IS NOT NULL;
+    CREATE INDEX        idx_tasks_trash         ON tasks (deleted_at) WHERE deleted_at IS NOT NULL;
+    CREATE INDEX        idx_tasks_content       ON tasks (content_id);
+    CREATE INDEX        idx_tasks_resume        ON tasks (resume_on) WHERE resume_on IS NOT NULL AND deleted_at IS NULL;
+    CREATE INDEX        idx_tasks_resume_status ON tasks (resume_status_id) WHERE resume_status_id IS NOT NULL;
+    CREATE INDEX idx_tasks_assignee ON tasks (assignee_id, deleted_at) WHERE assignee_id IS NOT NULL;
+    CREATE INDEX idx_tasks_open_runs ON tasks (schedule_id, run_no)
+        WHERE schedule_id IS NOT NULL AND status IN ('open', 'in_progress', 'pending');
+    CREATE INDEX idx_tasks_runs ON tasks (schedule_id, status, run_no, due) WHERE schedule_id IS NOT NULL;
+
+    -- What only a page has: its place in the tree, and who stands behind its text. `trashed_with`: the page whose
+    -- trashing took this one along.
+    CREATE TABLE wiki_pages (
+        page_id      INTEGER PRIMARY KEY REFERENCES tasks (id) ON DELETE CASCADE,
+        parent_id    INTEGER REFERENCES wiki_pages (page_id) ON DELETE SET NULL,
+        position     INTEGER NOT NULL,
+        trashed_with INTEGER REFERENCES wiki_pages (page_id) ON DELETE SET NULL,
+        edited_by    INTEGER NOT NULL REFERENCES actors (id),
+        edited_at    TEXT    NOT NULL,
+        confirmed_by INTEGER REFERENCES actors (id),
+        confirmed_at TEXT,
+        CHECK (parent_id <> page_id),
+        CHECK (trashed_with <> page_id),
+        CHECK ((confirmed_by IS NULL) = (confirmed_at IS NULL))
+    );
+    CREATE INDEX idx_wiki_pages_parent ON wiki_pages (parent_id) WHERE parent_id IS NOT NULL;
+    CREATE INDEX idx_wiki_pages_trashed_with ON wiki_pages (trashed_with) WHERE trashed_with IS NOT NULL;
+
+    -- The text a change of a page replaced, by the event of that change.
+    CREATE TABLE wiki_old_texts (
+        event_id INTEGER PRIMARY KEY REFERENCES events (id) ON DELETE CASCADE,
+        page_id  INTEGER NOT NULL REFERENCES wiki_pages (page_id) ON DELETE CASCADE,
+        text     TEXT    NOT NULL
+    );
+    CREATE INDEX idx_wiki_old_texts_page ON wiki_old_texts (page_id);
+
+    ALTER TABLE attachments ADD COLUMN added_by INTEGER REFERENCES actors (id);
+    """,
 ]

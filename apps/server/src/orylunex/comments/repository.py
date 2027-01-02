@@ -25,10 +25,18 @@ class AgentMentionRepository(Repository):
     """The agents a comment mentions (`@7`): one row per comment and agent, kept and deleted with the comment."""
 
     def add(
-        self, event_id: int, task_id: int, actor_ids: builtins.list[int], author_id: int | None, limit: int
+        self,
+        event_id: int,
+        task_id: int,
+        actor_ids: builtins.list[int],
+        author_id: int | None,
+        limit: int,
+        *,
+        only_pm: bool,
     ) -> None:
         """Records the mentions of the first `limit` agents of `actor_ids` (in their order) that are members of the
-        task's project, but its author: any other id stays text and takes no place."""
+        task's project, but its author: any other id stays text and takes no place. `only_pm`: on a page, where only
+        the PM is called."""
         with self._db.transaction() as conn:
             members: set[int] = set()
             for marks, chunk in id_chunks(actor_ids):
@@ -37,7 +45,8 @@ class AgentMentionRepository(Repository):
                     for r in conn.execute(
                         "SELECT a.id FROM actors a JOIN actor_projects p ON p.actor_id = a.id"
                         " JOIN tasks t ON t.project_id = p.project_id"
-                        f" WHERE t.id = ? AND a.kind = 'agent' AND a.id IS NOT ? AND a.id IN ({marks})",
+                        f" WHERE t.id = ? AND a.kind = 'agent' AND a.id IS NOT ? AND a.id IN ({marks})"
+                        f"{" AND p.role = 'pm'" if only_pm else ''}",
                         (task_id, author_id, *chunk),
                     )
                 )

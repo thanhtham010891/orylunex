@@ -242,7 +242,7 @@ def router(projects: ProjectService, guarded: Guard, admin: Sequence[DependsPara
     @api.delete("/projects/{project_id}", status_code=204, dependencies=[*admin, *allow_query()])
     def delete_project(project_id: PathId) -> Response:
         """Delete a project. Its tasks and schedules move to the trash (a task never leaves its project);
-        restored, they land in Home."""
+        restored, they land in Home. So do the pages of its wiki, which are restored to a project."""
         guarded(lambda: projects.delete(project_id))
         return Response(status_code=204)
 

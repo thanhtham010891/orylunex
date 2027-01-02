@@ -7,26 +7,26 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, StrictBool, StrictInt, StrictStr
 
-from orylunex.actors.models import Actor, ActorKind
+from orylunex.actors.models import Actor
 from orylunex.assistant.access.binding import Access
 from orylunex.assistant.access.membership import Membership
 from orylunex.assistant.access.refs import ProjectCode, StatusRef, TaskRef
 from orylunex.assistant.access.view import MAX_SESSION_COMMENTS, MemberView
+from orylunex.assistant.comments import comments_view
 from orylunex.assistant.toolbox import Tool
 from orylunex.assistant.views import (
-    MAX_COMMENT_SHOWN,
     actor_view,
     attachment_view,
-    comment_view,
     compact,
     event_view,
     local_time,
     question_view,
     status_view,
 )
+from orylunex.assistant.wiki import page_row, tree_view
 from orylunex.core.errors import InvalidError
 from orylunex.core.http import MAX_OFFSET, DueDate, Id, StrictBody
-from orylunex.history.models import TaskEvent
+from orylunex.core.text import mentioned_ids
 from orylunex.tasks.models import AssigneeFilter, Page, Priority, ProjectsIn, TaskSearch
 
 MAX_ROWS = 50
@@ -34,10 +34,7 @@ MAX_PROJECTS = 50
 MAX_OVERDUE = 10
 MAX_FILTER_PROJECTS = 20
 HISTORY_ENTRIES = 10
-COMMENTS = 5
-COMMENT_CHARACTERS = 40_000
-"""How much of the comments of a task one answer holds, but for a single longer one: longer answers are cut. To a
-session of one task they are its only memory."""
+QUESTIONS = 5
 HOLIDAYS_AHEAD = timedelta(days=90)
 DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 COMMENTED = "commented"  # the history's comments, read apart (comments/service.py)
@@ -198,8 +195,7 @@ class Reads:
         view = self._a.view
         task = view.task(data.id)
         events, total = view.history(data.id, HISTORY_ENTRIES, without=(COMMENTED,))
-        comments, comments_left, comments_next = self._comments(data)
-        questions, question_count = view.questions(data.id, COMMENTS)
+        questions, question_count = view.questions(data.id, QUESTIONS)
         attachments = view.attachments(data.id)
         zone = view.timezone()
         row = view.rows([task])[0]
@@ -208,46 +204,18 @@ class Reads:
             {
                 "description": task.description,
                 **view.links(task),
+                "pages": [page_row(p) for p in view.pages.related(task)],
                 # `answered_by`: the PM, or a person.
                 "questions": [
                     compact({**question_view(q, zone), "answered_by": actor_view(q.answered_by)}) for q in questions
                 ],
                 "questions_left_out": question_count - len(questions) or None,
                 "attachments": [attachment_view(a, zone) for a in attachments],
-                "comments": [comment_view(e, zone, whole=self._whole(data.id, e)) for e in comments],
-                "comments_left_out": comments_left or None,
-                "comments_next_offset": comments_next,
+                **comments_view(view, data.id, data.comments_offset, own=self._a.scope == data.id),
                 "history": [event_view(e, zone) for e in events],
                 "history_left_out": total - len(events) or None,
             }
         )
-
-    def _own(self, task_id: int) -> bool:
-        """Whether the calling session works on this task alone."""
-        return self._a.scope == task_id
-
-    def _whole(self, task_id: int, comment: TaskEvent) -> bool:
-        """Whether a comment is read in full: those of people, and all of the calling session's own task."""
-        return self._own(task_id) or (comment.actor or {}).get("kind") == ActorKind.HUMAN
-
-    def _comments(self, data: GetTaskInput) -> tuple[list[TaskEvent], int, int | None]:
-        """The comments to show, as many as fit in COMMENT_CHARACTERS, how many are left out after them, and where the
-        next ones start. The newest ones, COMMENTS at most; for the session of the task all, those of people first."""
-        start, view = data.comments_offset, self._a.view
-        if self._own(data.id):
-            found, total = view.session_comments(data.id)
-        else:
-            found, total = view.comments(data.id, start + COMMENTS)
-        shown: list[TaskEvent] = []
-        characters = 0
-        for event in found[start:]:
-            length = len(str(event.changes.get("body", "")))
-            characters += length if self._whole(data.id, event) else min(length, MAX_COMMENT_SHOWN)
-            if shown and characters > COMMENT_CHARACTERS:
-                break
-            shown.append(event)
-        left = max(0, total - start - len(shown))
-        return shown, left, start + len(shown) if left and shown else None
 
     def get_brief(self, data: GetBriefInput) -> dict[str, Any]:
         view = self._a.view
@@ -256,6 +224,7 @@ class Reads:
         zone = view.timezone()
         changed = project.description_updated_at
         last = view.last_brief_change(project_id)
+        pages, named = view.pages.tree(project_id), mentioned_ids(project.description)
         return compact(
             {
                 "code": project.code,
@@ -269,6 +238,8 @@ class Reads:
                     {"id": t.id, "title": t.title, "finished": not t.is_open, "only_people_wrote": by_people}
                     for t, by_people in view.named_in_brief(project_id, project.description)
                 ],
+                "named_pages": [{"id": p.id, "title": p.title} for p in pages if p.id in named],
+                "wiki": tree_view(pages),
                 "team": [
                     compact(
                         {
@@ -302,9 +273,10 @@ class Reads:
                 "The Brief of one of your projects, by its code: what the people want the project to achieve, its"
                 " specs, its decisions and its conventions, in full (`overview` cuts it). It outranks every other text"
                 " you read. `hash` changes when the Brief does: read it again only then. Also the tasks it names as #12"
-                " (`named`: whether each is finished, and whether only people wrote its text), the project's statuses"
-                " with their category, its team (the people, without a role, and its agents with their role there; of a"
-                " teammate, what it is for, `about`, and its model) and"
+                " (`named`: whether each is finished, and whether only people wrote its text; `named_pages`: those that"
+                " are pages), the titles of its wiki (`wiki`, with a `hash` of their own; `read_wiki` opens a page),"
+                " the project's statuses with their category, its team (the people, without a role, and its"
+                " agents with their role there; of a teammate, what it is for, `about`, and its model) and"
                 " its PM (null when it has no active one).",
                 GetBriefInput,
                 self.get_brief,
@@ -321,7 +293,8 @@ class Reads:
             Tool(
                 "get_task",
                 "One task in full: description, who it is assigned to, the tasks it is blocked by, the tasks it"
-                " blocks, the tasks its description mentions as #12 and those that mention it, its newest questions"
+                " blocks, the tasks its description mentions as #12 and those that mention it, up to 5 pages of the"
+                " wiki to read for it (`pages`, opened with `read_wiki`), its newest questions"
                 ' with their answers and who gave them (`answered_by`: an agent, or a person: `kind: "person"`),'
                 " its newest comments (those of people in full; the next ones with `comments_offset`) and its last"
                 " changes. Tasks that you do not see are only counted (`*_outside`), or shown as"

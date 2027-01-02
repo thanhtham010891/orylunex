@@ -97,6 +97,14 @@ def seed(path: Path, n: int) -> dict[str, int]:
         for i in range(3):
             trashed = c.post("/api/tasks", json={"title": f"Trashed {i}"}).json()["id"]
             c.delete(f"/api/tasks/{trashed}", params={"version": 1})
+        wiki = f"/api/projects/{ids['small_project']}/wiki"
+        page = c.post(wiki, json={"title": "Lights", "text": f"See #{small[0]}", "tags": ["web"]}).json()
+        ids["page"] = page["id"]
+        c.post(wiki, json={"title": "Below", "parent_id": page["id"]})
+        edited = c.patch(f"/api/wiki/{page['id']}", json={"version": 1, "text": f"Read #{small[0]}"}).json()
+        ids["old_text"] = edited["old_texts"][0]
+        gone = c.post(wiki, json={"title": "Gone"}).json()["id"]
+        c.delete(f"/api/wiki/{gone}", params={"version": 1})
         trashed_schedule = c.post("/api/schedules", json={"title": "Trashed", "rule": rule}).json()["id"]
         c.delete(f"/api/schedules/{trashed_schedule}")
 
@@ -127,6 +135,23 @@ def seed(path: Path, n: int) -> dict[str, int]:
         " SELECT t.id, t.id - 1, ?1 FROM tasks t WHERE t.content_id LIKE 'bulk%' AND t.id % 4 = 0"
         " AND EXISTS (SELECT 1 FROM tasks b WHERE b.id = t.id - 1 AND b.content_id LIKE 'bulk%')",
         (NOW,),
+    )
+    # Wikis of the big projects, a tenth of their tasks.
+    conn.execute(
+        "INSERT INTO contents (id, kind, title, tags, created_at, search_text, title_key)"
+        " SELECT 'page' || substr(id, 5), 'task', 'Page', '[]', created_at, 'page', 'page' FROM contents"
+        " WHERE id LIKE 'bulk%' AND substr(id, 5) % 10 = 0"
+    )
+    conn.execute(
+        "INSERT INTO tasks (type, status, project_id, content_id, created_at, updated_at)"
+        " SELECT 'page', 'none', ?1 + CAST(substr(id, 5) / 10 AS INTEGER) % 10, id, ?2, ?2 FROM contents"
+        " WHERE id LIKE 'page%'",
+        (big[0], NOW),
+    )
+    conn.execute(
+        "INSERT INTO wiki_pages (page_id, position, edited_by, edited_at)"
+        " SELECT id, 1, (SELECT MIN(id) FROM actors WHERE kind = 'human'), created_at FROM tasks"
+        " WHERE content_id LIKE 'page%'"
     )
     # Comments, changes of status and of assignee in turn, by the person who signs in.
     conn.execute(
@@ -277,6 +302,12 @@ FLAT = [
     pytest.param("/api/tasks/{small_task}/dependencies", id="dependencies"),
     pytest.param("/api/tasks/{small_task}/mentions", id="mentions"),
     pytest.param("/api/mentions?id={small_task}&id=999999", id="mentioned-tasks"),
+    pytest.param("/api/mentions/pages?id={page}&id={small_task}", id="mentioned-pages"),
+    pytest.param("/api/projects/{small_project}/wiki", id="wiki-of-small-project"),
+    pytest.param("/api/projects/{small_project}/wiki/search?q=read", id="search-in-the-wiki-of-small-project"),
+    pytest.param("/api/wiki/{page}", id="page"),
+    pytest.param("/api/wiki/{page}/texts/{old_text}", id="old-text-of-a-page"),
+    pytest.param("/api/trash/pages", id="pages-in-the-trash"),
     pytest.param("/api/questions/{question}", id="question"),
     pytest.param("/api/proposals", id="waiting-proposals"),  # 50 per project at most
     pytest.param("/api/proposals?project={small_project}", id="proposals-of-small-project"),
@@ -414,6 +445,9 @@ AGENT_CALLS = [
     pytest.param("find_tasks", {"status": "all"}, id="find-tasks"),
     pytest.param("find_tasks", {"text": "report", "status": "all"}, id="find-tasks-by-text"),
     pytest.param("get_task", {"id": "{small_task}"}, id="get-task"),
+    pytest.param("get_brief", {"project": "SMALL"}, id="get-brief"),
+    pytest.param("read_wiki", {"page": "{page}"}, id="read-a-page"),
+    pytest.param("read_wiki", {"project": "SMALL", "text": "read"}, id="search-the-wiki"),
     pytest.param("get_plan", {"project": "SMALL"}, id="get-plan"),
     pytest.param("get_proposal", {"id": "{proposal}"}, id="get-proposal"),
     pytest.param("my_work", {}, id="my-work"),

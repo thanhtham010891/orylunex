@@ -4,7 +4,7 @@ project still wait for, and what is there for its PM. SQL only; every read is of
 from dataclasses import dataclass, field
 
 from orylunex.core.repository import Repository, id_chunks, not_among, scalar_int
-from orylunex.core.status import UNFINISHED_SQL
+from orylunex.core.status import PAGE_STATUS, UNFINISHED_SQL
 from orylunex.tasks.whose import an_agents, by_a_person, put_aside
 from orylunex.team.repository import can_act
 
@@ -214,10 +214,13 @@ class ReadyRepository(Repository):
     def pm_events(self, me: int, project_id: int, named: frozenset[int] = frozenset()) -> tuple[int, int]:
         """The newest event that ever gave the PM something, dealt with or not, and the newest one not its own; 0 for
         none. A comment counts only when it calls the PM, in both: people talk to each other on the tasks. Nothing else
-        counts on a task put aside (tasks/whose.py), but for those the Brief names (`named`). Tasks in
+        counts on a page, nor on a task put aside (tasks/whose.py), but for those the Brief names (`named`). Tasks in
         the trash count too, or trashing one would tell an older event as the newest."""
         but, but_named = not_among(named, "t.id")
-        aside = f"SELECT t.id FROM tasks t WHERE t.project_id = ? AND {put_aside('t')}{but}"
+        aside = (
+            f"SELECT t.id FROM tasks t WHERE t.project_id = ? AND (t.status = '{PAGE_STATUS}'"
+            f" OR ({put_aside('t')}{but}))"
+        )
         calls = (
             "(e.type = 'commented' AND EXISTS (SELECT 1 FROM actor_mentions am"
             " WHERE am.event_id = e.id AND am.actor_id = ?))"
