@@ -22,7 +22,9 @@ const SCOPED = [...VIEWS.map(([, path]) => path), "/tasks/new", "/schedules/new"
 export function useProjectShown(): ProjectScope | undefined {
   const { pathname, search } = useLocation();
   const [, kind, id] =
-    /^\/(projects|tasks|schedules)\/([1-9]\d{0,14})(?:\/tasks|\/edit|\/orbit|\/files\/\d+)?$/.exec(pathname) ?? [];
+    /^\/(projects|tasks|schedules)\/([1-9]\d{0,14})(?:\/tasks|\/wiki(?:\/\w+)?|\/edit|\/orbit|\/files\/\d+)?$/.exec(
+      pathname,
+    ) ?? [];
   const task = useTask(kind === "tasks" ? Number(id) : 0, false).data;
   const schedule = useSchedule(kind === "schedules" ? Number(id) : 0, false).data;
   if (kind === "projects") return Number(id);

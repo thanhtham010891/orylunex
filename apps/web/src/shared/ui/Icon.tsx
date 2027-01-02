@@ -8,6 +8,7 @@ const PATHS = {
       <path d="M16 2v4M8 2v4M3 10h18" />
     </>
   ),
+  book: <path d="M4 19.5V5a2.5 2.5 0 012.5-2.5H20v19H6.5a2.5 2.5 0 010-5H20" />,
   check: <path d="M20 6L9 17l-5-5" />,
   checklist: (
     <>

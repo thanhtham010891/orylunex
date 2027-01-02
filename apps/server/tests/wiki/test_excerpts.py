@@ -2,6 +2,7 @@ import unicodedata
 
 import pytest
 
+from orylunex.core.text import fold_to_find
 from orylunex.wiki.excerpts import around, first_line
 from orylunex.wiki.models import EXCERPT
 
@@ -31,6 +32,7 @@ def test_the_first_line_is_without_its_marks(text, line):
         ("a " * 100 + "Needle" + " b" * 100, "needle", None),
         ("Đèn " * 80 + "Sân khấu", "sân khấu", None),
         ("İ" * 400 + "needle", "needle", None),
+        ("Đèn " * 80 + "Sân khấu", "san khau", None),
         (unicodedata.normalize("NFD", "Đèn sân khấu để ở đây. " * 20) + "needle", "needle", None),
     ],
 )
@@ -40,4 +42,4 @@ def test_the_line_of_a_search_shows_the_words(text, key, line):
     if line is not None:
         assert found == line
     else:
-        assert key in found.lower()
+        assert key in fold_to_find(key)(found)

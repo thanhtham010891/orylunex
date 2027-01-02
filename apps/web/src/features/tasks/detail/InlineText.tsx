@@ -18,7 +18,7 @@ export function InlineText({
   onClose: () => void;
 }) {
   const edit = useEditTask();
-  const mentions = useMentionOptions();
+  const mentions = useMentionOptions(task.project_id);
   const title = field === "title";
   return (
     <InlineEditor

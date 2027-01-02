@@ -100,3 +100,15 @@ def test_search_reads_titles_and_texts(wiki, project, services):
     assert [f.page.title for f in wiki.search(project, "backups", 10)[0]] == ["Backups", "Servers"]
     assert [f.page.id for f in wiki.search(project, "backups are", 10)[0]] == [page.id]
     assert wiki.search(project, "  ", 10) == ([], 0)
+
+
+def test_words_typed_without_accents_are_found_with_any(wiki, project):
+    seats = wiki.add(project, "Sơ đồ ghế", "Ghế nhỏ quá thì khách bấm nhầm.")
+    other = wiki.add(project, "Khách", "Để ý sơ đồ ghế.")
+
+    def ids(words):
+        return [f.page.id for f in wiki.search(project, words, 10)[0]]
+
+    assert ids("so do ghe") == ids("SƠ ĐỒ") == [seats.id, other.id]
+    assert ids("sơ dồ") == []
+    assert wiki.search(project, "bam nham", 10)[0][0].text == "Ghế nhỏ quá thì khách bấm nhầm."

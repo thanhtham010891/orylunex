@@ -182,12 +182,17 @@ export const useStats = (project?: number | "none") =>
 export const useTrashPages = () =>
   usePages(keys.trashPages, (offset, signal) => tasksApi.trash.list(offset, TRASH_PAGE, signal));
 
-/** How many tasks the trash holds, without loading them. */
+/** How many tasks and pages the trash holds, without loading them. */
 export const useTrashCount = () =>
   useQuery({
     queryKey: keys.trashCount,
-    queryFn: ({ signal }) => tasksApi.trash.list(0, 1, signal),
-    select: (first) => first.total,
+    queryFn: async ({ signal }) => {
+      const first = await Promise.all([
+        tasksApi.trash.list(0, 1, signal),
+        page("/api/trash/pages?limit=1", { signal }),
+      ]);
+      return first[0].total + first[1].total;
+    },
   });
 
 /* ---------------- mutations ---------------- */

@@ -317,7 +317,8 @@ describe("the trash link", () => {
     const calls = fakeApi({
       "GET /api/projects": () => [],
       "GET /api/stats": () => ({ open: 0, in_progress: 0, pending: 0, overdue: 0 }),
-      "GET /api/trash": () => ({ body: [], total: 240 }),
+      "GET /api/trash": () => ({ body: [], total: 200 }),
+      "GET /api/trash/pages": () => ({ body: [], total: 40 }),
       "GET /api/trash/schedules": () => ({ body: [], total: 1 }),
       "GET /api/schedules": () => [],
     });
@@ -327,6 +328,7 @@ describe("the trash link", () => {
     expect(await screen.findByRole("link", { name: "Trash, 241 in trash" })).toBeTruthy();
     expect(calls.find((c) => c.path === "/api/trash")?.search.get("limit")).toBe("1");
     expect(calls.find((c) => c.path === "/api/trash/schedules")?.search.get("limit")).toBe("1");
+    expect(calls.find((c) => c.path === "/api/trash/pages")?.search.get("limit")).toBe("1");
   });
 });
 

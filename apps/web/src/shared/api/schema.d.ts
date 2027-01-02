@@ -901,8 +901,8 @@ export interface paths {
     };
     /**
      * Search Pages
-     * @description The first 50 pages of the project with `q` in their title or text, any case, those with it in the title
-     *     first. `X-Total-Count`: how many there are.
+     * @description The first 50 pages of the project with `q` in their title or text, those with it in the title first. Any
+     *     case, and words typed without accents are found with any. `X-Total-Count`: how many there are.
      */
     get: operations["search_pages_api_projects__project_id__wiki_search_get"];
     put?: never;

@@ -5,8 +5,8 @@ import { Icon } from "../../../shared/ui/Icon";
 import { Markdown } from "../../../shared/ui/Markdown";
 import { useActionToast } from "../../../shared/ui/Toast";
 import { useInlineEdit } from "../../../shared/ui/useInlineEdit";
-import { useEditTask, useTaskMentions } from "../api";
-import { MentionChip } from "../mentions";
+import { useEditTask } from "../api";
+import { useMentionsOf } from "../mentions";
 import { toggleTaskAt } from "./toggleTask";
 import type { Task } from "../types";
 import { InlineText } from "./InlineText";
@@ -21,8 +21,7 @@ export function TaskDescription({ task, files }: { task: Task; files?: TextFiles
   const { editing, open, close, button } = useInlineEdit();
   const edit = useEditTask();
   const { fail } = useActionToast();
-  const mentioned = useTaskMentions(task.id).data?.mentions;
-  const mention = (id: number) => <MentionChip id={id} task={mentioned?.find((t) => t.id === id)} />;
+  const mention = useMentionsOf(task.id);
   const toggle = (offset: number, checked: boolean) => {
     const description = toggleTaskAt(task.description, offset, checked);
     if (description === null) return;

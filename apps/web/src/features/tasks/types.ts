@@ -22,6 +22,8 @@ export type Actor = Schemas["ActorOut"];
 export type TaskSummary = Schemas["TaskSummaryOut"];
 /** A task at the other end of a mention. */
 export type MentionedTask = Schemas["MentionedTaskOut"];
+/** A page of a wiki at the other end of a mention. */
+export type MentionedPage = Schemas["MentionedPageOut"];
 export type TaskMentions = Schemas["MentionsOut"];
 export type Stats = Schemas["StatsOut"];
 

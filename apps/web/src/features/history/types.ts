@@ -66,8 +66,9 @@ export interface ActivityFilters {
   kind?: ActivityKind;
 }
 
-/** The story of a task: what was said, and who had it and how far it was; or all of its history, each edit too. */
-export type HistoryPart = "story" | "all";
+/** The story of a task: what was said, and who had it and how far it was; or all of its history, each edit too. Of a page, only
+ * what was said: its other events have a shape of their own. */
+export type HistoryPart = "story" | "conversation" | "all";
 
 /** Where on the task page an event shows: its conversation, its files, or its activity (the hash of the link). */
 export function taskAnchor(type: string): "comments" | "attachments" | "activity" {

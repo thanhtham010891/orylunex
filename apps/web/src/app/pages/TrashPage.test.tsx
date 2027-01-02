@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { setOrgPrefs } from "../../shared/lib/orgDate";
 import { makeSession } from "../../features/account/testing";
 import { makeSchedule } from "../../features/schedules/testing";
+import { makeProject } from "../../features/projects/testing";
+import { makePage, makeTrashedPage } from "../../features/wiki/testing";
 import { makeTask } from "../../features/tasks/testing";
 import { keys } from "../../shared/api/keys";
 import { fakeApi, renderApp } from "../../shared/test/render";
@@ -16,6 +18,7 @@ describe("TrashPage", () => {
     setOrgPrefs({ timezone: "America/Los_Angeles", week_start: 0, working_days: [0, 1, 2, 3, 4] });
     fakeApi({
       "GET /api/trash": () => ({ body: [makeTask({ id: 7, title: "Old idea", ...deleted })], total: 1 }),
+      "GET /api/trash/pages": () => ({ body: [], total: 0 }),
       "GET /api/trash/schedules": () => ({ body: [], total: 0 }),
     });
     renderApp(<TrashPage />);
@@ -26,6 +29,7 @@ describe("TrashPage", () => {
   it("lists deleted tasks and schedules, and restores a task", async () => {
     const calls = fakeApi({
       "GET /api/trash": () => ({ body: [makeTask({ id: 7, title: "Old idea", ...deleted })], total: 1 }),
+      "GET /api/trash/pages": () => ({ body: [], total: 0 }),
       "GET /api/trash/schedules": () => ({
         body: [makeSchedule({ id: 2, title: "Old report", ...deleted })],
         total: 1,
@@ -44,6 +48,7 @@ describe("TrashPage", () => {
     const show = async (access: "admin" | "member") => {
       fakeApi({
         "GET /api/trash": () => ({ body: [makeTask({ id: 7, title: "Old idea", ...deleted })], total: 1 }),
+        "GET /api/trash/pages": () => ({ body: [], total: 0 }),
         "GET /api/trash/schedules": () => ({
           body: [makeSchedule({ id: 2, title: "Old report", ...deleted })],
           total: 1,
@@ -69,6 +74,7 @@ describe("TrashPage", () => {
   it("does not ask again about an old question once an admin made a member is an admin again", async () => {
     fakeApi({
       "GET /api/trash": () => ({ body: [makeTask({ id: 7, title: "Old idea", ...deleted })], total: 1 }),
+      "GET /api/trash/pages": () => ({ body: [], total: 0 }),
       "GET /api/trash/schedules": () => ({ body: [], total: 0 }),
     });
     const { client } = renderApp(<TrashPage />, { data: [[keys.session, makeSession({ access: "admin" })]] });
@@ -88,6 +94,7 @@ describe("TrashPage", () => {
     let tasks = [makeTask({ id: 7, title: "Old idea", ...deleted })];
     fakeApi({
       "GET /api/trash": () => ({ body: tasks, total: tasks.length }),
+      "GET /api/trash/pages": () => ({ body: [], total: 0 }),
       "GET /api/trash/schedules": () => ({ body: [], total: 0 }),
       "POST /api/tasks/7/restore": () => {
         tasks = [];
@@ -104,6 +111,7 @@ describe("TrashPage", () => {
     let schedules = [makeSchedule({ id: 2, title: "Old report", ...deleted })];
     fakeApi({
       "GET /api/trash": () => ({ body: [], total: 0 }),
+      "GET /api/trash/pages": () => ({ body: [], total: 0 }),
       "GET /api/trash/schedules": () => ({ body: schedules, total: schedules.length }),
       "DELETE /api/trash/schedules/2": () => {
         schedules = [];
@@ -122,6 +130,7 @@ describe("TrashPage", () => {
     let tasks = [makeTask({ id: 7, title: "Old idea", ...deleted })];
     fakeApi({
       "GET /api/trash": () => ({ body: tasks, total: tasks.length }),
+      "GET /api/trash/pages": () => ({ body: [], total: 0 }),
       "GET /api/trash/schedules": () => ({ body: [], total: 0 }),
       "DELETE /api/trash": () => {
         tasks = [];
@@ -151,6 +160,7 @@ describe("TrashPage", () => {
         const offset = Number(search.get("offset") ?? 0);
         return { body: trashed.slice(offset, offset + Number(search.get("limit"))), total: trashed.length };
       },
+      "GET /api/trash/pages": () => ({ body: [], total: 0 }),
       "GET /api/trash/schedules": () => ({ body: [], total: 0 }),
     });
     renderApp(<TrashPage />);
@@ -169,6 +179,7 @@ describe("TrashPage", () => {
     );
     fakeApi({
       "GET /api/trash": () => ({ body: [], total: 0 }),
+      "GET /api/trash/pages": () => ({ body: [], total: 0 }),
       "GET /api/trash/schedules": ({ search }) => {
         const offset = Number(search.get("offset") ?? 0);
         return { body: trashed.slice(offset, offset + Number(search.get("limit"))), total: trashed.length };
@@ -185,9 +196,57 @@ describe("TrashPage", () => {
   it("says when the trash is empty", async () => {
     fakeApi({
       "GET /api/trash": () => ({ body: [], total: 0 }),
+      "GET /api/trash/pages": () => ({ body: [], total: 0 }),
       "GET /api/trash/schedules": () => ({ body: [], total: 0 }),
     });
     renderApp(<TrashPage />);
     expect(await screen.findByText("Trash is empty")).toBeTruthy();
+  });
+
+  it("lists deleted pages with those that went along, and asks where one goes whose project was deleted", async () => {
+    const calls = fakeApi({
+      "GET /api/trash": () => ({ body: [], total: 0 }),
+      "GET /api/trash/schedules": () => ({ body: [], total: 0 }),
+      "GET /api/projects": () => [makeProject({ id: 9, name: "Shop" }), makeProject({ id: 10, name: "Blog" })],
+      "GET /api/trash/pages": () => ({
+        body: [
+          makeTrashedPage({ id: 1, title: "Product", pages: 2 }),
+          makeTrashedPage({ id: 2, title: "Buyers", trashed_with: 1 }),
+          makeTrashedPage({ id: 3, title: "Old", project_id: null }),
+        ],
+        total: 3,
+      }),
+      "POST /api/wiki/1/restore": () => makePage(),
+      "POST /api/wiki/3/restore": () => makePage({ id: 3 }),
+    });
+    renderApp(<TrashPage />, { data: [[keys.session, makeSession({ access: "admin" })]] });
+    const list = within(await screen.findByRole("list", { name: "Deleted pages" }));
+    const [product, buyers] = list.getAllByRole("listitem");
+    expect(product?.textContent).toMatch(/Shop.*2 pages/);
+    expect(buyers?.textContent).toMatch(/With “Product”/);
+    fireEvent.click(list.getByRole("button", { name: 'Delete "Product" forever' }));
+    expect(screen.getByText(/^"Product" and the 1 page inside will be permanently deleted/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(list.getByRole("button", { name: 'Restore "Product"' }));
+    expect(await screen.findByText('"Product" restored')).toBeTruthy();
+
+    fireEvent.click(list.getByRole("button", { name: 'Restore "Old"' }));
+    const dialog = within(screen.getByRole("dialog", { name: "Restore to which project?" }));
+    fireEvent.change(dialog.getByLabelText("Project"), { target: { value: "10" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Restore" }));
+    expect(await screen.findByText('"Old" restored')).toBeTruthy();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{}, { project_id: 10 }]);
+  });
+
+  it("cannot restore a page while there is no project", async () => {
+    fakeApi({
+      "GET /api/trash": () => ({ body: [], total: 0 }),
+      "GET /api/trash/schedules": () => ({ body: [], total: 0 }),
+      "GET /api/projects": () => [],
+      "GET /api/trash/pages": () => ({ body: [makeTrashedPage({ title: "Old", project_id: null })], total: 1 }),
+    });
+    renderApp(<TrashPage />);
+    fireEvent.click(await screen.findByRole("button", { name: 'Restore "Old"' }));
+    expect(await screen.findByText(/^Create a project first/)).toBeTruthy();
   });
 });

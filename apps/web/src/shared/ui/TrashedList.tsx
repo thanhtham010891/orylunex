@@ -32,6 +32,7 @@ export function TrashedList<T extends Trashed>({
   meta,
   restore,
   restoring,
+  ask,
   purge,
 }: {
   items: T[];
@@ -41,6 +42,8 @@ export function TrashedList<T extends Trashed>({
   meta: (item: T) => ReactNode;
   restore: (id: number) => Promise<unknown>;
   restoring: boolean;
+  /** Asks something about an item before it is restored: whether it does for this one, and restores it itself then. */
+  ask?: (item: T) => boolean;
   purge?: Purge<T>;
 }) {
   // `run` awaits the action: restoring or deleting the last item empties the trash, which unmounts this list before
@@ -70,7 +73,7 @@ export function TrashedList<T extends Trashed>({
                 className="btn btn-sm"
                 aria-label={`Restore "${item.title}"`}
                 disabled={restoring}
-                onClick={() => void run(() => restore(item.id), `"${item.title}" restored`)}
+                onClick={() => ask?.(item) || void run(() => restore(item.id), `"${item.title}" restored`)}
               >
                 <Icon name="rotate" className="size-3.5" />
                 Restore

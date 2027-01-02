@@ -70,7 +70,8 @@ function ViewLink({
   dot?: boolean;
 }) {
   const { pathname, search } = useLocation();
-  const current = pathname === path && parseProject(new URLSearchParams(search).get("project")) === project;
+  const here = pathname === path || (path.endsWith("/wiki") && pathname.startsWith(`${path}/`));
+  const current = here && parseProject(new URLSearchParams(search).get("project")) === project;
   return (
     <Link to={scoped(path, project)} aria-current={current ? "page" : undefined} className={navClass} title={tip}>
       <span className="relative">
@@ -103,6 +104,7 @@ function ScopeViews({ project, folded }: { project: ProjectScope; folded: boolea
   return (
     <div className="ml-[17px] flex flex-col gap-0.5 border-l border-line pl-1.5 group-data-folded/side:ml-0 group-data-folded/side:border-0 group-data-folded/side:pl-0">
       {own("", "file", "Overview")}
+      {own("/wiki", "book", "Wiki")}
       {own(
         "/tasks",
         "layers",

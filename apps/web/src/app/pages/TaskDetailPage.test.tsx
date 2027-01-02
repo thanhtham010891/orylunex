@@ -536,4 +536,41 @@ describe("TaskDetailPage", () => {
     fireEvent(title, dropped);
     expect(dropped.defaultPrevented).toBe(true);
   });
+
+  it("goes on to the wiki when its number is that of a page, and says when that page is gone", async () => {
+    const page = { id: 3, title: "Prices", project_id: 9, in_trash: false };
+    const api = (pages: object[]) =>
+      fakeApi({
+        "GET /api/tasks/3": () => ({ status: 404, body: { detail: "Task 3 not found", code: "is_page" } }),
+        "GET /api/mentions/pages": () => pages,
+      });
+    const show = () => renderApp(<TaskDetailPage />, { route: "/tasks/3", path: "/tasks/:taskId" });
+    api([page]);
+    const { unmount } = show();
+    expect((await screen.findByTestId("landed")).textContent).toBe("/projects/9/wiki/3");
+    unmount();
+    api([{ ...page, in_trash: true }]);
+    show();
+    expect(await screen.findByText("Page not found")).toBeTruthy();
+  });
+
+  it("lists the pages that mention a task, and those it mentions", async () => {
+    const page = (id: number, title: string, in_trash = false) => ({ id, title, project_id: 9, in_trash });
+    fakeApi({
+      ...quiet,
+      "GET /api/tasks/3": () => ({ body: makeTask({ id: 3 }) }),
+      "GET /api/tasks/3/mentions": () => ({
+        mentions: [],
+        mentioned_in: [],
+        pages: [page(7, "Words")],
+        pages_mentioned_in: [page(8, "Prices"), page(9, "Old", true)],
+      }),
+    });
+    renderApp(<TaskDetailPage />, { route: "/tasks/3#links", path: "/tasks/:taskId" });
+    const inside = within(await screen.findByRole("list", { name: "Mentioned in" }));
+    expect(inside.getByRole("link", { name: "Prices" }).getAttribute("href")).toBe("/projects/9/wiki/8");
+    expect(inside.getByText("Old (in trash)")).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "Mentions" })).getByRole("link", { name: "Words" })).toBeTruthy();
+    expect(pageTabs().getByRole("tab", { name: /Links/ }).textContent).toBe("Links3");
+  });
 });

@@ -31,8 +31,8 @@ export function DeleteProjectDialog({
       title="Delete project?"
       message={
         project.task_count > 0
-          ? `"${project.name}" will be permanently deleted. Its ${plural(project.task_count, "task")} and its schedules move to the trash; restored, they go to Home.`
-          : `"${project.name}" will be permanently deleted.`
+          ? `"${project.name}" will be permanently deleted. Its ${plural(project.task_count, "task")}, its schedules and the pages of its wiki move to the trash. A task or schedule restored from there goes to Home, a page to the project you choose.`
+          : `"${project.name}" will be permanently deleted. The pages of its wiki move to the trash.`
       }
       confirmText="Delete project"
       danger

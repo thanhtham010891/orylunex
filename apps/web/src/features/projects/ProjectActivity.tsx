@@ -1,7 +1,8 @@
 import { ActivityTimeline, type DescribedEvent } from "../../shared/ui/ActivityTimeline";
 import { Section } from "../../shared/ui/Section";
+import { type Restore, WhatChanged } from "../../shared/ui/OldText";
 import { useProjectHistory } from "./api";
-import { OldDescription, type Restore } from "./OldDescription";
+import { OldDescription } from "./OldDescription";
 import type { Project, ProjectEvent } from "./types";
 
 function describe(event: ProjectEvent, project: Project, restore: Restore): DescribedEvent {
@@ -11,7 +12,9 @@ function describe(event: ProjectEvent, project: Project, restore: Restore): Desc
       const did = from === 0 ? "Wrote" : to === 0 ? "Removed" : "Changed";
       const agreed = event.changes.agreed_by ? `, agreed to by ${event.changes.agreed_by.name}` : "";
       const more = event.text_kept ? (
-        <OldDescription project={project} event={event.id} restore={restore} />
+        <WhatChanged>
+          <OldDescription project={project} event={event.id} restore={restore} />
+        </WhatChanged>
       ) : (
         from > 0 && <p className="mt-0.5 text-xs text-muted">The text before was not kept</p>
       );

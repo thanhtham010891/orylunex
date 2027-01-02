@@ -23,6 +23,8 @@ const FEATURE_USES = {
   sessions: [],
   // Who several tasks can be given to: the agents of their project.
   tasks: ["projects", "sessions", "agents"],
+  // A page is a numbered thing as a task is: its number, its tags and what its text mentions are the same.
+  wiki: ["tasks"],
   dependencies: ["tasks"],
   attachments: ["tasks"],
   // Turns a recording attached to a task into text, and attaches that.

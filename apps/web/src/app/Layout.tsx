@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { type CSSProperties, Suspense, useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router";
 import { useOrgToday, useSettings } from "../features/settings";
 import { useLiveUpdates } from "../shared/api/liveUpdates";
@@ -14,7 +14,14 @@ export function Layout() {
   const { pathname, hash } = useLocation();
   const [shortcuts, setShortcuts] = useState(false);
   const [finder, setFinder] = useState(false);
-  const [folded, toggleFolded] = useFoldedSidebar();
+  const [chosen, toggleChosen] = useFoldedSidebar();
+  // A page with a column of its own beside the sidebar (the wiki) makes room for it with these classes: the sidebar is
+  // folded there, unless it is opened while one is there.
+  const [beside, setBeside] = useState("");
+  const [opened, setOpened] = useState(false);
+  if (!beside && opened) setOpened(false);
+  const folded = beside ? !opened : chosen;
+  const toggleFolded = () => (beside ? setOpened(!opened) : toggleChosen());
   // A new page starts at its top, unless its address names a place on it (`#comments`): the page scrolls there itself,
   // and its effects run before this one.
   const scrolledFor = useRef<string | null>(null);
@@ -41,7 +48,8 @@ export function Layout() {
 
   return (
     <div
-      className={`min-h-screen lg:grid ${folded ? "lg:grid-cols-[56px_minmax(0,1fr)]" : "lg:grid-cols-[244px_minmax(0,1fr)]"}`}
+      className="min-h-screen lg:grid lg:grid-cols-[var(--side)_minmax(0,1fr)]"
+      style={{ "--side": folded ? "56px" : "244px" } as CSSProperties}
     >
       <a
         href="#main"
@@ -69,7 +77,7 @@ export function Layout() {
           <CommandPalette onClose={() => setFinder(false)} />
         </Suspense>
       )}
-      <main id="main" ref={main} tabIndex={-1} className="min-w-0 outline-none">
+      <main id="main" ref={main} tabIndex={-1} className={`min-w-0 outline-none ${beside}`}>
         <RefreshNotice />
         {/* One width, one edge and one height of the title for every page: nothing jumps from one to the next. */}
         <div className="mx-auto max-w-[1280px] px-5 pt-5 pb-20 lg:px-10 lg:pt-9">
@@ -82,7 +90,7 @@ export function Layout() {
             // Every route renders inside the shared error boundary; a lazy page shows a skeleton while it loads.
             <ErrorBoundary resetKey={pathname}>
               <Suspense fallback={<SkeletonList count={4} />}>
-                <Outlet />
+                <Outlet context={setBeside} />
               </Suspense>
             </ErrorBoundary>
           ) : (

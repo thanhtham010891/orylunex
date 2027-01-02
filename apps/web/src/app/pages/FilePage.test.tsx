@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { makeTask } from "../../features/tasks/testing";
-import { renderApp } from "../../shared/test/render";
+import { fakeApi, renderApp } from "../../shared/test/render";
 import { FilePage } from "./FilePage";
 
 /** Opens file 7 of task 3, whose bytes are `text`. */
@@ -118,5 +118,20 @@ describe("FilePage", () => {
     expect((await screen.findByText(/^>+$/)).tagName).toBe("PRE");
     expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
     vi.restoreAllMocks();
+  });
+
+  it("leads back to the page of a wiki that a file is of", async () => {
+    fakeApi({
+      "GET /api/tasks/3": () => ({ status: 404, body: { detail: "Task 3 not found", code: "is_page" } }),
+      "GET /api/mentions/pages": () => [{ id: 3, title: "Prices", project_id: 9, in_trash: false }],
+      "GET /api/projects": () => [],
+      "GET /api/tasks/3/attachments": () => [
+        { id: 7, task_id: 3, filename: "a.txt", content_type: "text/plain", size: 1, sha256: "", created_at: "" },
+      ],
+      "GET /api/tasks/3/attachments/7/content": () => "x",
+    });
+    renderApp(<FilePage />, { route: "/tasks/3/files/7", path: "/tasks/:taskId/files/:fileId" });
+    const back = await screen.findByRole("link", { name: "#3 Prices" });
+    expect(back.getAttribute("href")).toBe("/projects/9/wiki/3#attachments");
   });
 });

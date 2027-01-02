@@ -118,6 +118,7 @@ describe("TaskHistory", () => {
       "GET /api/mentions": () => [
         { id: 7, title: "Fix the login", type: "normal", status: "open", project_id: null, in_trash: false },
       ],
+      "GET /api/mentions/pages": () => [],
     });
     renderApp(<TaskHistory task={{ id: 1 }} />);
     const comments = await screen.findByRole("region", { name: "History" });

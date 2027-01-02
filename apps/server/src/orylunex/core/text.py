@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from orylunex.core.errors import InvalidError
 
@@ -21,6 +21,7 @@ _CODE = re.compile(
 # `#12` as a word of its own: not `page#12` (a link), `/#12`, `&#12;` (an entity) nor `##12`. At most 15 digits, which
 # the web UI reads exactly.
 _MENTION = re.compile(r"(?<![\w#/&@])#([1-9][0-9]{0,14})\b")
+_ACCENTS = re.compile("[\\u0300-\\u036f]+")
 
 
 def name_key(value: str) -> str:
@@ -33,6 +34,19 @@ def search_key(value: str) -> str:
     """The form in which search words and tags are compared: lower case, with both ways of writing an accent made one
     (see name_key). A plain letter does not match an accented one."""
     return unicodedata.normalize("NFC", value.lower())
+
+
+def without_accents(folded: str) -> str:
+    """A folded text with plain letters only: what is typed on a keyboard without accents."""
+    if folded.isascii():
+        return folded
+    return _ACCENTS.sub("", unicodedata.normalize("NFD", folded)).replace("đ", "d")
+
+
+def fold_to_find(key: str) -> Callable[[str], str]:
+    """How to fold a text in which the words `key` (folded) are looked for: words typed without accents are found with
+    any, those with accents only as they are written."""
+    return search_key if without_accents(key) != key else lambda value: without_accents(search_key(value))
 
 
 def clean_required(value: str, label: str, max_length: int) -> str:

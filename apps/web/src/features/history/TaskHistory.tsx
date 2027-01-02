@@ -27,7 +27,7 @@ export function TaskHistory({
   agents,
   recorder,
 }: {
-  task: Pick<Task, "id">;
+  task: Pick<Task, "id"> & Partial<Pick<Task, "project_id">>;
   files?: TextFiles;
   filesOf?: FilesOf;
   agents?: number[];
@@ -71,7 +71,7 @@ export function TaskHistory({
           {choice("All changes", true)}
         </div>
       </div>
-      <CommentBox taskId={task.id} files={files} agents={agents} recorder={recorder} />
+      <CommentBox taskId={task.id} files={files} agents={agents} recorder={recorder} project={task.project_id} />
       {isLoading && <div className="skeleton h-16" />}
       {error && <p className="text-danger">Could not load the history. {describeError(error)}</p>}
       <ol className="mt-5 grid grid-cols-[minmax(0,1fr)]">
@@ -88,7 +88,7 @@ export function TaskHistory({
   );
 }
 
-function EntryRow({ entry, describe }: { entry: Entry; describe: (event: TaskEvent) => Told }) {
+export function EntryRow({ entry, describe }: { entry: Entry; describe: (event: TaskEvent) => Told }) {
   const { kind, events } = entry;
   const [event] = events;
   const by = byWhom(event) ?? "Somebody";
