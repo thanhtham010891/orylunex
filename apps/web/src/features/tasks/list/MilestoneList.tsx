@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { formatOrgDay } from "../../../shared/lib/format";
-import { QueryError, Section, SkeletonList } from "../../../shared/ui/Feedback";
+import { QueryError, SkeletonList } from "../../../shared/ui/Feedback";
+import { Section } from "../../../shared/ui/Section";
 import { Icon } from "../../../shared/ui/Icon";
 import { useTaskPages } from "../api";
 import { DueChip } from "../Chips";

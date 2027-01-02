@@ -12,6 +12,7 @@ from orylunex.actors.roster import RosterService
 from orylunex.actors.roster_repository import RosterRepository
 from orylunex.actors.service import ActorService
 from orylunex.actors.session_token_repository import SessionTokenRepository
+from orylunex.attachments.checks import SizeLimits
 from orylunex.attachments.repository import AttachmentRepository
 from orylunex.attachments.service import AttachmentService
 from orylunex.attachments.storage import FileStore
@@ -99,14 +100,15 @@ def build_services(
     via: Via | None = None,
     actor: EventActor | None = None,
     max_files_bytes: int | None = None,
+    size_limits: SizeLimits | None = None,
     password_cost: PasswordCost = DEFAULT_COST,
     executor: Executor | None = None,
 ) -> Services:
     """All services over one database. `files_dir` stores attachment files (created on first upload), at most
-    `max_files_bytes` of them in all (None: no limit). `via` marks the history entries of every change made through
-    these services, and `actor` names who made them; with neither, each is marked with whoever is acting
-    (core/acting.py). `password_cost`: what a password check costs (tests lower it). `executor`
-    runs the proposals that are agreed (agents.py)."""
+    `max_files_bytes` of them in all (None: no limit), each within `size_limits`. `via` marks the history entries of
+    every change made through these services, and `actor` names who made them; with neither, each is marked with whoever
+    is acting (core/acting.py). `password_cost`: what a password check costs (tests lower it). `executor` runs the
+    proposals that are agreed (agents.py)."""
     tasks_repo, projects_repo, events = TaskRepository(db), ProjectRepository(db), EventRepository(db, via, actor)
     actors_repo = ActorRepository(db)
     dependencies_repo = DependencyRepository(db)
@@ -208,6 +210,7 @@ def build_services(
             events,
             clock=clock,
             max_total_bytes=max_files_bytes,
+            size_limits=size_limits,
         ),
         comments=CommentService(tasks_repo, events, AgentMentionRepository(db), clock=clock),
         questions=QuestionService(QuestionRepository(db), tasks_repo, events, clock=clock),

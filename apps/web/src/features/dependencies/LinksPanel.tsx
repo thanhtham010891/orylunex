@@ -2,7 +2,7 @@ import { Children, type ReactNode, useState } from "react";
 import { describeError } from "../../shared/api/errors";
 import { LIMITS } from "../../shared/api/limits";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
-import { Section } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { Icon } from "../../shared/ui/Icon";
 import { useActionToast } from "../../shared/ui/Toast";
 import { formatDayTime, isOpen, isRun, type Task, TaskLinkRow, type TaskSummary, useTaskMentions } from "../tasks";

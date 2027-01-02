@@ -1,9 +1,12 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
+import { TimeZoneField } from "../../shared/ui/TimeZoneField";
 import { useState, type FormEvent } from "react";
 import { describeError } from "../../shared/api/errors";
 import { adminOnly, versionConflict } from "../../shared/api/http";
 import { LIMITS } from "../../shared/api/limits";
 import { formatDay, plural } from "../../shared/lib/format";
-import { browserTimeZone, dateIn, timeZoneOptions } from "../../shared/lib/orgDate";
+import { browserTimeZone, dateIn } from "../../shared/lib/orgDate";
+import { written, zoneToday } from "../../shared/lib/zoneNames";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { Field, FormActions, FormAlert } from "../../shared/ui/FormFields";
 import { useActionToast } from "../../shared/ui/Toast";
@@ -84,10 +87,11 @@ export function SettingsForm({ settings }: { settings: OrgSettings }) {
     setOffer(null);
   }
 
-  const browser = browserTimeZone();
+  const browser = zoneToday(browserTimeZone());
   return (
     <>
       <form noValidate aria-label="Settings" onSubmit={(e) => void onSubmit(e)} className="card grid gap-5 px-4 py-5">
+        <PanelHead padded icon="settings" title="Dates and trash" />
         <FormAlert message={error} />
         <Field
           id="timezone"
@@ -101,21 +105,15 @@ export function SettingsForm({ settings }: { settings: OrgSettings }) {
           showHint
         >
           <div className="flex gap-2">
-            <select
+            <TimeZoneField
               id="timezone"
-              className="input min-w-0 flex-1 md:max-w-[calc(50%-8px)]"
+              className="min-w-0 flex-1 md:max-w-[calc(50%-8px)]"
               value={values.timezone}
-              onChange={(e) => set({ timezone: e.target.value })}
-            >
-              {timeZoneOptions(values.timezone).map((zone) => (
-                <option key={zone} value={zone}>
-                  {zone}
-                </option>
-              ))}
-            </select>
-            {browser !== values.timezone && (
+              onChange={(timezone) => set({ timezone })}
+            />
+            {browser !== zoneToday(values.timezone) && (
               <button type="button" className="btn shrink-0" onClick={() => set({ timezone: browser })}>
-                Use {browser}
+                Use {written(browser)}
               </button>
             )}
           </div>

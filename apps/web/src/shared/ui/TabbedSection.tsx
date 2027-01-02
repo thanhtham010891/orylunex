@@ -70,11 +70,14 @@ export function TabbedSection({ label, tabs }: { label: string; tabs: Tab[] }) {
 
   return (
     <section aria-label={label} className="card overflow-clip">
-      <div ref={setRow} className="flex h-11 items-center gap-1 border-b border-line pr-4 pl-2 max-sm:pr-2">
+      <div
+        ref={setRow}
+        className="flex h-12 items-center gap-1 border-b border-line bg-surface-2 pr-4 pl-2 max-sm:pr-2"
+      >
         <div
           role="tablist"
           aria-label={label}
-          className="-mb-px flex h-11 min-w-0 flex-1 items-stretch gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
+          className="-mb-px flex h-12 min-w-0 flex-1 items-stretch gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
         >
           {tabs.map((tab, index) => (
             <button
@@ -91,9 +94,9 @@ export function TabbedSection({ label, tabs }: { label: string; tabs: Tab[] }) {
               tabIndex={tab.id === current ? 0 : -1}
               onClick={() => setSelected(tab.id)}
               onKeyDown={(event) => onKey(event, index)}
-              className="flex shrink-0 cursor-pointer items-center gap-2 border-b-2 border-transparent px-2.5 text-[13px] font-semibold text-fg-2 hover:text-fg aria-selected:border-primary aria-selected:text-fg"
+              className="flex shrink-0 cursor-pointer items-center gap-2 border-b-2 border-transparent px-2.5 text-sm font-semibold text-fg-2 hover:text-fg aria-selected:border-primary aria-selected:text-primary"
             >
-              <Icon name={tab.icon} className="size-4 text-muted max-sm:hidden" />
+              <Icon name={tab.icon} className="size-4 max-sm:hidden" />
               {tab.title}
               <span data-tab-count={tab.id} className="text-xs font-medium text-muted tabular-nums empty:hidden" />
             </button>

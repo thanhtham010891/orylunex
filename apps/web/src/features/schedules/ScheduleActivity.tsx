@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ActivityTimeline, Quoted as Q, type DescribedEvent } from "../../shared/ui/ActivityTimeline";
-import { Section } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { PRIORITY_LABEL } from "../tasks";
 import { useScheduleHistory } from "./api";
 import { describeRule } from "./describe";

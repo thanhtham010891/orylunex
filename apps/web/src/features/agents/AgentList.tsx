@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { useState } from "react";
 import { plural } from "../../shared/lib/format";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
@@ -36,7 +37,9 @@ export function AgentList({
     <>
       {adding && (
         <section className="card mb-4 px-4 py-5" aria-label="Add an agent">
-          <h2 className="mb-4 text-[15px] font-semibold">New agent</h2>
+          <div className="mb-5">
+            <PanelHead padded icon="plus" title="New agent" />
+          </div>
           <AgentForm
             projects={projects}
             onCancel={onAddingDone}

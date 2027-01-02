@@ -3,10 +3,10 @@ import { Link } from "react-router";
 import { LIMITS } from "../../shared/api/limits";
 import { formatBytes } from "../../shared/lib/format";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
-import { Section } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { Icon } from "../../shared/ui/Icon";
 import { useActionToast } from "../../shared/ui/Toast";
-import { downloadAttachment, useAttachmentBlob, useAttachmentMutations, useAttachments } from "./api";
+import { downloadAttachment, useAttachmentBlob, useAttachmentMutations, useAttachments, useFileLimits } from "./api";
 import { describeFile, fileHref, isImage, isShown } from "./format";
 import type { Attachment } from "./types";
 import { useSeen } from "./useSeen";
@@ -66,6 +66,7 @@ function AttachmentRow({ attachment, onDelete }: { attachment: Attachment; onDel
 
 export function AttachmentPanel({ taskId }: { taskId: number }) {
   const { data: attachments = [], isLoading } = useAttachments(taskId);
+  const { data: limits } = useFileLimits();
   const m = useAttachmentMutations(taskId);
   const { toast, fail } = useActionToast();
   const input = useRef<HTMLInputElement>(null);
@@ -156,8 +157,8 @@ export function AttachmentPanel({ taskId }: { taskId: number }) {
                     </button>
                   </p>
                   <p className="hint">
-                    Images, PDF, text, Markdown, CSV or JSON up to {formatBytes(LIMITS.attachmentSize)} · MP3, M4A, WAV,
-                    Ogg or WebM audio up to {formatBytes(LIMITS.audioSize)}
+                    Images, PDF, text, Markdown, CSV or JSON{limits && ` up to ${formatBytes(limits.file)}`} · MP3, M4A,
+                    WAV, Ogg or WebM audio{limits && ` up to ${formatBytes(limits.audio)}`}
                   </p>
                 </>
               )}

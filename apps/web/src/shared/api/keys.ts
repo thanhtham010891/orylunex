@@ -29,6 +29,8 @@ export const keys = {
   shiftPreview: (taskId: number, from: string, to: string) => ["shift-preview", taskId, from, to] as const,
   /** The languages speech can be turned into text in. */
   speech: ["speech"] as const,
+  /** How large a file may be, a setting of the server. */
+  attachmentLimits: ["attachment-limits"] as const,
   attachments: (taskId: number) => ["attachments", taskId] as const,
   /** The bytes of one attachment, which never change: not refetched after a change (`useInvalidateAll`). */
   attachmentContent: (taskId: number, id: number, as: "blob" | "text" = "blob") =>

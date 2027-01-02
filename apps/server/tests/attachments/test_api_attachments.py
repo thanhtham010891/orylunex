@@ -6,7 +6,7 @@ from signing import make_app, signed_in
 
 from orylunex import config
 from orylunex.attachments.api import content_disposition
-from orylunex.attachments.checks import MAX_ATTACHMENT_SIZE
+from orylunex.attachments.checks import SizeLimits
 from orylunex.attachments.storage import FileStore
 from orylunex.schedules.repository import ScheduleRepository
 
@@ -112,7 +112,7 @@ def test_upload_rejections(client, name, data, status, add_task):
 
 def test_upload_too_large_is_413(client, files_dir, add_task):
     task = add_task(client)
-    res = upload(client, task["id"], "big.txt", b"x" * (MAX_ATTACHMENT_SIZE + 1))
+    res = upload(client, task["id"], "big.txt", b"x" * (SizeLimits.file + 1))
     assert res.status_code == 413
     assert not files_dir.exists() or list(files_dir.iterdir()) == []
 

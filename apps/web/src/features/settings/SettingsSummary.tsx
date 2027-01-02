@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import type { ReactNode } from "react";
 import { formatDay, parseDay, plural } from "../../shared/lib/format";
 import { dateIn } from "../../shared/lib/orgDate";
@@ -28,48 +29,51 @@ export function SettingsSummary({ settings }: { settings: OrgSettings }) {
   return (
     <>
       <p className="mb-4 text-[13px] text-fg-2">Only an admin changes these settings.</p>
-      <dl aria-label="Settings" className="card divide-y divide-line">
-        <Row name="Time zone">
-          {timezone}
-          <span className="block text-[13px] text-muted">Today there: {formatDay(dateIn(timezone))}</span>
-        </Row>
-        <Row name="First day of the week">{weekStart === 6 ? "Sunday" : "Monday"}</Row>
-        <Row name="Working days">
-          {week
-            .filter((day) => working.includes(day))
-            .map((day) => WEEKDAYS[day])
-            .join(", ")}
-        </Row>
-        <Row name="Keep deleted items for">{plural(settings.trash_retention_days, "day")}</Row>
-        <Row name="Holidays">
-          {holidays.length === 0 ? (
-            <span className="text-muted">None</span>
-          ) : (
-            <ul className="flex flex-col gap-1">
-              {holidays.map((holiday) => (
-                <li key={holiday.date}>
-                  {holiday.name} <span className="text-muted">· {holidayDay(holiday)}</span>
+      <div className="card">
+        <PanelHead icon="settings" title="Organization" />
+        <dl aria-label="Settings" className="divide-y divide-line">
+          <Row name="Time zone">
+            {timezone}
+            <span className="block text-[13px] text-muted">Today there: {formatDay(dateIn(timezone))}</span>
+          </Row>
+          <Row name="First day of the week">{weekStart === 6 ? "Sunday" : "Monday"}</Row>
+          <Row name="Working days">
+            {week
+              .filter((day) => working.includes(day))
+              .map((day) => WEEKDAYS[day])
+              .join(", ")}
+          </Row>
+          <Row name="Keep deleted items for">{plural(settings.trash_retention_days, "day")}</Row>
+          <Row name="Holidays">
+            {holidays.length === 0 ? (
+              <span className="text-muted">None</span>
+            ) : (
+              <ul className="flex flex-col gap-1">
+                {holidays.map((holiday) => (
+                  <li key={holiday.date}>
+                    {holiday.name} <span className="text-muted">· {holidayDay(holiday)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Row>
+          <Row name="Statuses of new projects">
+            <ul className="flex flex-wrap gap-1.5">
+              {statuses.map(({ name, color }) => (
+                <li key={name} className="chip text-fg">
+                  <span
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-full"
+                    // The server keeps only project colors.
+                    style={{ background: PROJECT_COLORS[color as ProjectColor] }}
+                  />
+                  {name}
                 </li>
               ))}
             </ul>
-          )}
-        </Row>
-        <Row name="Statuses of new projects">
-          <ul className="flex flex-wrap gap-1.5">
-            {statuses.map(({ name, color }) => (
-              <li key={name} className="chip text-fg">
-                <span
-                  aria-hidden="true"
-                  className="size-2 shrink-0 rounded-full"
-                  // The server keeps only project colors.
-                  style={{ background: PROJECT_COLORS[color as ProjectColor] }}
-                />
-                {name}
-              </li>
-            ))}
-          </ul>
-        </Row>
-      </dl>
+          </Row>
+        </dl>
+      </div>
     </>
   );
 }

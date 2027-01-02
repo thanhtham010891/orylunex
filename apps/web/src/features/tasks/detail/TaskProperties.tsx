@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { formatDateTime } from "../../../shared/lib/format";
 import { Icon } from "../../../shared/ui/Icon";
+import { PanelHead } from "../../../shared/ui/PanelHead";
 import { TaskSessionLine } from "../../sessions";
 import { ProjectChip, TagLink } from "../Chips";
 import { isDone, isMilestone, isOpen } from "../format";
@@ -41,18 +42,21 @@ export function TaskProperties({
 }) {
   const done = isDone(task);
   return (
-    <aside aria-labelledby="props-heading" className={`card px-4 py-2 lg:sticky lg:top-6 ${className}`}>
-      <div className="flex items-center justify-between pt-2 pb-1">
-        <h2 id="props-heading" className="eyebrow">
-          Properties
-        </h2>
-        {/* The form changes every field, the tags and times too, which are only shown here. */}
-        <Link to={`/tasks/${task.id}/edit`} className="btn btn-ghost btn-sm -mr-2" aria-label="Edit every field">
-          <Icon name="edit" className="size-3.5" />
-          Edit
-        </Link>
-      </div>
-      <dl className="divide-y divide-line">
+    <aside aria-labelledby="props-heading" className={`card px-4 pt-5 pb-2 lg:sticky lg:top-6 ${className}`}>
+      {/* The form changes every field, the tags and times too, which are only shown here. */}
+      <PanelHead
+        padded
+        id="props-heading"
+        icon="list"
+        title="Properties"
+        actions={
+          <Link to={`/tasks/${task.id}/edit`} className="btn btn-ghost btn-sm -mr-2" aria-label="Edit every field">
+            <Icon name="edit" className="size-3.5" />
+            Edit
+          </Link>
+        }
+      />
+      <dl className="mt-1 divide-y divide-line">
         <Prop label="Status">
           <StatusSelect task={task} />
           {waiting}

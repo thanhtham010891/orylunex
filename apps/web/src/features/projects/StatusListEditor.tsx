@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { useEffect, useId, useState } from "react";
 import { CONFLICT_TEXT, describeError } from "../../shared/api/errors";
 import { adminOnly, versionConflict } from "../../shared/api/http";
@@ -172,12 +173,8 @@ export function StatusListEditor({
 
   return (
     <section aria-labelledby={headingId} className="card mt-6 grid gap-5 px-4 py-5">
-      <div>
-        <h2 id={headingId} className="text-base font-semibold">
-          {title}
-        </h2>
-        <p className="mt-1 text-[13px] text-fg-2">{intro}</p>
-      </div>
+      <PanelHead padded id={headingId} icon="checklist" title={title} />
+      <p className="text-[13px] text-fg-2">{intro}</p>
       <FormAlert message={error} />
 
       {CATEGORIES.map((category) => {

@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { describeError } from "../../shared/api/errors";
@@ -17,17 +18,14 @@ export function Code({ project, code, fetch }: { project: number; code: OrbitCod
   const merged = code.merged.length;
   return (
     <section aria-labelledby="code" className="card overflow-hidden text-[13px]">
+      <PanelHead id="code" icon="file" title="Code" actions={fetch} />
       <div className="px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5 text-muted">
           <p className="min-w-0 break-words">
-            <span id="code" role="heading" aria-level={2} className="mr-2.5 text-sm font-semibold text-fg">
-              Code
-            </span>
             {merged > 0 && `${plural(merged, "milestone")} ${merged === 1 ? "is" : "are"} in ${code.branch}. `}
             <Mono>{code.branch}</Mono> is at <Mono>{code.commit.slice(0, 7)}</Mono>
             {code.at > 0 && `, read ${formatWhen(new Date(code.at * 1000).toISOString())}`}
           </p>
-          {fetch}
         </div>
         {code.made && code.copy_path && (
           <details className="mt-2">

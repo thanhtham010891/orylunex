@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { formatDateTime, parseDay } from "../../shared/lib/format";
 import { knownTimeZone } from "../../shared/lib/orgDate";
-import { Section } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { STATUS_LABEL, StatusChip, type TaskStatus } from "../tasks";
 import { useScheduleRuns } from "./api";
 import { nextRunLabel } from "./describe";

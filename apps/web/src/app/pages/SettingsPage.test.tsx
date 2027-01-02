@@ -94,6 +94,18 @@ describe("SettingsPage: hints", () => {
   });
 });
 
+it("SettingsPage saves the time zone that was found by typing", async () => {
+  const api = server();
+  renderApp(<SettingsPage />, { data: [[keys.settings, api.state()]] });
+  const zone = screen.getByRole("combobox", { name: "Time zone" });
+  fireEvent.change(zone, { target: { value: "paris" } });
+  fireEvent.keyDown(zone, { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await waitFor(() =>
+    expect(api.calls.find((c) => c.method === "PATCH")?.body).toMatchObject({ timezone: "Europe/Paris", version: 3 }),
+  );
+});
+
 describe("SettingsPage: statuses of new projects", () => {
   it("saves the list with the settings' version, then the holidays with the next one", async () => {
     const api = server();

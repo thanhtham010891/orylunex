@@ -14,8 +14,6 @@ export const LIMITS = {
   projectDescription: 50_000,
   blockersPerTask: 20,
   attachmentsPerTask: 20,
-  attachmentSize: 10 * 1024 * 1024,
-  audioSize: 50 * 1024 * 1024,
   ruleInterval: 365,
   ruleMaxRuns: 1000,
   ruleSpanDays: 365,

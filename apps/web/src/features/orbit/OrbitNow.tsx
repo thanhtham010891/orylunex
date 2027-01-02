@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { describeError } from "../../shared/api/errors";
@@ -44,7 +45,8 @@ export function OrbitNow({ project, orbit, admin }: { project: number; orbit: Or
   const on = orbit.doing !== "off";
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <section aria-label="State" className="card overflow-hidden">
+      <section aria-labelledby="orbit-state" className="card overflow-hidden">
+        <PanelHead id="orbit-state" icon="play" title="State" />
         <div className="flex flex-wrap items-center justify-between gap-3.5 px-4 py-4.5">
           <div
             ref={status}
@@ -119,15 +121,17 @@ const Line = ({ children }: { children: ReactNode }) => (
   <div className="border-t border-line px-4 py-3 text-[13px] text-muted">{children}</div>
 );
 
+const TODO = "grid gap-2.5 px-4 py-4 text-[13px] text-fg-2";
+
 function NotInstalled({ admin }: { admin: boolean }) {
   return (
-    <div className="card grid gap-2.5 px-4 py-4.5 text-[13px] text-fg-2">
-      <p className="text-sm font-semibold text-fg">Orbit is not installed on the machine of Orylunex</p>
+    <div className="card">
+      <PanelHead icon="alert" title="Orbit is not installed on the machine of Orylunex" />
       {admin && (
-        <>
+        <div className={TODO}>
           <p>Run this there once. Then a team of agents is started and stopped on this page.</p>
           <Command>orylunex service install --orbit</Command>
-        </>
+        </div>
       )}
     </div>
   );
@@ -143,13 +147,13 @@ const AWAY = {
 function Away({ orbit, admin }: { orbit: Orbit; admin: boolean }) {
   const [title, todo, run] = AWAY[orbit.away || "away"];
   return (
-    <div role="status" className="card grid gap-2.5 px-4 py-4.5 text-[13px] text-fg-2">
-      <p className="text-sm font-semibold text-fg">{title}</p>
+    <div role="status" className="card">
+      <PanelHead icon="alert" title={title} />
       {admin && (
-        <>
+        <div className={TODO}>
           <p>{todo}</p>
           <Command>{run}</Command>
-        </>
+        </div>
       )}
     </div>
   );

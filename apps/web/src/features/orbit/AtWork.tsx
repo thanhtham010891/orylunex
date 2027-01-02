@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { Avatar } from "../../shared/ui/Avatar";
 import { useAgentSessions } from "../sessions";
 import { useActors, useNamedTasks } from "../tasks";
@@ -16,12 +17,10 @@ export function AtWork({ project, orbit }: { project: number; orbit: Orbit }) {
     <div
       className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${usage.length ? "md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]" : ""}`}
     >
-      <section aria-labelledby="at-work" className="card px-4 py-4">
-        <h2 id="at-work" className="text-sm font-semibold">
-          At work now
-        </h2>
-        {!sessions.length && <p className="mt-2 text-[13px] text-muted">Nobody works right now.</p>}
-        <ul aria-label="Working now" className="divide-y divide-line">
+      <section aria-labelledby="at-work" className="card px-4 py-5">
+        <PanelHead padded id="at-work" icon="users" title="At work now" />
+        {!sessions.length && <p className="mt-4 text-[13px] text-muted">Nobody works right now.</p>}
+        <ul aria-label="Working now" className="mt-2 divide-y divide-line">
           {sessions.map(({ agent, task }) => {
             const id = actors?.find((a) => a.name === agent)?.id;
             const more = told.find((t) => t.actor_id === id && t.task_id === task);
@@ -46,11 +45,9 @@ export function AtWork({ project, orbit }: { project: number; orbit: Orbit }) {
         </ul>
       </section>
       {usage.length > 0 && (
-        <section aria-labelledby="account" className="card px-4 py-4">
-          <h2 id="account" className="mb-2 text-sm font-semibold">
-            Claude account
-          </h2>
-          <ul className="grid gap-3 text-sm">
+        <section aria-labelledby="account" className="card px-4 py-5">
+          <PanelHead padded id="account" icon="timeline" title="Claude account" />
+          <ul className="mt-4 grid gap-3 text-sm">
             {usage.map(({ name, used, until }) => (
               <li key={name}>
                 <p className="flex justify-between gap-3">

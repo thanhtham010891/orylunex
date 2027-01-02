@@ -69,7 +69,7 @@ export function Inbox({ items, below }: { items: InboxItem[]; below?: ReactNode 
                 aria-expanded={shown}
                 aria-controls={seen.includes(item.key) ? pane : undefined}
                 onClick={() => toggle(item.key)}
-                className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-surface-2 focus-visible:-outline-offset-2 lg:px-7"
+                className={`flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left hover:bg-surface-2 focus-visible:-outline-offset-2 lg:px-7 ${shown ? "bg-surface-2" : ""}`}
               >
                 <span
                   className={`grid size-8 shrink-0 place-items-center rounded-lg ${item.gone ? "bg-surface-3 text-muted" : item.alarm ? "bg-warning-soft text-warning" : "bg-primary-soft text-primary"}`}
@@ -77,7 +77,7 @@ export function Inbox({ items, below }: { items: InboxItem[]; below?: ReactNode 
                   <Icon name={item.gone ? "check" : item.icon} className="size-4" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className={shown ? "text-[13px] font-medium text-fg-2" : "text-xs text-muted"}>
+                  <span className={shown ? "text-[15px] font-semibold" : "text-xs text-muted"}>
                     {item.gone ? "No longer waits" : item.kind}
                   </span>
                   {/* Open, its title and since when it waits are right below. */}

@@ -1,4 +1,4 @@
-import { Section } from "../../../shared/ui/Feedback";
+import { Section } from "../../../shared/ui/Section";
 import { blockerProgress } from "../format";
 import type { Task } from "../types";
 

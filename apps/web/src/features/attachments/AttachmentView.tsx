@@ -1,10 +1,11 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router";
 import { blockingError } from "../../shared/api/refresh";
 import { formatBytes } from "../../shared/lib/format";
 import { ErrorBoundary } from "../../shared/ui/ErrorBoundary";
 import { type Crumb, EmptyState, PageHeader, QueryError } from "../../shared/ui/Feedback";
-import { Icon } from "../../shared/ui/Icon";
+import { Icon, type IconName } from "../../shared/ui/Icon";
 import { Markdown } from "../../shared/ui/Markdown";
 import { useActionToast } from "../../shared/ui/Toast";
 import { downloadAttachment, useAttachmentBlob, useAttachmentContent, useAttachmentText } from "./api";
@@ -120,6 +121,13 @@ function AudioFile({ attachment }: { attachment: Attachment }) {
   );
 }
 
+const headOf = (file: Attachment): { icon: IconName; title: string } =>
+  isImage(file)
+    ? { icon: "image", title: "Image" }
+    : isAudio(file)
+      ? { icon: "play", title: "Recording" }
+      : { icon: "file", title: "Content" };
+
 /** A file, read in the browser: its text, formatted or as written (`?view=source`), its image or its sound. */
 export function AttachmentView({ attachment, crumbs }: { attachment: Attachment; crumbs: Crumb[] }) {
   const [params, setParams] = useSearchParams();
@@ -164,14 +172,17 @@ export function AttachmentView({ attachment, crumbs }: { attachment: Attachment;
           </>
         }
       />
-      <div className="card px-4 py-5">
-        {isImage(attachment) ? (
-          <ImageFile attachment={attachment} />
-        ) : isAudio(attachment) ? (
-          <AudioFile key={attachment.id} attachment={attachment} />
-        ) : (
-          <TextFile attachment={attachment} source={source} />
-        )}
+      <div className="card">
+        <PanelHead {...headOf(attachment)} />
+        <div className="px-4 py-5">
+          {isImage(attachment) ? (
+            <ImageFile attachment={attachment} />
+          ) : isAudio(attachment) ? (
+            <AudioFile key={attachment.id} attachment={attachment} />
+          ) : (
+            <TextFile attachment={attachment} source={source} />
+          )}
+        </div>
       </div>
     </>
   );

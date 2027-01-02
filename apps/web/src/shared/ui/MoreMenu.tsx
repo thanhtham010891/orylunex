@@ -6,18 +6,21 @@ export const MENU_ITEM =
 
 /** A page's less frequent actions behind "⋯": a native <details>, closed by Escape, a click elsewhere or the focus
  * leaving it. Under a dialog one of its items opened it stays open, so the focus comes back to that item; Escape then
- * closes the dialog only. Put it last among a page's actions: it opens leftwards from there. `label`, `trigger` and
+ * closes the dialog only. Put it last among a page's actions: it opens leftwards from there, or rightwards with
+ * `rightwards`. `label`, `trigger` and
  * `triggerClassName` make it another menu, such as the ▾ of a split button. */
 export function MoreMenu({
   children,
   label = "More actions",
   trigger,
   triggerClassName = "btn btn-icon",
+  rightwards = false,
 }: {
   children: ReactNode;
   label?: string;
   trigger?: ReactNode;
   triggerClassName?: string;
+  rightwards?: boolean;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   // Listening while mounted, not from the toggle event, which comes a moment after the menu opens.
@@ -45,7 +48,8 @@ export function MoreMenu({
       className="relative"
       onBlur={(e) => {
         const to = e.relatedTarget;
-        if (to && e.currentTarget.contains(to)) return;
+        // None: a click on what takes no focus, as a button in Safari; one outside closes the menu by itself.
+        if (!to || e.currentTarget.contains(to)) return;
         if (document.querySelector("dialog[open]")) return;
         e.currentTarget.open = false;
       }}
@@ -61,7 +65,9 @@ export function MoreMenu({
           </span>
         )}
       </summary>
-      <div className="card absolute right-0 z-20 mt-1 min-w-44 p-1 shadow-lg">{children}</div>
+      <div className={`card absolute z-20 mt-1 min-w-44 p-1 shadow-lg ${rightwards ? "left-0" : "right-0"}`}>
+        {children}
+      </div>
     </details>
   );
 }

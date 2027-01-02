@@ -187,6 +187,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/attachment-limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Attachment Limits */
+    get: operations["attachment_limits_api_attachment_limits_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/backups": {
     parameters: {
       query?: never;
@@ -2085,6 +2102,16 @@ export interface components {
        * @default
        */
       note: string;
+    };
+    /**
+     * AttachmentLimitsOut
+     * @description The most bytes one file may have; `audio`: one of sound.
+     */
+    AttachmentLimitsOut: {
+      /** Audio */
+      audio: number;
+      /** File */
+      file: number;
     };
     /** AttachmentOut */
     AttachmentOut: {
@@ -4697,6 +4724,26 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  attachment_limits_api_attachment_limits_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AttachmentLimitsOut"];
         };
       };
     };

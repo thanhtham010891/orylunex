@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatTime } from "../../shared/lib/format";
-import { Section } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { type SessionStep, useAgentSessions, useSessionSteps } from "./api";
 import { whyStuck } from "./SessionLine";
 

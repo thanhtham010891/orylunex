@@ -5,6 +5,8 @@ import { fakeApi, renderApp } from "../../shared/test/render";
 import { AttachmentPanel } from "./AttachmentPanel";
 import type { Attachment } from "./types";
 
+const MB = 1024 * 1024;
+
 const attachment = (id: number): Attachment => ({
   id,
   task_id: 3,
@@ -38,21 +40,19 @@ describe("AttachmentPanel", () => {
   it("takes a larger file when it is sound, and says the limit of each", async () => {
     const calls = fakeApi({
       "GET /api/tasks/3/attachments": () => ({ body: [] }),
+      "GET /api/attachment-limits": () => ({ body: { file: 20 * MB, audio: 200 * MB } }),
       "POST /api/tasks/3/attachments": () => ({ body: attachment(100), status: 201 }),
     });
     const sized = (name: string, size: number) => Object.defineProperty(new File(["x"], name), "size", { value: size });
     renderApp(<AttachmentPanel taskId={3} />);
-    fireEvent.drop(await screen.findByTestId("dropzone"), {
+    expect(await screen.findByText(/JSON up to 20 MB .* audio up to 200 MB/)).toBeTruthy();
+    fireEvent.drop(screen.getByTestId("dropzone"), {
       dataTransfer: {
-        files: [
-          sized("plan.pdf", LIMITS.attachmentSize + 1),
-          sized("day.mp3", LIMITS.audioSize + 1),
-          sized("talk.M4A", LIMITS.audioSize),
-        ],
+        files: [sized("plan.pdf", 20 * MB + 1), sized("day.mp3", 200 * MB + 1), sized("talk.M4A", 200 * MB)],
       },
     });
-    expect(await screen.findByText('"plan.pdf" is larger than 10 MB.')).toBeTruthy();
-    expect(await screen.findByText('"day.mp3" is larger than 50 MB.')).toBeTruthy();
+    expect(await screen.findByText('"plan.pdf" is larger than 20 MB.')).toBeTruthy();
+    expect(await screen.findByText('"day.mp3" is larger than 200 MB.')).toBeTruthy();
     expect(await screen.findByText('Uploaded "talk.M4A"')).toBeTruthy();
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });

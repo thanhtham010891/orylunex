@@ -1,11 +1,10 @@
-import { timeZoneOptions } from "../../../shared/lib/orgDate";
+import { TimeZoneField } from "../../../shared/ui/TimeZoneField";
 import type { PatternRule, Rule } from "../types";
 
 type Props = { value: Rule; onChange: (rule: Rule) => void };
 
 /** The parts of a fixed-schedule rule: time of day (not for cron), time zone, and what to do with missed runs. */
 export function FixedTriggerFields({ value, onChange }: Props) {
-  const zones = timeZoneOptions(value.timezone);
   return (
     <>
       {value.kind !== "cron" && (
@@ -36,20 +35,16 @@ export function FixedTriggerFields({ value, onChange }: Props) {
           </div>
         </div>
       )}
-      <label className="flex flex-col gap-1.5">
-        <span className="text-xs font-medium text-fg-2">Time zone</span>
-        <select
-          className="input"
-          value={value.timezone}
-          onChange={(e) => onChange({ ...value, timezone: e.target.value })}
-        >
-          {zones.map((zone) => (
-            <option key={zone} value={zone}>
-              {zone.replace(/_/g, " ")}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="flex flex-col gap-1.5">
+        <label className="text-xs font-medium text-fg-2" htmlFor="rule-timezone">
+          Time zone
+        </label>
+        <TimeZoneField
+          id="rule-timezone"
+          value={value.timezone ?? ""}
+          onChange={(timezone) => onChange({ ...value, timezone })}
+        />
+      </div>
       <div className="flex flex-col gap-1.5 sm:col-span-2">
         <span className="text-xs font-medium text-fg-2" id="rule-missed">
           If a run is not done by the time the next one comes

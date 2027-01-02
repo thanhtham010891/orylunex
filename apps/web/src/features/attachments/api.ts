@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { json, request, send } from "../../shared/api/http";
 import { keys, useInvalidateAll } from "../../shared/api/keys";
-import type { Attachment } from "./types";
+import type { Attachment, FileLimits } from "./types";
 
 export const attachmentsApi = {
   list: (taskId: number) => json<Attachment[]>(`/api/tasks/${taskId}/attachments`),
@@ -20,6 +20,15 @@ export const attachmentsApi = {
 export const attachmentsQuery = (taskId: number) =>
   queryOptions({ queryKey: keys.attachments(taskId), queryFn: () => attachmentsApi.list(taskId) });
 export const useAttachments = (taskId: number) => useQuery(attachmentsQuery(taskId));
+
+/** The most bytes one file may have, set in `config.toml`. Read again when everything is, as the server may have started
+ * again with others. */
+export const useFileLimits = () =>
+  useQuery({
+    queryKey: keys.attachmentLimits,
+    queryFn: () => json<FileLimits>("/api/attachment-limits"),
+    staleTime: Infinity,
+  });
 
 type Place = Pick<Attachment, "task_id" | "id">;
 

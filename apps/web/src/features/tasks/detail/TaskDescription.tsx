@@ -1,6 +1,6 @@
 import type { TextFiles } from "../../../shared/lib/fileLinks";
 import { Collapsible } from "../../../shared/ui/Collapsible";
-import { Section } from "../../../shared/ui/Feedback";
+import { Section } from "../../../shared/ui/Section";
 import { Icon } from "../../../shared/ui/Icon";
 import { Markdown } from "../../../shared/ui/Markdown";
 import { useActionToast } from "../../../shared/ui/Toast";

@@ -1,3 +1,4 @@
+import { PanelHead } from "../../../shared/ui/PanelHead";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { blockingError } from "../../../shared/api/refresh";
@@ -32,11 +33,16 @@ export function TeamSection({
       ) : blockingError(error, team) || !team ? (
         <QueryError error={error} what="The team" compact />
       ) : (
-        <div className="card divide-y divide-line">
-          <Lead team={team} project={project} admin={admin} start={start} />
-          {(team.lead || team.teammates.length > 0) && <TeammateList team={team} project={project.id} admin={admin} />}
-          {proposals}
-          {team.lead && admin && <TeamLimitsForm team={team} project={project.id} />}
+        <div className="card">
+          <PanelHead id="project-team" icon="users" title="Team" />
+          <div className="divide-y divide-line">
+            <Lead team={team} project={project} admin={admin} start={start} />
+            {(team.lead || team.teammates.length > 0) && (
+              <TeammateList team={team} project={project.id} admin={admin} />
+            )}
+            {proposals}
+            {team.lead && admin && <TeamLimitsForm team={team} project={project.id} />}
+          </div>
         </div>
       )}
     </section>
@@ -57,16 +63,13 @@ function Lead({
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-5">
       <div className="min-w-0 flex-1 basis-60">
-        <h2 id="project-team" className="text-base font-semibold">
-          Team
-        </h2>
         {lead ? (
-          <p className="mt-1 text-[13px] break-words text-fg-2">
+          <p className="text-[13px] break-words text-fg-2">
             <span className="font-medium text-fg">{lead.name}</span> is the project manager. It plans, makes its
             teammates and gives them tasks.
           </p>
         ) : (
-          <p className="mt-1 text-[13px] text-fg-2">
+          <p className="text-[13px] text-fg-2">
             No agent leads this project yet. Its project manager plans, makes its own teammates and gives them tasks.
             {!admin && " An admin adds it here."}
           </p>
