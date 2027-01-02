@@ -47,6 +47,8 @@ class Setting:
 SETTINGS = (  # in the order `orylunex config` prints them
     Setting("files", str, lambda environ, db: config.files_dir(db, environ)),
     Setting("max_files_mb", int, lambda environ, _: config.max_files_mb(environ)),
+    Setting("max_attachment_mb", int, lambda environ, _: config.max_attachment_mb(environ)),
+    Setting("max_audio_mb", int, lambda environ, _: config.max_audio_mb(environ)),
     Setting("backups_kept", int, lambda environ, _: config.backups_kept(environ)),
     Setting("backups_folder", str, lambda environ, db: config.backups_folder(db, environ)),
     Setting("host", str, lambda environ, _: config.web_host(environ)),

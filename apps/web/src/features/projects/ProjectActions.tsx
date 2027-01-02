@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { type ReactNode, useState } from "react";
 import { formatDateTime } from "../../shared/lib/format";
 import { Icon } from "../../shared/ui/Icon";
@@ -26,13 +27,11 @@ export function ProjectActions({
   const paused = project.agents_paused_at !== null;
   return (
     <>
-      <div className="card mt-6 divide-y divide-line">
-        <section aria-labelledby="project-agents" className={ROW}>
+      <section aria-labelledby="project-agents" className="card mt-6">
+        <PanelHead id="project-agents" icon="pause" title="Agents" />
+        <div className={ROW}>
           <div className="min-w-0 flex-1 basis-60">
-            <h2 id="project-agents" className="text-base font-semibold">
-              Agents
-            </h2>
-            <p className="mt-1 text-[13px] text-fg-2">
+            <p className="text-[13px] text-fg-2">
               {paused
                 ? `Paused since ${formatDateTime(project.agents_paused_at)}: they read this project but change nothing in it.`
                 : "They read and change this project. Paused, they only read it."}
@@ -54,22 +53,22 @@ export function ProjectActions({
             <Icon name={paused ? "play" : "pause"} className="size-4" />
             {paused ? "Resume agents" : "Pause agents"}
           </button>
-        </section>
-        {canDelete && (
-          <section aria-labelledby="project-delete" className={ROW}>
+        </div>
+      </section>
+      {canDelete && (
+        <section aria-labelledby="project-delete" className="card mt-6">
+          <PanelHead id="project-delete" icon="trash" title="Delete this project" />
+          <div className={ROW}>
             <div className="min-w-0 flex-1 basis-60">
-              <h2 id="project-delete" className="text-base font-semibold">
-                Delete this project
-              </h2>
-              <p className="mt-1 text-[13px] text-fg-2">Its tasks and schedules move to the trash.</p>
+              <p className="text-[13px] text-fg-2">Its tasks and schedules move to the trash.</p>
             </div>
             <button type="button" className="btn btn-ghost-danger max-sm:-ml-3" onClick={() => setConfirmDelete(true)}>
               <Icon name="trash" className="size-4" />
               Delete
             </button>
-          </section>
-        )}
-      </div>
+          </div>
+        </section>
+      )}
       <DeleteProjectDialog project={project} open={confirmDelete} onClose={() => setConfirmDelete(false)}>
         {confirmDelete && leaves}
       </DeleteProjectDialog>

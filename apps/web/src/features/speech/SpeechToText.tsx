@@ -4,7 +4,7 @@ import { describeError } from "../../shared/api/errors";
 import { formatBytes } from "../../shared/lib/format";
 import { focusIfLost } from "../../shared/lib/focus";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
-import { Section } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { FormAlert } from "../../shared/ui/FormFields";
 import { useUnsavedGuard } from "../../shared/ui/useUnsavedGuard";
 import { type Attachment, fileHref, useAttachmentContent, useUploads } from "../attachments";

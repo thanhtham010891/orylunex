@@ -70,6 +70,22 @@ describe("StatusEditor", () => {
     ]);
   });
 
+  it("changes a color from its dot", async () => {
+    const calls = fakeApi({ "PUT /api/projects/1/statuses": () => makeProject({ version: 4 }) });
+    renderApp(<StatusEditor project={makeProject()} />);
+    const dot = screen.getByLabelText(/^Color of Review: /);
+    fireEvent.click(dot);
+    const menu = dot.closest("details")!;
+    expect(menu.open).toBe(true);
+    fireEvent.click(within(menu).getByRole("button", { name: "Pink" }));
+    expect([menu.open, document.activeElement]).toEqual([false, dot]);
+    expect(dot.getAttribute("aria-label")).toBe("Color of Review: Pink");
+    save();
+    await waitFor(() =>
+      expect(sent(calls)?.statuses).toContainEqual(expect.objectContaining({ id: 5, color: "pink" })),
+    );
+  });
+
   it("refuses empty and duplicate names before sending", () => {
     const calls = fakeApi({});
     renderApp(<StatusEditor project={makeProject()} />);

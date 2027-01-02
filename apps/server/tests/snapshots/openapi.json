@@ -432,6 +432,26 @@
         "title": "ApproveIn",
         "type": "object"
       },
+      "AttachmentLimitsOut": {
+        "additionalProperties": false,
+        "description": "The most bytes one file may have; `audio`: one of sound.",
+        "properties": {
+          "audio": {
+            "title": "Audio",
+            "type": "integer"
+          },
+          "file": {
+            "title": "File",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file",
+          "audio"
+        ],
+        "title": "AttachmentLimitsOut",
+        "type": "object"
+      },
       "AttachmentOut": {
         "additionalProperties": false,
         "properties": {
@@ -7533,6 +7553,24 @@
           }
         },
         "summary": "New Token"
+      }
+    },
+    "/api/attachment-limits": {
+      "get": {
+        "operationId": "attachment_limits_api_attachment_limits_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentLimitsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Attachment Limits"
       }
     },
     "/api/backups": {

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from orylunex import config
+from orylunex.attachments.checks import SizeLimits
 from orylunex.cli import main
 from orylunex.config_file import BY_KEY, SETTINGS, read
 from orylunex.core import serving
@@ -47,6 +48,8 @@ def shown(capsys, folder, *args):
 EVERY_KEY = """
 files = "papers"
 max_files_mb = 0
+max_attachment_mb = 20
+max_audio_mb = 200
 backups_kept = 3
 backups_folder = "copies"
 host = "localhost"
@@ -84,6 +87,7 @@ def test_the_server_uses_the_file(folder, monkeypatch):
     assert (app.max_files_bytes, app.scheduler_interval, app.slow_request_ms, app.read_connections) == (None, 0, 0, 0)
     assert (app.backups_kept, app.backups_folder, app.backups_elsewhere) == (3, folder / "copies", True)
     assert (app.secure_cookies, app.trusted_proxy, app.mcp_url) == (True, "127.0.0.1", "http://10.8.0.1:9001")
+    assert app.size_limits == SizeLimits(file=20 * 1024**2, audio=200 * 1024**2)
     assert app.speech
     assert app.allowed_hosts == config.LOCAL_HOSTS | {"plan.example.com", "192.168.1.20", "fd00::1"}
 
@@ -187,6 +191,8 @@ MISTAKES = [
     ("port = 70000", ": port must be an integer between 0 and 65535"),
     ("port = -1", ": port must be an integer between 0 and 65535"),
     ("max_files_mb = -1", ": max_files_mb must be a non-negative integer"),
+    ("max_attachment_mb = 0", ": max_attachment_mb must be an integer between 1 and 100"),
+    ("max_audio_mb = 501", ": max_audio_mb must be an integer between 1 and 500"),
     ("secure_cookies = 1", ": secure_cookies must be true or false, without quotes"),
     ('secure_cookies = "true"', ": secure_cookies must be true or false, without quotes"),
     ("host = 127", ": host must be text in quotes"),

@@ -7,13 +7,14 @@ file extension.
 import json
 import re
 import unicodedata
+from dataclasses import dataclass
 
 from orylunex.attachments.audio import AUDIO_EXTENSIONS, audio_type
 from orylunex.core.errors import InvalidError, TooLargeError, UnsupportedTypeError
 
-MAX_ATTACHMENT_SIZE = 10 * 1024 * 1024  # bytes
-MAX_AUDIO_SIZE = 50 * 1024 * 1024  # nearly an hour at 128 kbit/s
 MAX_ATTACHMENTS_PER_TASK = 20
+# Larger JSON is taken as text, without a look at whether it is valid: nothing else runs while it is parsed.
+MAX_PARSED_JSON = 10 * 1024 * 1024
 MAX_FILENAME_LENGTH = 255
 
 PDF_TYPE = "application/pdf"
@@ -64,9 +65,19 @@ def _extension(filename: str) -> str:
     return filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
 
 
-def size_limit(filename: str) -> int:
-    """The most bytes a file of this name may have."""
-    return MAX_AUDIO_SIZE if _extension(filename) in AUDIO_EXTENSIONS else MAX_ATTACHMENT_SIZE
+@dataclass(frozen=True)
+class SizeLimits:
+    """The most bytes one file may have: ORYLUNEX_MAX_ATTACHMENT_MB, and ORYLUNEX_MAX_AUDIO_MB for sound."""
+
+    file: int = 10 * 1024 * 1024
+    audio: int = 50 * 1024 * 1024  # nearly an hour at 128 kbit/s
+
+    def of(self, filename: str) -> int:
+        return self.audio if _extension(filename) in AUDIO_EXTENSIONS else self.file
+
+    @property
+    def largest(self) -> int:
+        return max(self.file, self.audio)
 
 
 def _sniff_binary(data: bytes) -> str | None:
@@ -101,7 +112,7 @@ def detect_content_type(filename: str, data: bytes) -> str:
             raise UnsupportedFileError("Text files must be UTF-8 encoded") from None
         if _TEXT_CONTROL.search(text):
             raise UnsupportedFileError("Text files must not contain binary data")
-        if expected == "application/json":
+        if expected == "application/json" and len(data) <= MAX_PARSED_JSON:
             try:
                 json.loads(text)
             except ValueError:

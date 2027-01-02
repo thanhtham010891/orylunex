@@ -4,6 +4,8 @@ under the name after ORYLUNEX_ in lowercase: `config_file.py` fills the variable
 ORYLUNEX_DB     SQLite database file (default: ~/.orylunex/orylunex.db)
 ORYLUNEX_FILES  directory of attachment files (default: attachments/ next to the database)
 ORYLUNEX_MAX_FILES_MB        megabytes all attachment files may take together (default 10240; 0: no limit)
+ORYLUNEX_MAX_ATTACHMENT_MB   megabytes one attached file may have, from 1 to 100 (default 10)
+ORYLUNEX_MAX_AUDIO_MB        the same for a file of sound, from 1 to 500 (default 50)
 ORYLUNEX_BACKUPS_KEPT        how many daily backups are kept (default 7; 0: none is made)
 ORYLUNEX_BACKUPS_FOLDER      an existing folder the daily backups go to, such as one on another disk (default: backups/
                              next to the database, which is made)
@@ -34,6 +36,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from orylunex.attachments.checks import SizeLimits
+
 # Where the default once was, and where a clone keeps its development data: never opened without being named.
 LOCAL_DB = Path("data/orylunex.db")
 
@@ -47,8 +51,8 @@ def default_db() -> Path:
     return Path.home() / ".orylunex" / "orylunex.db"
 
 
-def _integer(environ: Mapping[str, str], name: str, default: int, maximum: int | None = None) -> int:
-    """The integer in `name`, from 0 to `maximum`; `default` when it is not set."""
+def _integer(environ: Mapping[str, str], name: str, default: int, maximum: int | None = None, minimum: int = 0) -> int:
+    """The integer in `name`, from `minimum` to `maximum`; `default` when it is not set."""
     raw = environ.get(name, "").strip()
     if not raw:
         return default
@@ -56,8 +60,8 @@ def _integer(environ: Mapping[str, str], name: str, default: int, maximum: int |
         value = int(raw)
     except ValueError:
         value = -1
-    if value < 0 or (maximum is not None and value > maximum):
-        expected = "a non-negative integer" if maximum is None else f"an integer between 0 and {maximum}"
+    if value < minimum or (maximum is not None and value > maximum):
+        expected = "a non-negative integer" if maximum is None else f"an integer between {minimum} and {maximum}"
         raise SettingError(f"{name} must be {expected}")
     return value
 
@@ -90,6 +94,26 @@ def max_files_mb(environ: Mapping[str, str] = os.environ) -> int:
 def max_files_bytes(environ: Mapping[str, str] = os.environ) -> int | None:
     """Bytes all attachment files may take together; None: no limit."""
     return max_files_mb(environ) * 1024 * 1024 or None
+
+
+MEGABYTE = 1024 * 1024
+# A file is checked and sent as a whole in memory.
+MAX_ATTACHMENT_MB = 100
+MAX_AUDIO_MB = 500
+
+
+def max_attachment_mb(environ: Mapping[str, str] = os.environ) -> int:
+    """Megabytes one attached file may have, sound aside."""
+    return _integer(environ, "ORYLUNEX_MAX_ATTACHMENT_MB", SizeLimits.file // MEGABYTE, MAX_ATTACHMENT_MB, 1)
+
+
+def max_audio_mb(environ: Mapping[str, str] = os.environ) -> int:
+    """Megabytes one file of sound may have."""
+    return _integer(environ, "ORYLUNEX_MAX_AUDIO_MB", SizeLimits.audio // MEGABYTE, MAX_AUDIO_MB, 1)
+
+
+def size_limits(environ: Mapping[str, str] = os.environ) -> SizeLimits:
+    return SizeLimits(file=max_attachment_mb(environ) * MEGABYTE, audio=max_audio_mb(environ) * MEGABYTE)
 
 
 DEFAULT_BACKUPS_KEPT = 7
@@ -269,6 +293,7 @@ class ServerConfig:
     files_dir: Path
     read_connections: int
     max_files_bytes: int | None
+    size_limits: SizeLimits
     backups_kept: int
     backups_folder: Path
     backups_elsewhere: bool  # whether somebody chose that folder
@@ -294,6 +319,7 @@ def load(
         files_dir=Path(files_dir_path or files_dir(db, environ)),
         read_connections=read_connections(environ),
         max_files_bytes=max_files_bytes(environ),
+        size_limits=size_limits(environ),
         backups_kept=backups_kept(environ),
         backups_folder=backups_folder(db, environ),
         backups_elsewhere=named_backups_folder(environ) is not None,

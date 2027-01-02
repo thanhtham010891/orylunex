@@ -1,5 +1,6 @@
 import { formatDateTime } from "../../shared/lib/format";
-import { QueryError, Section, SkeletonList } from "../../shared/ui/Feedback";
+import { QueryError, SkeletonList } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { Markdown } from "../../shared/ui/Markdown";
 import { ShowMore } from "../../shared/ui/ShowMore";
 import { useReports } from "./api";

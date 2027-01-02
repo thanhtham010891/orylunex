@@ -1,3 +1,4 @@
+import { PanelHead } from "../../../shared/ui/PanelHead";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { LIMITS, tooLong } from "../../../shared/api/limits";
@@ -111,6 +112,7 @@ export function TaskForm({
         onSubmit={(e) => void onSubmit(e)}
         className="card grid gap-5 px-4 py-5"
       >
+        <PanelHead padded icon="edit" title="Details" />
         <FormAlert message={form.error} />
         {run && (
           <p className="rounded-lg border border-info/30 bg-info-soft px-3 py-2.5 text-[13px] text-fg-2">

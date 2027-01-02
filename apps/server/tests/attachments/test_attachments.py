@@ -1,10 +1,11 @@
 import pytest
 
 from orylunex.attachments.checks import (
-    MAX_ATTACHMENT_SIZE,
     MAX_ATTACHMENTS_PER_TASK,
     MAX_FILENAME_LENGTH,
+    MAX_PARSED_JSON,
     FileTooLargeError,
+    SizeLimits,
     UnsupportedFileError,
     clean_filename,
     detect_content_type,
@@ -169,8 +170,8 @@ def test_size_limits(service, attachments, store):
     with pytest.raises(ValueError, match="empty"):
         attachments.add(task.id, "a.txt", b"")
     with pytest.raises(FileTooLargeError):
-        attachments.add(task.id, "a.txt", b"x" * (MAX_ATTACHMENT_SIZE + 1))
-    assert attachments.add(task.id, "a.txt", b"x" * MAX_ATTACHMENT_SIZE).size == MAX_ATTACHMENT_SIZE
+        attachments.add(task.id, "a.txt", b"x" * (SizeLimits.file + 1))
+    assert attachments.add(task.id, "a.txt", b"x" * SizeLimits.file).size == SizeLimits.file
     assert len(stored_keys(store)) == 1
 
 
@@ -297,3 +298,11 @@ def test_a_file_that_would_fill_the_disk_is_refused(attachments, service, store,
     with pytest.raises(StorageFullError, match="disk"):
         attachments.add(task.id, "b.txt", b"x" * 4)
     assert len(stored_keys(store)) == 1
+
+
+def test_json_too_large_to_parse_is_taken_as_text():
+    """Parsing holds everything else up, for seconds."""
+    large = b"[" + b" " * MAX_PARSED_JSON
+    assert detect_content_type("a.json", large) == "application/json"
+    with pytest.raises(UnsupportedFileError, match="not valid JSON"):
+        detect_content_type("a.json", large[:-1])

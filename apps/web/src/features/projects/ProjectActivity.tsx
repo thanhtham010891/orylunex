@@ -1,5 +1,5 @@
 import { ActivityTimeline, type DescribedEvent } from "../../shared/ui/ActivityTimeline";
-import { Section } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { useProjectHistory } from "./api";
 import { OldDescription, type Restore } from "./OldDescription";
 import type { Project, ProjectEvent } from "./types";

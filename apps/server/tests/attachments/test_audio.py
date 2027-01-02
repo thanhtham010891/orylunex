@@ -1,16 +1,17 @@
 from contextlib import suppress
 
 import pytest
+from signing import make_app, signed_in
 from sounds import FRAME, MP3, OPUS, SKELETON, THEORA, WAV, WEBM, box, element, m4a, ogg, page, webm
 
 from orylunex.attachments.audio import MAX_PARTS
 from orylunex.attachments.checks import (
-    MAX_ATTACHMENT_SIZE,
-    MAX_AUDIO_SIZE,
+    SizeLimits,
     UnsupportedFileError,
     detect_content_type,
 )
 
+MB = 1024 * 1024
 TAG = b"ID3\x04\0\0\0\x04\x22\x70"  # of 70,000 bytes
 TAG_2 = b"ID3\x04\0\0\0\0\0\0"
 SOUND_TRACK = box(b"mdia", box(b"hdlr", bytes(8) + b"soun"))
@@ -102,10 +103,25 @@ def test_only_sound_may_be_larger_than_the_other_files(client, add_task):
         return answer.status_code, answer.json().get("size", answer.json().get("detail"))
 
     # The space after the name is dropped when it is stored: the whole file is kept all the same.
-    assert sent("talk.wav ", WAV.ljust(MAX_AUDIO_SIZE, b"\0")) == (201, MAX_AUDIO_SIZE)
-    assert sent("talk.wav", WAV.ljust(MAX_AUDIO_SIZE + 1, b"\0")) == (413, "File is larger than 50 MB")
-    assert sent("talk.pdf", b"%PDF-".ljust(MAX_ATTACHMENT_SIZE + 1, b"0")) == (413, "File is larger than 10 MB")
-    assert sent("talk.pdf", b"%PDF-".ljust(MAX_AUDIO_SIZE + 1024 * 1024, b"0")) == (
+    assert sent("talk.wav ", WAV.ljust(SizeLimits.audio, b"\0")) == (201, SizeLimits.audio)
+    assert sent("talk.wav", WAV.ljust(SizeLimits.audio + 1, b"\0")) == (413, "File is larger than 50 MB")
+    assert sent("talk.pdf", b"%PDF-".ljust(SizeLimits.file + 1, b"0")) == (413, "File is larger than 10 MB")
+    assert sent("talk.pdf", b"%PDF-".ljust(SizeLimits.audio + 1024 * 1024, b"0")) == (
         413,
         "The request body is too large",
     )
+
+
+def test_how_large_a_file_may_be_is_a_setting(tmp_path, static_dir, monkeypatch, add_task):
+    monkeypatch.setenv("ORYLUNEX_MAX_ATTACHMENT_MB", "2")
+    monkeypatch.setenv("ORYLUNEX_MAX_AUDIO_MB", "1")
+    app = make_app(tmp_path / "orylunex.db", static_dir=static_dir)
+    with signed_in(app, headers={"X-Requested-With": "test"}) as client:
+        assert client.get("/api/attachment-limits").json() == {"file": 2 * MB, "audio": MB}
+        task = add_task(client)["id"]
+
+        def sent(name, data):
+            return client.post(f"/api/tasks/{task}/attachments", files={"file": (name, data)}).status_code
+
+        assert sent("talk.wav", WAV.ljust(MB + 1, b"\0")) == 413
+        assert [sent("plan.pdf", b"%PDF-".ljust(size, b"0")) for size in (2 * MB, 2 * MB + 1)] == [201, 413]

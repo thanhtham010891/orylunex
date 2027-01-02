@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { useState, type FormEvent } from "react";
 import { CONFLICT_TEXT, describeError } from "../../shared/api/errors";
 import { adminOnly, versionConflict } from "../../shared/api/http";
@@ -125,13 +126,11 @@ export function HolidaysEditor({
       onSubmit={(e) => void onSubmit(e)}
       className="card mt-6 grid gap-4 px-4 py-5"
     >
-      <div>
-        <h2 className="text-[15px] font-semibold">Holidays</h2>
-        <p className="hint mt-1">
-          Days off besides the weekdays off: the critical path skips them and the timeline shades them. Add those that
-          move from year to year, such as Easter or Tết, for each year.
-        </p>
-      </div>
+      <PanelHead padded icon="calendar" title="Holidays" />
+      <p className="hint">
+        Days off besides the weekdays off: the critical path skips them and the timeline shades them. Add those that
+        move from year to year, such as Easter or Tết, for each year.
+      </p>
       <FormAlert message={error} />
       {rows.length > 0 ? (
         <ul aria-label="Holiday list" className="grid gap-2">

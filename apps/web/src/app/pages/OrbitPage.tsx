@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { useEffect, useRef } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import { useIsAdmin } from "../../features/account";
@@ -54,10 +55,11 @@ export function OrbitPage() {
       {admin && (
         <section
           key={`configuration ${id}`}
-          aria-label="Configuration"
+          aria-labelledby="configuration"
           className="card overflow-clip"
           hidden={!configuring}
         >
+          <PanelHead id="configuration" icon="settings" title="Configuration" />
           <Configuration id={id} />
         </section>
       )}

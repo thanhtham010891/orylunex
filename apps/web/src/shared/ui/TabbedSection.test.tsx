@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { Link, useLocation } from "react-router";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { renderApp } from "../test/render";
-import { Section } from "./Feedback";
+import { Section } from "./Section";
 import { TabbedSection } from "./TabbedSection";
 
 function Panel({ name, count }: { name: string; count?: number }) {

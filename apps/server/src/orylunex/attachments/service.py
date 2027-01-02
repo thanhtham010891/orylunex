@@ -8,9 +8,9 @@ from pathlib import Path
 from orylunex.attachments.checks import (
     MAX_ATTACHMENTS_PER_TASK,
     FileTooLargeError,
+    SizeLimits,
     clean_filename,
     detect_content_type,
-    size_limit,
 )
 from orylunex.attachments.models import Attachment, StoredFile
 from orylunex.attachments.repository import AttachmentRepository
@@ -59,6 +59,7 @@ class AttachmentService:
         events: EventRepository,
         clock: Clock = utcnow,
         max_total_bytes: int | None = None,
+        size_limits: SizeLimits | None = None,
     ):
         """`max_total_bytes`: the most all files may take together (ORYLUNEX_MAX_FILES_MB); None: no limit."""
         self._attachments = attachments
@@ -67,6 +68,7 @@ class AttachmentService:
         self._events = events
         self._clock = clock
         self._max_total = max_total_bytes
+        self.size_limits = size_limits or SizeLimits()
 
     def _active_task(self, task_id: int) -> Task:
         return active_task(self._tasks, task_id)
@@ -119,17 +121,21 @@ class AttachmentService:
         """Check the file and write its bytes. Touches no table, so a request does it before it takes the writer
         lock; `attach` then inserts the row."""
         name = clean_filename(filename)
-        limit = size_limit(name)
+        limit = self.size_limits.of(name)
         if len(data) > limit:
             raise FileTooLargeError(f"File is larger than {_amount(limit)}")
         if not data:
             raise InvalidError("File is empty")
         content_type = detect_content_type(name, data)
-        if disk_free(self._store.root) - len(data) < MIN_FREE_DISK_BYTES:
-            raise StorageFullError(f"The disk is nearly full: an upload must leave {_amount(MIN_FREE_DISK_BYTES)} free")
+        self.check_disk(len(data))
         digest = hashlib.sha256(data).hexdigest()
         key = self._store.save(data)
         return StoredFile(name, content_type, len(data), digest, key)
+
+    def check_disk(self, size: int) -> None:
+        """Refuses `size` more bytes that would leave too little of the disk."""
+        if disk_free(self._store.root) - size < MIN_FREE_DISK_BYTES:
+            raise StorageFullError(f"The disk is nearly full: an upload must leave {_amount(MIN_FREE_DISK_BYTES)} free")
 
     def discard(self, stored: StoredFile) -> None:
         """Delete a stored file whose row was not kept: refused, or rolled back with the transaction around `attach`."""

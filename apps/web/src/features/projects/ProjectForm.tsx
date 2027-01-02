@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { MarkdownField } from "../../shared/ui/MarkdownField";
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
@@ -94,6 +95,7 @@ export function ProjectForm({ project }: { project: Project | null }) {
         onSubmit={(e) => void onSubmit(e)}
         className="card grid gap-5 px-4 py-5"
       >
+        <PanelHead padded icon="edit" title="Details" />
         <FormAlert message={form.error} />
 
         <Field

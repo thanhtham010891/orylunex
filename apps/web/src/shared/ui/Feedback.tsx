@@ -1,12 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { ApiError } from "../api/http";
 import { retryFailed } from "../api/refresh";
 import { Icon, type IconName } from "./Icon";
 import { describeError } from "../api/errors";
-import { useSectionTab } from "./sectionTab";
 
 export function EmptyState({
   icon,
@@ -157,53 +155,5 @@ export function PageHeader({
         {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
     </header>
-  );
-}
-
-/** A card with a consistent header row: icon, title, optional count and actions. In a tab of a TabbedSection, only
- * its body: the tab names it, and its count and actions go to the tab row. */
-export function Section({
-  id,
-  icon,
-  title,
-  count,
-  actions,
-  children,
-  bodyClassName = "px-4 py-3.5",
-}: {
-  id: string;
-  icon: IconName;
-  title: string;
-  count?: ReactNode;
-  actions?: ReactNode;
-  children: ReactNode;
-  bodyClassName?: string;
-}) {
-  const tab = useSectionTab();
-  if (tab) {
-    const countSlot = tab.row?.querySelector(`[data-tab-count="${tab.id}"]`);
-    const actionsSlot = tab.active ? tab.row?.querySelector("[data-tab-actions]") : null;
-    return (
-      <>
-        {countSlot && count !== undefined && count !== null && createPortal(count, countSlot)}
-        {actionsSlot && actions && createPortal(actions, actionsSlot)}
-        <div className={bodyClassName}>{children}</div>
-      </>
-    );
-  }
-  return (
-    <section aria-labelledby={id} className="card overflow-hidden">
-      <div className="flex h-11 items-center gap-2 border-b border-line px-4">
-        <Icon name={icon} className="size-4 text-muted" />
-        <h2 id={id} className="text-[13px] font-semibold">
-          {title}
-        </h2>
-        {count !== undefined && count !== null && (
-          <span className="text-xs font-medium text-muted tabular-nums">{count}</span>
-        )}
-        {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
-      </div>
-      <div className={bodyClassName}>{children}</div>
-    </section>
   );
 }

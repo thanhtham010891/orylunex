@@ -1,5 +1,5 @@
 import { Collapsible } from "../../../shared/ui/Collapsible";
-import { Section } from "../../../shared/ui/Feedback";
+import { Section } from "../../../shared/ui/Section";
 import { Markdown } from "../../../shared/ui/Markdown";
 import { TaskRow } from "../../tasks";
 import type { Schedule } from "../types";

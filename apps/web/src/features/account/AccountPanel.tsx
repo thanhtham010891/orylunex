@@ -1,4 +1,4 @@
-import { Section } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { useActionToast } from "../../shared/ui/Toast";
 import { useSignOut } from "./api";
 import { useSession } from "./session";

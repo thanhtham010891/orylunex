@@ -33,6 +33,12 @@ describe("MoreMenu", () => {
     expect(menu.open).toBe(false);
   });
 
+  it("stays open while an item is pressed that takes no focus, as in Safari", () => {
+    const menu = show();
+    fireEvent.blur(screen.getByLabelText("More actions"), { relatedTarget: null });
+    expect(menu.open).toBe(true);
+  });
+
   it("stays open under a dialog one of its items opened, so the focus comes back to that item", () => {
     const menu = show();
     const dialog = document.querySelector("dialog") as HTMLDialogElement;

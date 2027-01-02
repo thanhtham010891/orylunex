@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import type { ReactNode } from "react";
 import { blockingError } from "../../shared/api/refresh";
 import { formatDay, plural } from "../../shared/lib/format";
@@ -8,10 +9,8 @@ import { type Backups, isFirst, useBackups } from "./backupsApi";
 export function BackupsCard() {
   const { data, error } = useBackups();
   return (
-    <section aria-labelledby="backups" className="card mt-6 grid gap-2 px-4 py-5 text-[13px] text-fg-2">
-      <h2 id="backups" className="text-[15px] font-semibold text-fg">
-        Daily backups
-      </h2>
+    <section aria-labelledby="backups" className="card mt-6 grid gap-3 px-4 py-5 text-[13px] text-fg-2">
+      <PanelHead padded id="backups" icon="layers" title="Daily backups" />
       {blockingError(error, data) ? (
         <QueryError error={error} what="Backups" compact />
       ) : data ? (

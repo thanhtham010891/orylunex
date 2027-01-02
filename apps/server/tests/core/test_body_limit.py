@@ -7,8 +7,8 @@ import json
 import pytest
 from signing import make_app, session_headers
 
-from orylunex.attachments.api import MAX_UPLOAD_BYTES
-from orylunex.attachments.checks import MAX_ATTACHMENT_SIZE
+from orylunex.attachments.api import max_upload_bytes
+from orylunex.attachments.checks import SizeLimits
 from orylunex.core.middleware import MAX_BODY_BYTES
 from orylunex.tasks.fields import MAX_DESCRIPTION_LENGTH
 
@@ -47,7 +47,7 @@ def test_the_longest_description_fits_under_the_limit(client):
 
 def test_an_upload_keeps_its_own_larger_limit(client):
     task = client.post("/api/tasks", json={"title": "Plan"}).json()
-    data = b"%PDF-1.4\n" + b"0" * (MAX_ATTACHMENT_SIZE - 1024)
+    data = b"%PDF-1.4\n" + b"0" * (SizeLimits.file - 1024)
     response = client.post(f"/api/tasks/{task['id']}/attachments", files={"file": ("big.pdf", data, "application/pdf")})
     assert len(data) > MAX_BODY_BYTES
     assert response.status_code == 201, response.text
@@ -115,7 +115,7 @@ def test_an_upload_over_its_limit_is_refused_as_it_arrives(tmp_path, static_dir,
     finally:
         app.state.db.close()
     assert status in (411, 413)
-    assert read <= MAX_UPLOAD_BYTES + 64 * 1024
+    assert read <= max_upload_bytes(SizeLimits()) + 64 * 1024
 
 
 def test_an_upload_that_lies_about_its_length_is_refused_with_413(tmp_path, static_dir):

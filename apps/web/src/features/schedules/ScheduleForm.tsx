@@ -1,3 +1,4 @@
+import { PanelHead } from "../../shared/ui/PanelHead";
 import { scoped } from "../../shared/lib/projectParam";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
@@ -83,6 +84,7 @@ export function ScheduleForm({ schedule, presetProject }: { schedule: Schedule |
         onSubmit={(e) => void onSubmit(e)}
         className="card grid gap-5 px-4 py-5"
       >
+        <PanelHead padded icon="edit" title="Details" />
         <FormAlert message={form.error} />
 
         <Field

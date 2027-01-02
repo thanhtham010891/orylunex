@@ -99,6 +99,7 @@ def create_app(
         server.files_dir,
         clock=clock or utcnow,
         max_files_bytes=server.max_files_bytes,
+        size_limits=server.size_limits,
         password_cost=password_cost,
         executor=proposal_executor(db, server.files_dir, clock or utcnow),
     )
@@ -171,7 +172,7 @@ def create_app(
         BodyLimit,
         max_bytes=MAX_BODY_BYTES,
         upload_path=attachments_api.UPLOAD_PATH,
-        upload_max_bytes=attachments_api.MAX_UPLOAD_BYTES,
+        upload_max_bytes=attachments_api.max_upload_bytes(server.size_limits),
     )
     app.add_middleware(Compression, skip=attachments_api.CONTENT_PATH)
     app.add_middleware(

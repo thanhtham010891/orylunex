@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { LIMITS } from "../../shared/api/limits";
-import { Section } from "../../shared/ui/Feedback";
+import { Section } from "../../shared/ui/Section";
 import { Icon } from "../../shared/ui/Icon";
 import { InlineText } from "../../shared/ui/InlineText";
 import { Markdown } from "../../shared/ui/Markdown";

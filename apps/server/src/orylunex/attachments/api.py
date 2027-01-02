@@ -11,19 +11,22 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from orylunex.attachments.checks import IMAGE_TYPES, MAX_AUDIO_SIZE, TEXT_TYPES
+from orylunex.attachments.checks import IMAGE_TYPES, TEXT_TYPES, SizeLimits
 from orylunex.attachments.service import AttachmentService
 from orylunex.core.http import Guard, PathId, ResponseModel, allow_query
 from orylunex.tasks.serializer import TaskFields
 
 # Room for the multipart boundary and headers around the file itself.
 MULTIPART_OVERHEAD = 64 * 1024
-# The most bytes an upload's body may have. What it holds is not known before it is read, so this is the limit of the
-# largest kind of file; the limit of its own kind is checked after.
-MAX_UPLOAD_BYTES = MAX_AUDIO_SIZE + MULTIPART_OVERHEAD
 # The route that sends a file's bytes. They are sent as stored: images, PDFs and most audio are compressed already.
 CONTENT_PATH = re.compile(r"/api/tasks/[^/]+/attachments/[^/]+/content")
 UPLOAD_PATH = re.compile(r"/api/tasks/[^/]+/attachments")  # has its own limit on the size of a body
+
+
+def max_upload_bytes(limits: SizeLimits) -> int:
+    """The most bytes an upload's body may have. What it holds is not known before it is read, so this is the limit of
+    the largest kind of file; the limit of its own kind is checked after."""
+    return limits.largest + MULTIPART_OVERHEAD
 
 
 def content_disposition(kind: str, filename: str) -> str:
@@ -40,6 +43,13 @@ class AttachmentOut(ResponseModel):
     size: int
     sha256: str
     created_at: str
+
+
+class AttachmentLimitsOut(ResponseModel):
+    """The most bytes one file may have; `audio`: one of sound."""
+
+    file: int
+    audio: int
 
 
 class AttachmentTaskFields(ResponseModel):
@@ -60,6 +70,11 @@ def router(attachments: AttachmentService, guarded: Guard, read_session_again: C
     """`read_session_again` refuses a request whose session ended meanwhile: an upload reads its body itself, after
     the dependencies that ask this for the other routes."""
     api = APIRouter(prefix="/api")
+    limits = attachments.size_limits
+
+    @api.get("/attachment-limits", response_model=AttachmentLimitsOut, dependencies=allow_query())
+    def attachment_limits() -> dict[str, Any]:
+        return {"file": limits.file, "audio": limits.audio}
 
     @api.get("/tasks/{task_id}/attachments", response_model=list[AttachmentOut], dependencies=allow_query())
     def list_attachments(task_id: PathId) -> list[dict[str, Any]]:
@@ -73,19 +88,21 @@ def router(attachments: AttachmentService, guarded: Guard, read_session_again: C
         length = request.headers.get("content-length")
         if length is None:
             raise HTTPException(status_code=411, detail="Content-Length is required")
-        if not length.isdigit() or int(length) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail=f"File is larger than {MAX_AUDIO_SIZE // (1024 * 1024)} MB")
+        if not length.isdigit() or int(length) > max_upload_bytes(limits):
+            raise HTTPException(status_code=413, detail=f"File is larger than {limits.largest // (1024 * 1024)} MB")
+        # Before its bytes arrive, which are first put in a temporary file.
+        await run_in_threadpool(guarded, lambda: attachments.check_disk(int(length)))
         try:
             form = await request.form(max_files=1, max_fields=0)
         except StarletteHTTPException as exc:  # raised by Starlette for malformed or over-limit forms
-            if exc.status_code == 413:  # the body passed MAX_UPLOAD_BYTES as it arrived (BodyLimit)
+            if exc.status_code == 413:  # the body passed the limit as it arrived (BodyLimit)
                 raise
             raise HTTPException(status_code=422, detail=f"Invalid multipart body: {exc.detail}") from None
         try:
             upload = form.get("file")
             if list(form.keys()) != ["file"] or not isinstance(upload, UploadFile):
                 raise HTTPException(status_code=422, detail="The body must contain exactly one file field named 'file'")
-            data = await upload.read(MAX_AUDIO_SIZE + 1)  # `store` checks the limit of its type
+            data = await upload.read(limits.largest + 1)  # `store` checks the limit of its type
             filename = upload.filename or ""
         finally:
             await form.close()
