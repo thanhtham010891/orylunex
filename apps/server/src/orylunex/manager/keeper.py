@@ -7,7 +7,6 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
-from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -18,13 +17,11 @@ from orylunex.manager.child import Child
 from orylunex.manager.diary import Diary
 from orylunex.manager.sharing import Sharing
 from orylunex.manager.watch import Left, Watch, end_all
+from orylunex.runner.loop import STOP_GRACE
 from orylunex.runner.processes import descendants, started_at
 from orylunex.runner.state import LOCK, Lock
 
 log = logging.getLogger("orylunex.manager")
-
-TIME_TO_COMMIT = 30
-"""Seconds the sessions have after a Stop (runner/loop.py)."""
 
 
 @dataclass(frozen=True)
@@ -167,8 +164,10 @@ class Keeper:
 
     def _failed(self) -> None:
         """Such as a database that nobody can write in now."""
-        with suppress(Exception):
+        try:
             self._end_child()
+        except Exception:
+            log.exception("project %s: what it started may not have ended", self.project)
         self._stopping = False
         try:
             self._finish("unknown", {})
@@ -260,7 +259,10 @@ class Keeper:
         self._ran, self._ended = False, None
         env = self._books.environment(found.configuration)
         self._child = Child(
-            {**begin.fields, "text": begin.text, "decided": self._decided}, env, self._watch, self._hear
+            {**begin.fields, "text": begin.text, "decided": self._decided, "pressed": self._pressed},
+            env,
+            self._watch,
+            self._hear,
         )
 
     # ---------------- while it runs ----------------
@@ -341,7 +343,7 @@ class Keeper:
         if not self._stopping:
             self._stopping = True
             sessions = self._now.fields.get("sessions", [])
-            self._show("stopping", until=int(time.time()) + TIME_TO_COMMIT, sessions=sessions)
+            self._show("stopping", until=int(time.time()) + STOP_GRACE, sessions=sessions)
             self._child.tell("stop")
             self._in(self._times.stop, self._force)
 
@@ -427,7 +429,13 @@ class Keeper:
         self._in(seconds, lambda: self._after_old(self._begin))
 
     def _stop_for(self, code: str, about: dict[str, Any]) -> None:
-        self._books.stopped_by_itself(code, about)  # first: when that fails, the run goes on, and its log too
+        try:
+            self._books.stopped_by_itself(code, about)  # first: when that fails, the run goes on, and its log too
+        except sqlite3.OperationalError:  # such as on the same full disk: its reason is kept until it can be written
+            log.warning("project %s: why it stopped is written down later", self.project, exc_info=True)
+            self._show("restarting", until=int(time.time() + self._times.write), why=code)
+            self._in(self._times.write, lambda: self._stop_for(code, about))
+            return
         self._diary.stopped(code, about)
         self._off()
 

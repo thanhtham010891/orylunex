@@ -2,6 +2,7 @@
 sessions' own part is done here by hand."""
 
 import shutil
+from unittest.mock import Mock
 
 import pytest
 from runner_world import ACCEPTANCE, DEV, DOING, PM, STEERING, TODO, commit, git
@@ -356,7 +357,7 @@ def test_a_deleted_folder_that_had_the_branch_is_named(desk, repo, tmp_path):
     desk.merge()
     assert not desk.world.finished
     (said,) = [line for line in desk.said if "is checked out" in line]
-    assert f"git worktree remove -f {tmp_path / 'look'}" in said
+    assert f"git -C {repo.path} worktree remove -f {tmp_path / 'look'}" in said
     git(repo.path, "worktree", "remove", "-f", str(tmp_path / "look"))
     desk.merge()
     assert desk.world.finished == [1]
@@ -510,3 +511,32 @@ def test_a_code_told_late_wakes_a_lead_that_left_something_else(stage):
     s.plan(dev=["dirty"], commit=["slow"])
     s.until(lambda: not s.world.tasks)
     assert s.world.finished == [1]
+
+
+def test_a_merge_that_waits_for_an_answer_is_worked_out_again_only_now_and_then(desk, monkeypatch):
+    desk.work(1, STEERING, "Do what I say.\n")
+    desk.close(1)
+    desk.go()
+    looked = Mock(wraps=desk.places.may_merge)
+    monkeypatch.setattr(desk.places, "may_merge", looked)
+    for _ in range(5):
+        desk.merge()
+    assert not looked.called and not desk.world.finished
+    desk.runner.owner.answer("yes 1")
+    desk.merge()
+    assert looked.called and desk.world.finished == [1]
+
+
+def test_work_that_is_not_committed_is_looked_at_only_now_and_then(desk, monkeypatch):
+    desk.work(1)
+    (desk.team.worktrees / "task-1" / "left.txt").write_text("x\n")
+    desk.world.move(1, ACCEPTANCE, PM)
+    desk.world.unreported.add(1)
+    desk.state.task(1).log = [{"agent": DEV}]
+    looked = Mock(wraps=desk.places.code_of)
+    monkeypatch.setattr(desk.places, "code_of", looked)
+    asked = Mock(return_value="")  # no session may start now
+    for _ in range(5):
+        desk.runner.code.unreported = {1}
+        assert desk.runner.code.report(desk.world.view(), set(), asked) == []
+    assert (looked.call_count, asked.call_count) == (1, 5)  # each time something may start, this is before new work

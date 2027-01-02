@@ -49,6 +49,7 @@ _SAID = (
     ("permission denied", "permission"),
     ("operation not permitted", "permission"),
     ("no space left", "disk"),
+    ("disk quota exceeded", "disk"),
     ("does not appear to be a git repository", "repository"),
     ("not a git repository", "repository"),
 )
@@ -70,7 +71,7 @@ def _temporary() -> IO[bytes]:
 
 
 class Store(Commits):
-    """The copy, before it is known to be whole."""
+    """The bare repository of a copy: what git is run in, also before it is known to be whole."""
 
     def __init__(self, at: Path, program: str):
         self.path = self.common = at
@@ -159,7 +160,7 @@ class Copy:
 
     def only_what_came(self, store: Commits, came: str) -> None:
         """Before the copy follows a repository that was named: of one that orbit made, the code is nowhere else."""
-        if not self._holds_the_code(store):
+        if not self.holds_the_code():
             return
         others = {b: c for b, c in store.branches("").items() if not b.startswith(f"{PREFIX}/")}
         lost = [b for b, c in sorted(others.items()) if not store.has(c, came)]
@@ -172,12 +173,13 @@ class Copy:
             )
         store.git("config", "--unset", HOLDS_THE_CODE)
 
-    @staticmethod
-    def _holds_the_code(store: Commits) -> bool:
-        try:
-            return store.git("config", "--get", HOLDS_THE_CODE) == "true"
-        except GitError:
+    def holds_the_code(self) -> bool:
+        """Whether orbit made it: what is in it is in no other repository. Also when that cannot be read."""
+        if not self.path.is_dir():
             return False
+        asked = ("config", "--file", str(self.path / "config"), "--get", HOLDS_THE_CODE)
+        done = Store(self.path, self.program)._done(asked, self.workspace, {})
+        return done.returncode != 1 and (done.returncode != 0 or done.stdout.strip() == "true")
 
     def failed(self, said: str) -> CopyError:
         """From what git said. Without a commit there is no branch at all, whatever it is called."""

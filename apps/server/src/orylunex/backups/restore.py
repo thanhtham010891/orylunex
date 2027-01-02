@@ -262,7 +262,7 @@ class Restore:
         try:
             of_now = self._facts_of_now()  # again: a command may have changed something while the question waited
             with closing(Database(self._draft, migrate=False)) as db:
-                make_ready(db, self._now, of_now.last_ids if of_now else {})
+                make_ready(db, self._now, of_now)
             if self._has_log(self._draft):
                 raise BackupError(f"{self._draft} could not be written")
             if self.database.exists():

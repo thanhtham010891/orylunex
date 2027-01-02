@@ -843,3 +843,28 @@ def test_mcp_and_serve_run_at_once_but_not_during_a_restore(org, capsys, monkeyp
     with take(mcp_lock_of(org.path)):
         assert main(words) == 1
         assert "being replaced, by orylunex restore" in capsys.readouterr().err
+
+
+def test_an_orbit_still_knows_its_folder_in_what_comes_back(org, backup, tmp_path):
+    project = (
+        "INSERT INTO projects (id, name, code, color, created_at, updated_at) VALUES (?, ?, ?, '#000000', 'c', 'c')"
+    )
+    orbit = "INSERT INTO orbits (project_id, copy, wanted, text, version, changed_at) VALUES (?, ?, ?, 'x', 1, 'c')"
+    for path in (backup, org.path):
+        change(path, project, 7, "Old", "OLD")
+        change(path, project, 8, "Older", "ODR")
+    change(org.path, project, 9, "New", "NEW")
+    change(backup, orbit, 7, "before", 1)
+    for number in (7, 8, 9):  # they were started since
+        change(org.path, orbit, number, f"now-{number}", 1)
+    other = tmp_path / "other.db"
+    other.write_bytes(backup.read_bytes())
+    change(other, "UPDATE org SET cookie = 'orylunex_0123456789ab'")
+
+    org.restore(backup)
+    assert read(org.path, "SELECT project_id, copy, wanted, version, reason FROM orbits ORDER BY 1") == [
+        (7, "now-7", 0, 1, "restored"),
+        (8, "now-8", 0, 0, ""),
+    ]
+    org.restore(other)  # of somebody else: its projects are others, whatever their numbers
+    assert read(org.path, "SELECT project_id, copy FROM orbits") == [(7, "before")]

@@ -6,12 +6,14 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from runner_web import Orbit, hidden
 from runner_world import STEERING, commit, git
 
 from orylunex.runner.processes import processes
+from orylunex.runner.shown import Shown
 from orylunex.runner.state import LOCK, held
 
 
@@ -107,7 +109,7 @@ def test_a_session_has_its_time_to_commit_once_and_is_gone_after_it(orbit):
     o.start()
     o.until(lambda: o.of("state") and any(c["step"] == "dev" for c in o.calls()))
     o.tell(kind="stop")
-    o.tell(kind="cancel")  # and not a second interrupt
+    o.tell(kind="stop")  # and not a second interrupt
     o.process.stdin.close()
     assert o.ended()["code"] == "stopped"
     assert git(o.copy, "log", "-1", "--format=%s", "orylunex/task-1") == "task 1"
@@ -122,12 +124,12 @@ def slow_git(tmp_path):
     return program
 
 
-def test_a_first_copy_is_cancelled_and_made_the_next_time(orbit, tmp_path):
+def test_a_first_copy_is_stopped_and_made_the_next_time(orbit, tmp_path):
     o = orbit({40: [1]})
     o.start(o.text(programs=f'git = "{slow_git(tmp_path)}"'))
     o.until(lambda: o.doing("first-copy") and (o.workspace / "repository.new").exists())
     began = time.monotonic()
-    o.tell(kind="cancel")
+    o.tell(kind="stop")
     assert o.ended()["code"] == "stopped" and time.monotonic() - began < 4
     assert not o.copy.exists() and not (o.workspace / "repository.new").exists()
     o.start()
@@ -516,3 +518,30 @@ def test_a_base_branch_that_goes_away_ends_the_team_and_a_new_commit_is_fetched(
     git(shop, "branch", "-m", "main", "trunk")
     o.tell(kind="fetch")
     assert o.ended()["code"] == "base"
+
+
+def test_the_team_and_the_log_know_of_submodules(orbit, shop):
+    git(shop, "update-index", "--add", "--cacheinfo", f"160000,{git(shop, 'rev-parse', 'HEAD')},vendored")
+    git(shop, "commit", "-q", "-m", "a submodule")
+    o = orbit({40: [1]})
+    o.start()
+    o.until(lambda: o.world.finished)
+    assert len([s for s in o.of("said") if "the files of vendored are not there" in s["text"]]) == 1
+    assert all("submodules, whose files nobody of the team has: vendored" in c["text"] for c in o.calls()[:2])
+    o.stop()
+
+
+def test_what_it_shows_of_the_code_costs_the_same_for_many_tasks(stage, tmp_path, monkeypatch):
+    s = stage({40: [1]})
+    s.until(lambda: s.runner.view)
+    asked = []
+    done = type(s.repo)._done
+    monkeypatch.setattr(type(s.repo), "_done", lambda *args, **more: asked.append(args[1]) or done(*args, **more))
+    used = []
+    for tasks in (1, 30):
+        for number in range(100, 100 + tasks):
+            s.state.task(number).base = s.state.base
+        asked.clear()
+        Shown(tmp_path, tmp_path, SimpleNamespace(read_at=tasks)).write(s.runner)
+        used.append(len(asked))
+    assert used[0] == used[1]

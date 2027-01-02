@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import pytest
 from runner_world import ACCEPTANCE, DEV, DOING, PM, REVIEWER, STEERING, TODO, git
 
-from orylunex.runner import choose, loop, probe, runs, telling
+from orylunex.runner import choose, loop, merging, probe, runs, telling
 from orylunex.runner.choose import WORK, Start
 from orylunex.runner.commits import GitError
 from orylunex.runner.guard import StuckError
@@ -223,6 +223,7 @@ def test_a_merge_that_fails_is_said_until_it_works(stage, monkeypatch):
 
 
 def test_a_merge_question_goes_once_the_commit_is_another(stage, monkeypatch):
+    monkeypatch.setattr(merging, "SOON", 0)  # seconds until it is worked out again
     s = stage({40: [1]})
     finished_with(s, STEERING, "Do what I say.\n")
     s.until(lambda: s.state.waiting)

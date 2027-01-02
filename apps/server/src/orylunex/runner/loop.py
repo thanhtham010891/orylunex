@@ -13,7 +13,7 @@ from orylunex.runner import choose, quota
 from orylunex.runner.asking import LONGEST_WAIT, Asking
 from orylunex.runner.choose import WORK, Member, Start, View
 from orylunex.runner.commits import GitError
-from orylunex.runner.ending import TeamEndsError
+from orylunex.runner.ending import TeamEndsError, is_disk_full, unforeseen
 from orylunex.runner.git import OutError, Repo
 from orylunex.runner.guard import StuckError
 from orylunex.runner.merging import Code
@@ -150,9 +150,7 @@ class Runner:
             self.asking.due = True
         except RefusedError:
             self._ask_now()
-        if self.asking.closed() or self.view is not view:
-            return
-        if not self.sandbox_holds():
+        if self.asking.closed() or self.view is not view or not self.sandbox_holds():
             return
         may = quota.allowance(self.state.quota, self.team.quota, self._clock())
         self._aside = {k: until for k, until in self._aside.items() if until > self._steady()}
@@ -204,9 +202,8 @@ class Runner:
         at_work = sum(r.task is not None for r in self.runs.running())
         if view is None or view["paused"] or not may.start or self.state.service.get("after", 0) > self._clock():
             return ""
-        if at_work >= (1 if may.single else self.team.limits.sessions) or self.state.task(task_id).waits_owner:
-            return ""
-        if (worker, task_id) in self._aside:
+        waits = self.state.task(task_id).waits_owner or (worker, task_id) in self._aside
+        if waits or at_work >= (1 if may.single else self.team.limits.sessions):
             return ""
         start = Start(worker, WORK, task_id, milestone=self.state.task(task_id).milestone)
         try:
@@ -269,6 +266,8 @@ class Runner:
             task.waited = choose.as_it_is(view, start.task, start.turn)
 
     def _stick(self, start: Start, view: View, why: Exception) -> None:
+        if is_disk_full(why):  # no task is to blame
+            raise why
         if start.task is None:
             self.state.lead.end, self.state.lead.after = "again", self._clock() + choose.LEAD_RETRY_AFTER[-1]
             self.owner.say(f"{view['name']} cannot start: {why}", bad=True)
@@ -377,7 +376,7 @@ class Runner:
         if self.runs.live or view["paused"]:
             self.idle = ""
             return
-        line = idle_line(self.state, view, why)
+        line = idle_line(self.state, view, why, self._clock())
         if line != self.idle:
             self.idle = line
             self.owner.say(line)
@@ -385,7 +384,7 @@ class Runner:
     # ---------------- from start to end ----------------
 
     def run(self) -> None:
-        """Until Ctrl-C, or until the team cannot go on. However it ends, no session is left behind."""
+        """Until a Stop, which is an interrupt, or an end of its own. However it ends, no session is left behind."""
         try:
             while not self.failed:
                 self._outside.before_a_round()
@@ -398,8 +397,8 @@ class Runner:
             self.failed, self.failed_code = str(exc), exc.kind
         except Exception as exc:
             self.owner.trace(traceback.format_exc())
-            self.failed = f"the team stopped on an error it does not know ({type(exc).__name__})"
-            self._at_once = True
+            self.failed_code, self.failed = unforeseen(exc)
+            self._at_once = self.failed_code != "disk"
         self.stop()
 
     def _hear(self) -> None:
@@ -411,7 +410,7 @@ class Runner:
             pass
 
     def stop(self) -> None:
-        """The running sessions get a while to end by themselves; a second Ctrl-C ends them at once."""
+        """The running sessions get a while to end by themselves; an interrupt meanwhile ends them at once."""
         try:
             self._outside.stopping(self)
             if self.runs.live:

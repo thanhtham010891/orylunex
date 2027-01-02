@@ -111,13 +111,22 @@ class Server:
         if not isinstance(said, dict):
             return
         try:
-            if said.get("command") == "follow":
-                for state in self._follow(int(said["project"]), HEARTBEAT):
-                    send({"answer": state})
-            else:
-                send({"answer": self._answer(said)})
+            for answer in self._answers(said):
+                send({"answer": answer})
         except DomainError as exc:
             send({"refused": {"status": exc.status, "code": exc.code, "text": str(exc), "data": dict(exc.data)}})
+
+    def _answers(self, said: dict[str, Any]) -> Iterator[Any]:
+        """What fails in here is an error of this program, and no connection that went away."""
+        try:
+            if said.get("command") == "follow":
+                yield from self._follow(int(said["project"]), HEARTBEAT)
+            else:
+                yield self._answer(said)
+        except DomainError:
+            raise
+        except (OSError, ValueError) as exc:
+            raise RuntimeError("it could not be answered") from exc
 
 
 def check_place(path: Path) -> None:

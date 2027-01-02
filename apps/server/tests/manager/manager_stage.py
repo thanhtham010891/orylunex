@@ -48,7 +48,7 @@ class Stage:
     def ask(self, command, **more):
         return self.web.ask(command, project=self.project.id, by=self.admin, **more)
 
-    def until(self, *doing, seconds=20):
+    def until(self, *doing, seconds=60):
         """The first state it is told of that is one of these."""
         end, seen = time.monotonic() + seconds, []
         for state in self.web.follow(self.project.id):

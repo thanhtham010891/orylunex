@@ -46,7 +46,7 @@ function TaskListView({ scope }: { scope: Scope }) {
     <>
       <PageHeader
         title={project ? "Tasks" : heading.title}
-        crumbs={project ? projectCrumbs(project, "Tasks") : undefined}
+        crumbs={project ? projectCrumbs(project, { label: "Tasks" }) : undefined}
         subtitle={heading.subtitle}
         // Changing or deleting a project is on its own page.
         actions={<AddTaskButton project={project?.id} />}

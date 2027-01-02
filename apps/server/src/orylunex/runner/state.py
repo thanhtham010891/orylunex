@@ -197,6 +197,7 @@ class Store:
     def __init__(self, folder: Path):
         self.folder = folder
         self.file = folder / "state.json"
+        self._written = ""  # what the file holds, once it was written here
         private_folder(folder)
 
     def load(self, *, keeps_no: bool = False) -> tuple[State, bool]:
@@ -213,11 +214,15 @@ class Store:
             return State(), True
 
     def save(self, state: State) -> None:
+        """Nothing is written when nothing changed: it is saved after each round."""
         text = json.dumps({"version": VERSION, **asdict(state)}, indent=1)
+        if text == self._written and self.file.exists():
+            return
         draft = self.folder / f"state.{os.getpid()}.tmp"
         draft.unlink(missing_ok=True)
         write_private(draft, text.encode())
         draft.replace(self.file)
+        self._written = text
 
 
 class Lock:

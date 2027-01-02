@@ -70,7 +70,7 @@ class Asking:
             self._state.names[member.id] = [member.name, member.actor]
             wrong = f"{member.name} has the model {member.model or 'none'}, unknown here: it gets no session"
             self._owner.stands(wrong if member.model not in MODELS else "", f"model:{member.id}")
-        spent = "the team made all its changes of the day (--max-changes of orylunex mcp): it waits"
+        spent = "the agents of the project made all the changes of the day: they go on tomorrow"
         self._owner.stands(spent if view["changes_left"] <= 0 else "", "changes")
 
     def no_answer(self, exc: UnavailableError) -> None:

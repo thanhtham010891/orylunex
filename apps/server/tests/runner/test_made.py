@@ -713,3 +713,62 @@ def test_what_was_pushed_is_looked_at_now_and_then(tmp_path):
     now[0] = 301
     follower.look()
     assert follower.news
+
+
+def test_code_that_no_project_is_known_to_have_is_never_passed_over(orbit):
+    """As after a backup from before the first start was restored: the project gets another id."""
+    o = orbit({40: [1]})
+    o.start(text(o))
+    until_done(o, 40)
+    o.stop()
+    o.start(text(o), copy="copy-2")
+    said = o.ended()
+    assert (said["code"], said["about"]["found"], said["about"]["now"]) == ("folder", True, str(o.copy))
+    o.start(text(o), copy="copy-2", decided={"folder": "same"})
+    until_done(o, 40)
+    o.stop()
+    o.start(text(o), copy="copy-2")  # and it is the one of this project from now on
+    until_done(o, 40)
+    o.stop()
+    o.start(text(o), copy="copy-3", decided={"folder": "new"})
+    o.until(lambda: o.doing("waiting", "running"))
+    o.stop()
+    assert git(o.copy, "log", "--format=%s", "main") == "Begin the repository"
+    (aside,) = [p for p in o.workspace.parent.iterdir() if ".aside-" in p.name]
+    assert git(aside / "repository", "log", "-1", "--format=%s", "orylunex/task-1") == "task 1"
+
+
+@pytest.mark.parametrize("broken", ["config", "HEAD"])
+def test_a_damaged_repository_of_its_own_is_not_put_aside_unasked(orbit, broken):
+    o = orbit({40: [1]})
+    o.start(text(o))
+    until_done(o, 40)
+    o.stop()
+    (o.copy / broken).write_text("[broken\n") if broken == "config" else (o.copy / broken).unlink()
+    o.start(text(o), copy="copy-2")
+    assert o.ended()["about"]["found"] is True
+    assert not [p for p in o.workspace.parent.iterdir() if ".aside-" in p.name]
+
+
+@pytest.mark.parametrize("gone", ["a branch", "the id", "killed while it wrote"])
+def test_the_team_keeps_what_it_remembers_with_its_code(orbit, gone):
+    o = orbit({40: [1]})
+    o.start(text(o))
+    until_done(o, 40)
+    o.stop()
+    decided = {"folder": "same"}
+    if gone == "a branch":
+        git(o.copy, "update-ref", "-d", "refs/heads/orylunex/m-40")
+        o.start(text(o), copy="copy-2", decided=decided)
+        said = o.ended()
+        assert said["code"] == "branches"
+        decided["without"] = said["about"]["branches"]
+    elif gone == "the id":
+        (o.workspace / "id").unlink()
+    else:
+        (o.workspace / "id.new").write_text("half")
+    o.start(text(o), copy="copy-2", decided=decided)
+    o.until(lambda: o.doing("waiting", "running"))
+    o.stop()
+    assert json.loads(o.state.read_text())["copy"] == "copy-2"
+    assert not [p for p in o.state.parent.iterdir() if ".aside-" in p.name]

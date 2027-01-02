@@ -47,3 +47,6 @@ class CopyFacts:
     """The attached files it names, each as a person knows it."""
     last_ids: dict[str, int]
     """The last id each table gave: ids are never used again."""
+    copies: dict[tuple[str, int], str]
+    """Which copy of its repository the orbit of a project works in: by what all copies of this database have in common
+    (the cookie, as in BackupRepository.mark), and the project."""

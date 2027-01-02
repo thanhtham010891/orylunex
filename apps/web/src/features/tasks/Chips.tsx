@@ -13,6 +13,14 @@ import {
 } from "./format";
 import type { Priority, StatusInfo, Task, TaskStatus } from "./types";
 
+/** The color and the name of a project, as the way to it. */
+export const ProjectName = ({ project: { color, name } }: { project: { color: ProjectColor; name: string } }) => (
+  <>
+    <ColorDot color={color} className="size-2" />
+    <span className="truncate">{name}</span>
+  </>
+);
+
 export function ColorDot({ color, className = "size-2.5" }: { color: ProjectColor; className?: string }) {
   return (
     <span

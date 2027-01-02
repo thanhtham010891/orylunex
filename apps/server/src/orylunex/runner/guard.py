@@ -250,7 +250,26 @@ def changes(
         before = repo.text(old[known_at]) if known_at in old else ""
         found.append(Change(_digest(path, blob), path, "changed" if path in old else "new", before, text(path)))
     asked = {change.path for change in found}
-    return found + [c for p in CLAUDE_SETTINGS if p in new and p not in asked and (c := _unheld(p, text(p), team))]
+    named = (p for name in CLAUDE_SETTINGS for p in sorted(spelled.get(name, ())) if p in new and p not in asked)
+    return found + [c for p in named if (c := _unheld(p, text(p), team))]
+
+
+def take_out_unheld(tree: Worktree, team: Team, agrees: Callable[[Change], bool]) -> list[Change]:
+    """Takes out of a worktree what of its settings Claude Code obeys outside the sandbox, until somebody agreed. Gives
+    all there is of it."""
+    found = []
+    for name in CLAUDE_SETTINGS:
+        folder, file = name.split("/")
+        folders = [p for p in tree.path.iterdir() if one_case(p.name) == folder and p.is_dir()]
+        for path in [p for at in folders for p in at.iterdir() if one_case(p.name) == file and not p.is_dir()]:
+            change = _unheld(str(path.relative_to(tree.path)), _text(path), team)
+            if change is None:
+                continue
+            found.append(change)
+            if not agrees(change):
+                link = path.parent.is_symlink()  # what is behind it may be outside the worktree
+                (path.parent if link else path).unlink(missing_ok=True)
+    return found
 
 
 def _unheld(path: str, text: str, team: Team) -> Change | None:

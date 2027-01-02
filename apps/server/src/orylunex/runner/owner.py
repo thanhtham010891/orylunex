@@ -43,6 +43,7 @@ class Owner:
     state: State
     questions: dict[str, Question] = field(default_factory=dict)
     about: int | None = None  # the task whose start asks
+    answers: int = 0  # how many it heard: what waited for one is looked at again
     _said: dict[str, str] = field(default_factory=dict)
 
     def say(self, text: str, *, who: str = "", task: int | None = None, bad: bool = False, then: str = "") -> None:
@@ -147,6 +148,7 @@ class Owner:
 
     def decide(self, digest: str, *, yes: bool) -> None:
         """The owner answered a question that is open."""
+        self.answers += 1
         question = self.questions.pop(digest)
         if yes:
             _add(self.state.agreed, digest)

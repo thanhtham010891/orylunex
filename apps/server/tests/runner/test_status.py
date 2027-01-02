@@ -8,7 +8,7 @@ from orylunex.runner.status import idle_line
 
 
 def line(world, state=None):
-    return idle_line(state or State(), world.view(), "")
+    return idle_line(state or State(), world.view(), "", 0)
 
 
 def test_what_waits_for_a_person_is_counted(make_team):
@@ -43,3 +43,11 @@ def test_what_is_stuck_or_to_be_merged_is_counted(make_team):
     world.codes[2] = "c" * 40
     world.close(2)
     assert "1 stuck" in line(world, state) and "1 to be merged" in line(world, state)
+
+
+def test_it_says_that_claude_is_away_and_that_the_changes_are_used_up(make_team):
+    world, state = World(make_team(), {}), State(service={"tries": 2, "after": 1000.0, "at": 0})
+    assert "Claude does not answer, tried again at " in idle_line(state, world.view(), "", 999)
+    assert "Claude" not in idle_line(state, world.view(), "", 1001)
+    spent = world.view() | {"changes_left": 0}
+    assert "the agents go on tomorrow" in idle_line(state, spent, "", 1001)

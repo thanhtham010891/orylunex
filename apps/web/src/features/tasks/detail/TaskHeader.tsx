@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Breadcrumbs } from "../../../shared/ui/Feedback";
 import { Icon } from "../../../shared/ui/Icon";
-import { BlockedChip, ColorDot, DueChip, MilestoneChip } from "../Chips";
+import { BlockedChip, DueChip, MilestoneChip, ProjectName } from "../Chips";
 import { dueLabel, isDone, isMilestone, isOpen } from "../format";
 import type { Task } from "../types";
 import { TaskId } from "../TaskId";
@@ -25,12 +25,7 @@ export function TaskHeader({ task }: { task: Task }) {
         items={[
           task.project
             ? {
-                label: (
-                  <>
-                    <ColorDot color={task.project.color} className="size-2" />
-                    <span className="truncate">{task.project.name}</span>
-                  </>
-                ),
+                label: <ProjectName project={task.project} />,
                 to: home,
               }
             : { label: "Home", to: home },

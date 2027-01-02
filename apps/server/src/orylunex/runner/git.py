@@ -85,7 +85,7 @@ class Repo(Commits):
         at = next((at for git_dir, at in heads if _head_of(git_dir) == f"ref: refs/heads/{name}"), None)
         if at is None:
             return ""
-        gone = f"if it is gone, run: git worktree remove -f {quote(str(at))}"
+        gone = f"if it is gone, run: {self.advised('worktree', 'remove', '-f', str(at))}"
         return f"{name} is checked out in {at}: {'switch to another branch there' if at.exists() else gone}"
 
     def put_on(self, tree: Worktree, branch: str) -> None:
@@ -205,7 +205,7 @@ class Repo(Commits):
         if ours not in (None, last, theirs) and not self.has(ours, theirs):
             raise GitError(
                 f"{branch} was moved in the repository, and its teammate committed on it too, up to {theirs[:10]}."
-                f" To go on with those commits, run: git branch -f {branch} {last}"
+                f" To go on with those commits, run: {self.advised('branch', '-f', branch, str(last))}"
             )
         moves = [f"update {ref} {theirs} {ours or '0' * len(theirs)}", f"update {self._mark(tree.path)} {theirs}"]
         self._run(

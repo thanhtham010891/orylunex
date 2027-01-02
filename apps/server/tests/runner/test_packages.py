@@ -74,3 +74,9 @@ def test_an_npm_lock_file_cannot_hide_where_a_package_is(entry):
 def test_a_manifest_names_what_is_from_elsewhere(spec):
     assert manifest_changes("package.json", "", f'{{"dependencies": {{"x": "{spec}"}}}}')
     assert not manifest_changes("package.json", "", '{"dependencies": {"x": "^1.0.0", "y": "workspace:*"}}')
+
+
+def test_the_end_of_a_long_line_is_shown_and_counts():
+    line = "    resolution: {{integrity: sha512-x, a: %s, tarball: https://{}.example/x.tgz}}\n" % ("b" * 400)
+    (one,), (other,) = (lock_changes(PNPM, PNPM + line.format(host), "pnpm-lock.yaml") for host in ("one", "other"))
+    assert "https://one.example" in one and "https://other.example" in other

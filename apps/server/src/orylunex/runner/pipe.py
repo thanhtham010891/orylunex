@@ -67,7 +67,7 @@ class Out:
 
 
 class Stopper:
-    """Stop, Cancel and the end of the pipe become one interrupt of the main thread, as Ctrl-C is: it is heard at once,
+    """Stop and the end of the pipe become one interrupt of the main thread, as Ctrl-C is: it is heard at once,
     whatever the runner waits for. Never a second one, which would end the sessions without time to commit."""
 
     def __init__(self) -> None:

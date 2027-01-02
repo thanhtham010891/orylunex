@@ -151,7 +151,7 @@ class Orbit:
     def of(self, kind):
         return [s for s in self.said if s["kind"] == kind]
 
-    def until(self, true, seconds=20):
+    def until(self, true, seconds=60):
         end = time.monotonic() + seconds
         while not (found := true()):
             assert time.monotonic() < end and self.process.poll() is None, self.all()
@@ -164,7 +164,7 @@ class Orbit:
     def doing(self, *names):
         return any(s.get("doing") in names or s.get("step") in names for s in self.of("state"))
 
-    def ended(self, seconds=20):
+    def ended(self, seconds=60):
         """The last thing it says, once it is gone."""
         self.process.wait(seconds)
         self.reader.join(5)

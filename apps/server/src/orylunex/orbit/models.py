@@ -29,7 +29,8 @@ class Orbit:
     """The configuration it was started with: a change holds from the next start."""
     text_version: int
     reason: str
-    """Why it stopped by itself, a code of runner/managed.py; empty when an admin stopped it."""
+    """Why it is off though no admin stopped it, as a code: of the runner, of its keeper, or `restored`, once a backup
+    was put back. Empty when an admin did."""
     about: dict[str, Any] = field(default_factory=dict)
     changed_at: datetime | None = None
     changed_by: EventActor | None = None

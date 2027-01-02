@@ -173,6 +173,24 @@ describe("what orbit does now", () => {
     expect(screen.queryByText(/cannot be read/)).toBeNull();
   });
 
+  it.each([
+    ["disk", "The disk is full", "Make room, then start again."],
+    ["restored", "Off since a backup was restored", "Start again when you are ready."],
+  ])("says what to do after it ended because of: %s", (reason, title, todo) => {
+    show({ reason });
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.getByText(todo)).toBeTruthy();
+  });
+
+  it("asks whose a repository is that orbit made, when nobody knows", async () => {
+    const sent = show({ reason: "folder", about: { now: "/mine", made: true, found: true } });
+    expect(screen.getByText(/is a repository that orbit made before/).textContent).toContain("/mine");
+    press("Go on with this code");
+    await waitFor(() => expect(sent()).toEqual([["start", { folder: "same" }]]));
+    press("Begin anew");
+    await waitFor(() => expect(sent()[1]).toEqual(["start", { folder: "new" }]));
+  });
+
   it("tells a repository without a commit from one without the branch", () => {
     show({ reason: "base", about: { reason: "empty", why: "the repository has no commit yet" } });
     expect(screen.getByText("The repository has no commit yet")).toBeTruthy();

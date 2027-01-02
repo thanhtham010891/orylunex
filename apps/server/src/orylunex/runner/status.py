@@ -1,5 +1,6 @@
 """Why nothing runs, in a line. Pure."""
 
+import time
 from collections import Counter
 from typing import Any
 
@@ -7,13 +8,16 @@ from orylunex.runner.choose import View, current_milestones, left_by_lead, open_
 from orylunex.runner.state import State
 
 
-def idle_line(state: State, view: View, why: str) -> str:
+def idle_line(state: State, view: View, why: str, now: float) -> str:
     """Why nothing runs: what the open tasks wait for. `why`: what the use of the account forbids."""
     mates, left = {m["id"] for m in view["team"]["teammates"]}, left_by_lead(state.lead, view)
     tasks = open_tasks(view)
     waits = Counter(str(t["waits"]) for t in tasks.values() if t["waits"])
     stuck = sum(1 for i, t in state.tasks.items() if t.stuck is not None and i in tasks)
-    parts = [f"{n} for {'an answer' if w == 'question' else 'a ' + w}" for w, n in sorted(waits.items())]
+    parts = ["all the changes of the day are made, and the agents go on tomorrow"] * (view["changes_left"] <= 0)
+    if (after := state.service.get("after", 0)) > now:
+        parts.append(f"Claude does not answer, tried again at {time.strftime('%H:%M', time.localtime(after))}")
+    parts += [f"{n} for {'an answer' if w == 'question' else 'a ' + w}" for w, n in sorted(waits.items())]
     parts += [f"{stuck} stuck"] * bool(stuck)
     parts += [f"{left} for the PM, whose session ended: mention it in a comment to start it again"] * bool(left)
     proposed = view["team"]["waits_person"]

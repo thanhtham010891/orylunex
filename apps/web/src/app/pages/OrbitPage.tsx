@@ -3,10 +3,10 @@ import { Link, useLocation, useParams } from "react-router";
 import { useIsAdmin } from "../../features/account";
 import { ConfigurationForm, OrbitLog, OrbitNow, useOrbit, useOrbitConfiguration } from "../../features/orbit";
 import { useProject } from "../../features/projects";
-import { ColorDot } from "../../features/tasks";
 import { blockingError } from "../../shared/api/refresh";
 import { useDocumentTitle } from "../../shared/lib/useDocumentTitle";
 import { PageHeader, QueryError, SkeletonList } from "../../shared/ui/Feedback";
+import { projectCrumbs } from "./crumbs";
 
 /** A project's orbit: what its team does now, for everybody, and its configuration and its log, for admins. */
 export function OrbitPage() {
@@ -24,22 +24,16 @@ export function OrbitPage() {
   const error = blockingError(project.error, project.data) ?? blockingError(orbit.error, orbit.data);
   if (error) return <QueryError error={error} what="Project" id={id} />;
   if (!project.data || !orbit.data) return <SkeletonList count={2} />;
-  const name = (
-    <>
-      <ColorDot color={project.data.color} className="size-2" />
-      {project.data.name}
-    </>
-  );
   const configuring = admin && hash === "#configuration";
   return (
     <>
       <PageHeader
         title={configuring ? "Configuration of orbit" : "Orbit"}
-        crumbs={[
-          { label: name, to: `/projects/${id}` },
-          configuring ? { label: "Orbit", to: "#" } : { label: "Orbit" },
-          ...(configuring ? [{ label: "Configuration" }] : []),
-        ]}
+        crumbs={
+          configuring
+            ? projectCrumbs(project.data, { label: "Orbit", to: "#" }, { label: "Configuration" })
+            : projectCrumbs(project.data, { label: "Orbit" })
+        }
         actions={
           admin && (
             <Link className="btn" to={configuring ? "#" : "#configuration"}>
