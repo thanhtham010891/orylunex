@@ -15,6 +15,7 @@ const attachment = (id: number, filename: string, content_type: string): Attachm
   size: 10,
   sha256: "",
   created_at: "2026-12-01T00:00:00+00:00",
+  added_by: null,
 });
 const LIST = "GET /api/tasks/3/attachments";
 

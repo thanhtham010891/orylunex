@@ -40,7 +40,7 @@ def test_editing_the_description_changes_the_mentions(client, add_task):
 def test_a_task_does_not_mention_itself(client, add_task):
     task = add_task(client, "Self")
     client.patch(f"/api/tasks/{task['id']}", json={"description": f"I am #{task['id']}", "version": 1})
-    assert mentions(client, task["id"]) == {"mentions": [], "mentioned_in": []}
+    assert mentions(client, task["id"]) == {"mentions": [], "mentioned_in": [], "pages": [], "pages_mentioned_in": []}
 
 
 def test_a_trashed_task_is_marked_and_does_not_mention(client, add_task):

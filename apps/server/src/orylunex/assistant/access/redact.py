@@ -16,6 +16,8 @@ PLAIN_EVENTS = frozenset({"created", "restored", "attachment_added", "attachment
 # Event types of history/models.py that name a question by an id no tool takes (it is left out).
 QUESTION_EVENTS = frozenset({"asked", "answered"})
 LINK_EVENTS = frozenset({"dependency_added", "dependency_removed"})
+# Event types only pages have, whose history no tool reads.
+PAGE_EVENTS = frozenset({"moved", "confirmed", "confirmation_removed"})
 
 
 class Redactor:
@@ -66,7 +68,8 @@ class Redactor:
             if "status_name" in shown:
                 shown["status_name"] = {side: self._status(ref, statuses) for side, ref in shown["status_name"].items()}
             return shown
-        # An event type nobody classified: nothing of it is shown (and the output check would refuse it).
+        # An event of a page, or of a type nobody classified: nothing of it is shown (and the output check would refuse
+        # it).
         return {}
 
     def _status(self, ref: Any, statuses: dict[int, int]) -> Any:

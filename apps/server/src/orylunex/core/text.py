@@ -74,9 +74,14 @@ def outside_code(text: str) -> str:
 _BOX = re.compile(r"^([ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]+)\[[ xX]\]", re.MULTILINE)
 
 
+def unticked(text: str) -> str:
+    """The text with every box of its task lists unticked."""
+    return _BOX.sub(r"\1[ ]", text)
+
+
 def only_ticks(before: str, after: str) -> bool:
     """Whether two texts differ in the ticks of their task lists only: ticking a box is not writing the text."""
-    return _BOX.sub(r"\1[ ]", before) == _BOX.sub(r"\1[ ]", after)
+    return unticked(before) == unticked(after)
 
 
 def mentioned_ids(text: str) -> list[int]:

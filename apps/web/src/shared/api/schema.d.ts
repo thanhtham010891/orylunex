@@ -285,6 +285,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/mentions/pages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Mentioned Pages
+     * @description As `/mentions`, the pages of the wikis among these numbers.
+     */
+    get: operations["mentioned_pages_api_mentions_pages_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/orbit/questions": {
     parameters: {
       query?: never;
@@ -438,7 +458,7 @@ export interface paths {
     /**
      * Delete Project
      * @description Delete a project. Its tasks and schedules move to the trash (a task never leaves its project);
-     *     restored, they land in Home.
+     *     restored, they land in Home. So do the pages of its wiki, which are restored to a project.
      */
     delete: operations["delete_project_api_projects__project_id__delete"];
     options?: never;
@@ -846,6 +866,48 @@ export interface paths {
      * @description Take a teammate out of the project: its unfinished tasks go to the PM.
      */
     delete: operations["dismiss_api_projects__project_id__team__actor_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/wiki": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read Tree
+     * @description Every page of the project (at most 200), without its text, those of one parent in their order.
+     */
+    get: operations["read_tree_api_projects__project_id__wiki_get"];
+    put?: never;
+    /** Create Page */
+    post: operations["create_page_api_projects__project_id__wiki_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/wiki/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Search Pages
+     * @description The first 50 pages of the project with `q` in their title or text, any case, those with it in the title
+     *     first. `X-Total-Count`: how many there are.
+     */
+    get: operations["search_pages_api_projects__project_id__wiki_search_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1501,7 +1563,9 @@ export interface paths {
     put?: never;
     /**
      * Upload Attachment
-     * @description Upload one file as `multipart/form-data` with a single field named `file`.
+     * @description Upload one file as `multipart/form-data` with a single field named `file`. On a page, `X-Page-Version` is the
+     *     version it has now: an edit under way goes on from it only if it is one more than the version that edit began
+     *     with, as otherwise somebody else changed the page too.
      */
     post: operations["upload_attachment_api_tasks__task_id__attachments_post"];
     delete?: never;
@@ -1521,7 +1585,10 @@ export interface paths {
     get: operations["get_attachment_api_tasks__task_id__attachments__attachment_id__get"];
     put?: never;
     post?: never;
-    /** Delete Attachment */
+    /**
+     * Delete Attachment
+     * @description On a page, `X-Page-Version` is the version it has now, to be used as after an upload.
+     */
     delete: operations["delete_attachment_api_tasks__task_id__attachments__attachment_id__delete"];
     options?: never;
     head?: never;
@@ -1658,7 +1725,8 @@ export interface paths {
     /**
      * List Mentions
      * @description `mentions`: the tasks this task's description names as `#12` (trashed ones too, marked); `mentioned_in`:
-     *     the newest 50 active tasks whose description names this one.
+     *     the newest 50 active tasks whose description names this one. `pages` and `pages_mentioned_in`: the same of the
+     *     pages of the wikis. For a page too, by its number.
      */
     get: operations["list_mentions_api_tasks__task_id__mentions_get"];
     put?: never;
@@ -1870,6 +1938,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/trash/pages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Trashed Pages
+     * @description The pages in the trash, most recently deleted first, one page; the total is in `X-Total-Count`.
+     */
+    get: operations["list_trashed_pages_api_trash_pages_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/trash/pages/{page_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Purge Page
+     * @description Delete a page for good, with the pages that went along with it.
+     */
+    delete: operations["purge_page_api_trash_pages__page_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/trash/schedules": {
     parameters: {
       query?: never;
@@ -1924,6 +2032,109 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/wiki/{page_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read Page */
+    get: operations["read_page_api_wiki__page_id__get"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete Page
+     * @description Move a page to the trash, with all pages below it. Returns the trashed page (use it to offer undo).
+     */
+    delete: operations["delete_page_api_wiki__page_id__delete"];
+    options?: never;
+    head?: never;
+    /** Update Page */
+    patch: operations["update_page_api_wiki__page_id__patch"];
+    trace?: never;
+  };
+  "/api/wiki/{page_id}/confirmation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Confirm Page
+     * @description The signed-in person stands behind what an agent wrote.
+     */
+    put: operations["confirm_page_api_wiki__page_id__confirmation_put"];
+    post?: never;
+    /** Take Back Confirmation */
+    delete: operations["take_back_confirmation_api_wiki__page_id__confirmation_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/wiki/{page_id}/place": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Move Page
+     * @description Move a page with what is below it. Its version stays: the last move wins.
+     */
+    put: operations["move_page_api_wiki__page_id__place_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/wiki/{page_id}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Restore Page
+     * @description Bring a page back from the trash, with the pages that went along with it.
+     */
+    post: operations["restore_page_api_wiki__page_id__restore_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/wiki/{page_id}/texts/{event_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read Old Text
+     * @description What one change of the text, an entry of the history of the page, replaced, and what it left.
+     */
+    get: operations["read_old_text_api_wiki__page_id__texts__event_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1966,7 +2177,10 @@ export interface components {
         | "attachment_deleted"
         | "commented"
         | "asked"
-        | "answered";
+        | "answered"
+        | "moved"
+        | "confirmed"
+        | "confirmation_removed";
       /** Via */
       via: ("assistant" | "scheduler") | null;
     };
@@ -2136,6 +2350,7 @@ export interface components {
     };
     /** AttachmentOut */
     AttachmentOut: {
+      added_by: components["schemas"]["ActorRefOut"] | null;
       /** Content Type */
       content_type: string;
       /** Created At */
@@ -2454,6 +2669,25 @@ export interface components {
       /** Name */
       name: string;
     };
+    /**
+     * ExcerptOut
+     * @description A page in a list, with a line of its text (`excerpt`, at most 160 characters and its ellipses): the one the
+     *     words of a search stand in, or the first. Markdown, without what starts the line.
+     */
+    ExcerptOut: {
+      /** Agreed */
+      agreed: boolean;
+      /** Empty */
+      empty: boolean;
+      /** Excerpt */
+      excerpt: string;
+      /** Id */
+      id: number;
+      /** Parent Id */
+      parent_id: number | null;
+      /** Title */
+      title: string;
+    };
     /** FieldChangeOut */
     FieldChangeOut: {
       /** After */
@@ -2734,6 +2968,20 @@ export interface components {
       name: string;
     };
     /**
+     * MentionedPageOut
+     * @description A page of a wiki at the other end of a mention.
+     */
+    MentionedPageOut: {
+      /** Id */
+      id: number;
+      /** In Trash */
+      in_trash: boolean;
+      /** Project Id */
+      project_id: number | null;
+      /** Title */
+      title: string;
+    };
+    /**
      * MentionedTaskOut
      * @description A task at the other end of a mention: enough to show it as a link.
      */
@@ -2755,6 +3003,10 @@ export interface components {
       mentioned_in: components["schemas"]["MentionedTaskOut"][];
       /** Mentions */
       mentions: components["schemas"]["MentionedTaskOut"][];
+      /** Pages */
+      pages: components["schemas"]["MentionedPageOut"][];
+      /** Pages Mentioned In */
+      pages_mentioned_in: components["schemas"]["MentionedPageOut"][];
     };
     /**
      * MilestoneOut
@@ -2973,6 +3225,100 @@ export interface components {
       /** Working Days */
       working_days: number[];
     };
+    /** PageCreate */
+    PageCreate: {
+      /** After */
+      after?: number | null;
+      /** Before */
+      before?: number | null;
+      /** Parent Id */
+      parent_id?: number | null;
+      /**
+       * Tags
+       * @default []
+       */
+      tags: string[];
+      /**
+       * Text
+       * @default
+       */
+      text: string;
+      /** Title */
+      title: string;
+    };
+    /**
+     * PageOut
+     * @description One page. `edited_by`, `edited_at`: who changed its title, text, tags or files last. `confirmed_by`: the person
+     *     who agreed to what an agent wrote. `agreed`: a person wrote it last, or confirmed it. `old_texts`: the entries of
+     *     its history whose old text can still be read. `below`: the pages right below this one, in their order.
+     *     `trashed_with`: the page whose trashing took this one along.
+     */
+    PageOut: {
+      /** Agreed */
+      agreed: boolean;
+      /** Below */
+      below: components["schemas"]["ExcerptOut"][];
+      /** Confirmed At */
+      confirmed_at: string | null;
+      confirmed_by: components["schemas"]["ActorRefOut"] | null;
+      /** Created At */
+      created_at: string;
+      /** Deleted At */
+      deleted_at: string | null;
+      /** Edited At */
+      edited_at: string;
+      edited_by: components["schemas"]["ActorRefOut"];
+      /** Id */
+      id: number;
+      /** Old Texts */
+      old_texts: number[];
+      /** Parent Id */
+      parent_id: number | null;
+      /** Project Id */
+      project_id: number | null;
+      /** Tags */
+      tags: string[];
+      /** Text */
+      text: string;
+      /** Title */
+      title: string;
+      /** Trashed With */
+      trashed_with: number | null;
+      /** Updated At */
+      updated_at: string;
+      /** Version */
+      version: number;
+    };
+    /**
+     * PageTitleOut
+     * @description A page in the tree. `agreed`: a person stands behind its text. `empty`: it has none.
+     */
+    PageTitleOut: {
+      /** Agreed */
+      agreed: boolean;
+      /** Empty */
+      empty: boolean;
+      /** Id */
+      id: number;
+      /** Parent Id */
+      parent_id: number | null;
+      /** Title */
+      title: string;
+    };
+    /**
+     * PageUpdate
+     * @description Only fields sent are changed. Refused with 409 if `version` is not the current version.
+     */
+    PageUpdate: {
+      /** Tags */
+      tags?: string[] | null;
+      /** Text */
+      text?: string | null;
+      /** Title */
+      title?: string | null;
+      /** Version */
+      version: number;
+    };
     /** PasswordChange */
     PasswordChange: {
       /** Current */
@@ -3059,6 +3405,19 @@ export interface components {
       name?: string | null;
       /** Version */
       version: number;
+    };
+    /**
+     * PlaceIn
+     * @description Where a page goes: below `parent_id` (null: at the top of the tree), right `before` or `after` a page there, or
+     *     last without them.
+     */
+    PlaceIn: {
+      /** After */
+      after?: number | null;
+      /** Before */
+      before?: number | null;
+      /** Parent Id */
+      parent_id?: number | null;
     };
     /**
      * PlanConflictOut
@@ -3447,6 +3806,14 @@ export interface components {
       project_id: number;
       /** Title */
       title: string;
+    };
+    /**
+     * RestoreIn
+     * @description `project_id`: where a page goes whose project was deleted; any other goes back to its own.
+     */
+    RestoreIn: {
+      /** Project Id */
+      project_id?: number | null;
     };
     /**
      * Role
@@ -4042,7 +4409,10 @@ export interface components {
         | "attachment_deleted"
         | "commented"
         | "asked"
-        | "answered";
+        | "answered"
+        | "moved"
+        | "confirmed"
+        | "confirmation_removed";
       /** Via */
       via: ("assistant" | "scheduler") | null;
     };
@@ -4292,6 +4662,20 @@ export interface components {
       unfinished: number;
     };
     /**
+     * TextChangeOut
+     * @description What one change did to the text of a page, or several when those between kept none. `text`: the one it replaced,
+     *     as it was, to restore it. `before` and `after`: to compare, with every box unticked, as ticking is no change of the
+     *     text.
+     */
+    TextChangeOut: {
+      /** After */
+      after: string;
+      /** Before */
+      before: string;
+      /** Text */
+      text: string;
+    };
+    /**
      * TextOut
      * @description The description of a task it finishes: the one last agreed, and the one of now.
      */
@@ -4424,6 +4808,27 @@ export interface components {
       /** Deleted */
       deleted: number;
     };
+    /**
+     * TrashedPageOut
+     * @description A page in the trash. `pages`: how many are restored, or deleted for good, with it, itself included.
+     *     `trashed_with`: the page whose trashing took it along; null when it was trashed by itself.
+     */
+    TrashedPageOut: {
+      /** Deleted At */
+      deleted_at: string;
+      /** Id */
+      id: number;
+      /** Pages */
+      pages: number;
+      /** Project Id */
+      project_id: number | null;
+      /** Purge At */
+      purge_at: string | null;
+      /** Title */
+      title: string;
+      /** Trashed With */
+      trashed_with: number | null;
+    };
     /** UnscheduledTaskOut */
     UnscheduledTaskOut: {
       /** Id */
@@ -4455,6 +4860,14 @@ export interface components {
       msg: string;
       /** Error Type */
       type: string;
+    };
+    /**
+     * VersionIn
+     * @description Refused with 409 if `version` is not the current version: what was read is no longer what the page says.
+     */
+    VersionIn: {
+      /** Version */
+      version: number;
     };
     /**
      * WaitingCountOut
@@ -4911,6 +5324,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MentionedTaskOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  mentioned_pages_api_mentions_pages_get: {
+    parameters: {
+      query: {
+        /** @description The numbers a text names as `#12` */
+        id: number[];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MentionedPageOut"][];
         };
       };
       /** @description Validation Error */
@@ -5992,6 +6437,105 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  read_tree_api_projects__project_id__wiki_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PageTitleOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_page_api_projects__project_id__wiki_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PageCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  search_pages_api_projects__project_id__wiki_search_get: {
+    parameters: {
+      query: {
+        q: string;
+      };
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExcerptOut"][];
+        };
       };
       /** @description Validation Error */
       422: {
@@ -7985,6 +8529,67 @@ export interface operations {
       };
     };
   };
+  list_trashed_pages_api_trash_pages_get: {
+    parameters: {
+      query?: {
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TrashedPageOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  purge_page_api_trash_pages__page_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        page_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   list_trashed_schedules_api_trash_schedules_get: {
     parameters: {
       query?: {
@@ -8063,6 +8668,274 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  read_page_api_wiki__page_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        page_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_page_api_wiki__page_id__delete: {
+    parameters: {
+      query: {
+        /** @description The version the deletion is based on: 409 if outdated */
+        version: number;
+      };
+      header?: never;
+      path: {
+        page_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_page_api_wiki__page_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        page_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PageUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_page_api_wiki__page_id__confirmation_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        page_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VersionIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  take_back_confirmation_api_wiki__page_id__confirmation_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        page_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  move_page_api_wiki__page_id__place_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        page_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlaceIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  restore_page_api_wiki__page_id__restore_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        page_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RestoreIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  read_old_text_api_wiki__page_id__texts__event_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        page_id: number;
+        event_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TextChangeOut"];
+        };
       };
       /** @description Validation Error */
       422: {

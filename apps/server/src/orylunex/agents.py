@@ -64,5 +64,6 @@ def _features(db: Database, agent: Actor, files_dir: Path | str, clock: Clock, e
         settings=services.settings,
         team=services.team,
         whose=services.whose,
+        wiki=services.wiki,
         clock=services.clock,
     )

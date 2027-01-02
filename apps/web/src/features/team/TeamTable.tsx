@@ -32,6 +32,9 @@ const DID: Record<Activity["type"], string> = {
   commented: "Commented on",
   asked: "Asked about",
   answered: "Answered about",
+  moved: "Moved",
+  confirmed: "Confirmed",
+  confirmation_removed: "Unconfirmed",
 };
 
 /**

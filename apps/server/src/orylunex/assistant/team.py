@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from pydantic import Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from orylunex.assistant.access.binding import Access
-from orylunex.assistant.access.refs import ProjectCode, QuestionRef, TaskRef
+from orylunex.assistant.access.refs import ProjectCode, QuestionRef, TaskOrPageRef, TaskRef
 from orylunex.assistant.errors import EITHER_ANSWER
 from orylunex.assistant.inputs import Version
 from orylunex.assistant.proposals import proposal_view
@@ -37,7 +37,7 @@ class ClaimTaskInput(StrictBody):
 
 
 class AddCommentInput(StrictBody):
-    id: Annotated[TaskRef, Field(description="The task")]
+    id: Annotated[TaskOrPageRef, Field(description="The task, or the page of the wiki")]
     body: Annotated[StrictStr, Field(min_length=1, max_length=MAX_COMMENT_LENGTH, description="Markdown")]
     note: Annotated[
         StrictBool, Field(description="True for what only your own next session has to know: people see it folded")
@@ -105,6 +105,7 @@ class Team:
         answered, answered_count = view.answered(projects, MAX_MY_QUESTIONS, read_at)
         for_me, for_me_count = view.questions_for_me(projects, MAX_MY_QUESTIONS)
         mentions, mentions_count = view.mentions_of_me(projects, MAX_MY_QUESTIONS, read_at)
+        on_pages = view.lookup.pages({event.task_id for event, _ in mentions}) if mentions else {}
         proposals = view.proposals_of_mine(projects, read_at)
         self._mark(projects, top, now)
         return compact(
@@ -138,9 +139,13 @@ class Team:
                 "mentioned_you": [
                     compact(
                         {
-                            "task": {"id": event.task_id, "title": title},
+                            "page" if event.task_id in on_pages else "task": {"id": event.task_id, "title": title},
                             "by": actor_view(event.actor),
-                            "comment": _cut(str(event.changes.get("body", "")), MAX_MENTION_SHOWN),
+                            "comment": _cut(
+                                str(event.changes.get("body", "")),
+                                MAX_MENTION_SHOWN,
+                                "read_wiki" if event.task_id in on_pages else "get_task",
+                            ),
                             "at": local_time(event.created_at, zone) if event.created_at else None,
                         }
                     )
@@ -240,8 +245,10 @@ class Team:
         return {"posted": True}
 
     def add_comment(self, data: AddCommentInput) -> dict[str, Any]:
-        with about(f"task {data.id}"):
-            self._a.writes.comment(data.id, data.body, note=data.note)
+        on_page = data.id in self._a.resolved.pages
+        with about(f"{'page' if on_page else 'task'} {data.id}"):
+            say = self._a.writes.comment_page if on_page else self._a.writes.comment
+            say(data.id, data.body, note=data.note)
         return {"commented": True}
 
     def reading_tools(self) -> list[Tool[Any]]:
@@ -257,8 +264,8 @@ class Team:
                 " to the people if you have not answered), and your proposals that wait or were decided lately"
                 " (`proposals`, with the `reason` of one sent back or void, which of one `applied` is the note a"
                 " person approved it with, to heed in that work; `get_proposal` shows one in full)."
-                " The comments that call you (`mentioned_you`, cut if long: `get_task` shows more): any other"
-                " comment is not a request to you.",
+                " The comments that call you (`mentioned_you`, cut if long: `get_task` shows more, or `read_wiki`"
+                " when it is on a `page`): any other comment is not a request to you.",
                 MyWorkInput,
                 self.my_work,
             ),
@@ -332,6 +339,7 @@ class Team:
                 "add_comment",
                 "Comment on a task, in markdown: what you did, found or need, for the people and the other agents. The"
                 " task itself does not change. To call someone, write `@` and their id (`get_brief.team`)."
+                " The PM may comment on a page of the wiki too, where no teammate is called: give it a task instead."
                 " Never put secrets in a comment.",
                 AddCommentInput,
                 self.add_comment,
@@ -341,6 +349,6 @@ class Team:
         ]
 
 
-def _cut(text: str, limit: int) -> str:
-    """`text`, cut at `limit` characters with what is missing said."""
-    return text if len(text) <= limit else f"{text[:limit]}… ({len(text) - limit} more characters: `get_task`)"
+def _cut(text: str, limit: int, tool: str) -> str:
+    """`text`, cut at `limit` characters with what is missing said, and the tool that has it."""
+    return text if len(text) <= limit else f"{text[:limit]}… ({len(text) - limit} more characters: `{tool}`)"

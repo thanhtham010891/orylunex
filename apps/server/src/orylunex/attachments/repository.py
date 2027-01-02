@@ -1,12 +1,14 @@
 import builtins
 import sqlite3
 from collections.abc import Iterable
-from dataclasses import replace
 
 from orylunex.attachments.models import Attachment
 from orylunex.core.repository import MAX_IDS_PER_QUERY, Repository, dt, id_chunks, inserted_id, iso, scalar_int
 
-ATTACHMENT_COLUMNS = "id, task_id, filename, content_type, size, sha256, storage_key, created_at"
+_FILES = (
+    "SELECT f.id, f.task_id, f.filename, f.content_type, f.size, f.sha256, f.storage_key, f.created_at, f.added_by,"
+    " a.name AS adder_name, a.kind AS adder_kind FROM attachments f LEFT JOIN actors a ON a.id = f.added_by"
+)
 
 
 def _row_to_attachment(row: sqlite3.Row) -> Attachment:
@@ -19,6 +21,9 @@ def _row_to_attachment(row: sqlite3.Row) -> Attachment:
         sha256=row["sha256"],
         storage_key=row["storage_key"],
         created_at=dt(row["created_at"]),
+        added_by=None
+        if row["added_by"] is None
+        else {"id": row["added_by"], "name": row["adder_name"], "kind": row["adder_kind"]},
     )
 
 
@@ -27,11 +32,11 @@ class AttachmentRepository(Repository):
     are cleaned up by AttachmentService.remove_deleted()."""
 
     def list(self, task_id: int) -> list[Attachment]:
-        rows = self._db.query(f"SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE task_id = ? ORDER BY id", (task_id,))
+        rows = self._db.query(f"{_FILES} WHERE f.task_id = ? ORDER BY f.id", (task_id,))
         return [_row_to_attachment(r) for r in rows]
 
     def get(self, attachment_id: int) -> Attachment | None:
-        rows = self._db.query(f"SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE id = ?", (attachment_id,))
+        rows = self._db.query(f"{_FILES} WHERE f.id = ?", (attachment_id,))
         return _row_to_attachment(rows[0]) if rows else None
 
     def count(self, task_id: int) -> int:
@@ -48,7 +53,7 @@ class AttachmentRepository(Repository):
         return result
 
     def places(self, attachment_ids: Iterable[int]) -> dict[int, tuple[int, int | None]]:
-        """{attachment id: (its task, the project of that (None: Home))} of those on an active task."""
+        """{attachment id: (its task or page, the project of that (None: Home))} of those on an active one."""
         result: dict[int, tuple[int, int | None]] = {}
         for marks, chunk in id_chunks(attachment_ids):
             rows = self._db.query(
@@ -63,11 +68,12 @@ class AttachmentRepository(Repository):
         """Bytes of all the files, those of tasks in the trash included."""
         return scalar_int(self._db.query("SELECT COALESCE(SUM(size), 0) FROM attachments"))
 
-    def add(self, attachment: Attachment) -> Attachment:
+    def add(self, attachment: Attachment, added_by: int | None) -> Attachment:
         with self._db.transaction() as conn:
             cur = conn.execute(
-                "INSERT INTO attachments (task_id, filename, content_type, size, sha256, storage_key, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO attachments (task_id, filename, content_type, size, sha256, storage_key, created_at,"
+                " added_by)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     attachment.task_id,
                     attachment.filename,
@@ -76,9 +82,10 @@ class AttachmentRepository(Repository):
                     attachment.sha256,
                     attachment.storage_key,
                     iso(attachment.created_at),
+                    added_by,
                 ),
             )
-        return replace(attachment, id=inserted_id(cur))
+        return self.get(inserted_id(cur)) or attachment
 
     def delete(self, attachment_id: int) -> bool:
         """Delete one row. Its key stays in `deleted_files` until the file is deleted too."""

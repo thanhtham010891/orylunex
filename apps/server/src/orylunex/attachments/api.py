@@ -14,13 +14,19 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from orylunex.attachments.checks import IMAGE_TYPES, TEXT_TYPES, SizeLimits
 from orylunex.attachments.service import AttachmentService
 from orylunex.core.http import Guard, PathId, ResponseModel, allow_query
-from orylunex.tasks.serializer import TaskFields
+from orylunex.tasks.serializer import ActorRefOut, TaskFields
 
 # Room for the multipart boundary and headers around the file itself.
 MULTIPART_OVERHEAD = 64 * 1024
 # The route that sends a file's bytes. They are sent as stored: images, PDFs and most audio are compressed already.
 CONTENT_PATH = re.compile(r"/api/tasks/[^/]+/attachments/[^/]+/content")
 UPLOAD_PATH = re.compile(r"/api/tasks/[^/]+/attachments")  # has its own limit on the size of a body
+
+
+PAGE_VERSION = "X-Page-Version"
+"""On the answer to a change of the files of a page: the version it has now. An edit under way goes on from it only
+if it is one more than the version that edit began with: otherwise somebody else changed the page too, which saving has
+to find out."""
 
 
 def max_upload_bytes(limits: SizeLimits) -> int:
@@ -43,6 +49,7 @@ class AttachmentOut(ResponseModel):
     size: int
     sha256: str
     created_at: str
+    added_by: ActorRefOut | None
 
 
 class AttachmentLimitsOut(ResponseModel):
@@ -81,8 +88,10 @@ def router(attachments: AttachmentService, guarded: Guard, read_session_again: C
         return guarded(lambda: [a.to_dict() for a in attachments.list(task_id)])
 
     @api.post("/tasks/{task_id}/attachments", status_code=201, response_model=AttachmentOut, dependencies=allow_query())
-    async def upload_attachment(task_id: PathId, request: Request) -> dict[str, Any]:
-        """Upload one file as `multipart/form-data` with a single field named `file`."""
+    async def upload_attachment(task_id: PathId, request: Request, response: Response) -> dict[str, Any]:
+        """Upload one file as `multipart/form-data` with a single field named `file`. On a page, `X-Page-Version` is the
+        version it has now: an edit under way goes on from it only if it is one more than the version that edit began
+        with, as otherwise somebody else changed the page too."""
         if not request.headers.get("content-type", "").lower().startswith("multipart/form-data"):
             raise HTTPException(status_code=415, detail="Expected multipart/form-data")
         length = request.headers.get("content-length")
@@ -109,7 +118,10 @@ def router(attachments: AttachmentService, guarded: Guard, read_session_again: C
         await run_in_threadpool(read_session_again, request)
         # The file is checked and written before the lock is taken, and only its row is inserted under it.
         stored = await run_in_threadpool(guarded, lambda: attachments.store(filename, data))
-        return await run_in_threadpool(guarded, lambda: attachments.attach(task_id, stored).to_dict())
+        attachment, version = await run_in_threadpool(guarded, lambda: attachments.attach(task_id, stored))
+        if version is not None:
+            response.headers[PAGE_VERSION] = str(version)
+        return attachment.to_dict()
 
     @api.get("/tasks/{task_id}/attachments/{attachment_id}", response_model=AttachmentOut, dependencies=allow_query())
     def get_attachment(task_id: PathId, attachment_id: PathId) -> dict[str, Any]:
@@ -143,7 +155,8 @@ def router(attachments: AttachmentService, guarded: Guard, read_session_again: C
 
     @api.delete("/tasks/{task_id}/attachments/{attachment_id}", status_code=204, dependencies=allow_query())
     def delete_attachment(task_id: PathId, attachment_id: PathId) -> Response:
-        guarded(lambda: attachments.delete(task_id, attachment_id))
-        return Response(status_code=204)
+        """On a page, `X-Page-Version` is the version it has now, to be used as after an upload."""
+        version = guarded(lambda: attachments.delete(task_id, attachment_id))
+        return Response(status_code=204, headers=None if version is None else {PAGE_VERSION: str(version)})
 
     return api

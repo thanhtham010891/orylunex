@@ -13,6 +13,7 @@ const attachment = (id: number, filename: string, content_type: string): Attachm
   size: 10,
   sha256: "0".repeat(64),
   created_at: "2026-12-01T00:00:00+00:00",
+  added_by: null,
 });
 const STORED = [attachment(1, "dot.png", "image/png"), attachment(2, "notes.txt", "text/plain")];
 

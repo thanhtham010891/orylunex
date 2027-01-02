@@ -61,6 +61,8 @@ class ProjectService:
         self._unit = projects.atomic  # the transaction of each write (unit_of_work)
         self._events = events
         self._clock = clock
+        self.delete_hooks: list[Callable[[int, dict[str, Any] | None, datetime], None]] = []
+        """Each puts away what else the project holds (its wiki), in the transaction that deletes it (services.py)."""
         self.stay_guards: list[Callable[[int], None]] = []
         """Each refuses, in the transaction, that a project is deleted or gets another code (services.py)."""
 
@@ -312,6 +314,8 @@ class ProjectService:
         with self._projects.atomic():
             task_ids = self._projects.active_task_ids(project_id, runs=False)
             schedule_ids = self._projects.active_schedule_ids(project_id)
+            for hook in self.delete_hooks:
+                hook(project_id, ref, now)
             if not self._projects.delete(project_id, now=now):
                 raise ProjectNotFoundError(f"Project {project_id} not found")
             trashed = {"reason": "project_deleted", "project": ref}

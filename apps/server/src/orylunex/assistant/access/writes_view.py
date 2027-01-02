@@ -18,6 +18,7 @@ from orylunex.assistant.errors import (
     NO_ROOM,
     NOT_YOURS_TO_LINK,
     ONLY_TALK,
+    ONLY_THE_PM_TALKS,
     OTHER_TASK,
     PROJECT_QUESTIONS_FULL,
     REPORTS_FULL,
@@ -226,6 +227,17 @@ class MemberWrites:
         """The timeline of a member project, as `create_plan` reads it within its call."""
         return self._f.timeline.build(project_id)
 
+    def comment_page(self, page_id: int, body: str, *, note: bool = False) -> TaskEvent:
+        """A comment on a page of the wiki: of the agents only the PM's, on any page of its project."""
+        project_id, membership = self._view.pages.get(page_id).project_id, self._view.membership
+        membership.check_not_paused(project_id)
+        if not membership.is_pm(project_id):
+            raise ToolError(ONLY_THE_PM_TALKS.format(id=page_id))
+        if self._scope is not None:
+            raise ToolError(OTHER_TASK.format(id=self._scope))
+        self.effects.said(project_id)
+        return self._f.comments.add(page_id, body, note=note)
+
     def comment(self, task_id: int, body: str, *, note: bool = False) -> TaskEvent:
         task = self._open(task_id, Right.READ)
         if not self._last_word(task):
@@ -292,7 +304,7 @@ class MemberWrites:
     def attach(self, task_id: int, stored: StoredFile) -> Attachment:
         self.effects.attached(self._open(task_id, Right.TALK))
         try:
-            return self._f.attachments.attach(task_id, stored)
+            return self._f.attachments.attach(task_id, stored)[0]
         except StorageFullError:
             raise ToolError(NO_ROOM) from None
 

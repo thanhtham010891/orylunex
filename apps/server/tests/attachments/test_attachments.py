@@ -19,6 +19,7 @@ from orylunex.attachments.service import (
 )
 from orylunex.attachments.storage import FileStore
 from orylunex.tasks.lookup import TaskNotFoundError
+from orylunex.tasks.numbers import NumberRepository
 
 
 def stored_keys(store):
@@ -39,7 +40,15 @@ def store(tmp_path):
 
 @pytest.fixture
 def attachments(db, store, repo, event_repo, clock):
-    return AttachmentService(AttachmentRepository(db), store, repo, event_repo, clock=clock)
+    return AttachmentService(
+        AttachmentRepository(db),
+        store,
+        repo,
+        NumberRepository(db),
+        event_repo,
+        clock=clock,
+        page_changed=lambda _p, _at: 1,
+    )
 
 
 # ---------------- file names ----------------
@@ -281,7 +290,16 @@ def test_deleting_a_missing_row_says_so(db):
 
 
 def test_files_past_the_total_limit_are_refused_and_not_kept(db, store, repo, event_repo, clock, service):
-    limited = AttachmentService(AttachmentRepository(db), store, repo, event_repo, clock=clock, max_total_bytes=10)
+    limited = AttachmentService(
+        AttachmentRepository(db),
+        store,
+        repo,
+        NumberRepository(db),
+        event_repo,
+        clock,
+        10,
+        page_changed=lambda _p, _at: 1,
+    )
     task = service.add("T")
     limited.add(task.id, "a.txt", b"x" * 6)
     with pytest.raises(StorageFullError, match="at most 10 bytes"):

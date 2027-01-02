@@ -13,11 +13,11 @@ MAX_TAGS = 10
 MAX_TAG_LENGTH = 30
 
 
-def clean_tags(tags: list[str], *, removing: bool = False) -> list[str]:
+def clean_tags(tags: list[str], *, removing: bool = False, what: str = "task") -> list[str]:
     """Tags as stored. Tags to remove may be digits only, as one may have been stored before that was refused."""
     cleaned = sorted({search_key(t.strip()) for t in tags if t.strip()})
     if len(cleaned) > MAX_TAGS:
-        raise InvalidError(f"A task can have at most {MAX_TAGS} tags")
+        raise InvalidError(f"A {what} can have at most {MAX_TAGS} tags")
     for tag in cleaned:
         if len(tag) > MAX_TAG_LENGTH:
             raise InvalidError(f"Tags must be at most {MAX_TAG_LENGTH} characters")

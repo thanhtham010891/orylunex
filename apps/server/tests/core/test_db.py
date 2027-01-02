@@ -1426,3 +1426,91 @@ def test_migration_35_keeps_the_sessions_and_ends_those_of_an_orbit_with_it(tmp_
         assert db.query("SELECT 1 FROM orbit_tokens UNION ALL SELECT 1 FROM session_tokens") == []
     finally:
         db.close()
+
+
+def test_migration_37_keeps_every_task_and_makes_room_for_pages(tmp_path):
+    """`tasks` is rebuilt: its rows, what refers to them, its indexes and its next number stay, and no other table
+    changes but `attachments`, by its last column."""
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    add_functions(conn)
+    for script in MIGRATIONS[:36]:
+        conn.executescript(script)
+    conn.executescript(
+        "INSERT INTO projects (name, code, created_at, updated_at) VALUES ('P', 'PP', '', '');"
+        "INSERT INTO actors (id, name, kind, created_at) VALUES (7, 'bot', 'agent', '');"
+        "INSERT INTO contents (id, kind, title, created_at) VALUES ('a', 'task', 'A', ''), ('b', 'task', 'B', ''),"
+        " ('c', 'task', 'C', ''), ('s', 'task', 'S', '');"
+        "INSERT INTO schedules (content_id, rule, created_at, updated_at) VALUES ('s', '{}', '', '');"
+        "INSERT INTO tasks (type, content_id, project_id, priority, status, resume_on, resume_status, due, due_time,"
+        " start_date, start_time, due_zone, assignee_id, position, version, created_at, updated_at) VALUES"
+        " ('normal', 'a', 1, 'high', 'pending', '2026-03-01', 'in_progress', '2026-02-02', '10:00', '2026-02-01',"
+        " '09:00', 'Asia/Ho_Chi_Minh', 7, 4, 9, 'x', 'y');"
+        "INSERT INTO tasks (type, content_id, status, completed_at, deleted_at, created_at, updated_at) VALUES"
+        " ('normal', 'b', 'done', 'z', 'w', '', ''), ('normal', 'c', 'open', NULL, NULL, '', '');"
+        "INSERT INTO tasks (type, content_id, project_id, status, due, created_at, updated_at)"
+        " VALUES ('milestone', 'c', 1, 'open', '2026-05-01', '', '');"
+        "INSERT INTO tasks (type, content_id, status, due, schedule_id, run_no, completed_at, created_at, updated_at)"
+        " VALUES ('schedule', 's', 'missed', '2026-05-01', 1, 1, 'x', '', '');"
+        "INSERT INTO task_dependencies (task_id, blocked_by_id, created_at) VALUES (4, 1, '');"
+        "INSERT INTO events (task_id, type, changes, created_at, actor_id) VALUES (1, 'created', '{}', 'a', 1);"
+        "INSERT INTO attachments (task_id, filename, content_type, size, sha256, storage_key, created_at)"
+        " VALUES (1, 'f.txt', 'text/plain', 1, 'x', 'k', '');"
+        "INSERT INTO tasks (id, type, content_id, created_at, updated_at) VALUES (9, 'normal', 'c', '', '');"
+        "DELETE FROM tasks WHERE id = 9;"  # its number is never given again
+        " PRAGMA user_version = 36;"
+    )
+    columns = ", ".join(r[1] for r in conn.execute("PRAGMA table_info(tasks)"))
+    reads = (
+        f"SELECT {columns} FROM tasks ORDER BY id",
+        "SELECT * FROM task_dependencies",
+        "SELECT * FROM events",
+        "SELECT filename, task_id FROM attachments",
+        "SELECT seq FROM sqlite_sequence WHERE name = 'tasks'",
+        "SELECT name, tbl_name, replace(replace(sql, ' ', ''), char(10), '') FROM sqlite_master"
+        " WHERE type = 'index' AND sql IS NOT NULL AND tbl_name NOT LIKE 'wiki%' ORDER BY name",
+        "SELECT name, sql FROM sqlite_master WHERE type IN ('table', 'trigger') AND name NOT LIKE 'wiki%'"
+        " AND name NOT IN ('tasks', 'attachments') ORDER BY name",
+    )
+    before = [[tuple(r) for r in conn.execute(sql)] for sql in reads]
+    conn.close()
+    db = Database(path)
+    try:
+        db.migrate()
+        assert [[tuple(r) for r in db.query(sql)] for sql in reads] == before
+        assert db.query("PRAGMA foreign_key_check") == []
+        assert db.query("SELECT added_by FROM attachments")[0][0] is None
+        page = (
+            "INSERT INTO tasks (type, status, project_id, content_id, created_at, updated_at)"
+            " VALUES ('page', 'none', 1, 'c', '', '')"
+        )
+        with db.transaction() as tx:
+            assert tx.execute(page).lastrowid == 10
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        "type = 'normal'",
+        "status = 'open'",
+        "status = 'done', completed_at = 'x'",
+        "due = '2026-01-01'",
+        "start_date = '2026-01-01'",
+        "assignee_id = 1",
+        "completed_at = 'x'",
+        "status_id = 1",
+        "resume_on = '2026-01-01'",
+    ],
+)
+def test_the_tables_refuse_a_page_with_anything_of_work(services, db, fields):
+    page = services.wiki.add(services.projects.add("P").id, "Page")
+    with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+        tx.execute(f"UPDATE tasks SET {fields} WHERE id = ?", (page.id,))
+
+
+def test_the_tables_refuse_a_task_with_the_status_of_a_page(services, db):
+    task = services.tasks.add("T")
+    with pytest.raises(sqlite3.IntegrityError), db.transaction() as tx:
+        tx.execute("UPDATE tasks SET status = 'none' WHERE id = ?", (task.id,))

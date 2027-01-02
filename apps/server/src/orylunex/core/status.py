@@ -16,5 +16,11 @@ UNFINISHED = ("open", "in_progress", "pending")
 # The ends of work: the Done category, and the two system statuses that end a run.
 FINISHED = ("done", "missed", "skipped")
 
+# The status of a page of a wiki, which is a row of `tasks` but no work (migration 37): nothing else has it.
+PAGE_STATUS = "none"
+NO_PAGE = f"<> '{PAGE_STATUS}'"
+"""SQL: what the status of a row of `tasks` is compared with to leave out the pages (`t.status {NO_PAGE}`). The status
+and not the type, as the index of a project's tasks holds it."""
+
 # UNFINISHED as an SQL list of literals (fixed text, so SQLite can match the partial index of unfinished tasks).
 UNFINISHED_SQL = "(" + ", ".join(f"'{s}'" for s in UNFINISHED) + ")"

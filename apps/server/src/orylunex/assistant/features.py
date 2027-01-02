@@ -25,6 +25,7 @@ from orylunex.tasks.whose import WhoseRepository
 from orylunex.team.queries import TeamQueries
 from orylunex.timeline.queries import TimelineQueries
 from orylunex.timeline.shift import ShiftService
+from orylunex.wiki.service import WikiService
 
 
 @dataclass(frozen=True)
@@ -49,4 +50,5 @@ class Features:
     settings: SettingsService
     team: TeamQueries
     whose: WhoseRepository
+    wiki: WikiService
     clock: Clock

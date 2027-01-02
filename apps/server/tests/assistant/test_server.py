@@ -34,6 +34,7 @@ READING = [
     "recent_activity",
     "has_work",
     "get_proposal",
+    "read_wiki",
     "read_attachment",
 ]
 WRITING = [

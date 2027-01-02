@@ -8,7 +8,7 @@ from typing import Annotated, Any
 from pydantic import Field, StrictInt, StrictStr
 
 from orylunex.assistant.access.binding import Access
-from orylunex.assistant.access.refs import AttachmentRef, TaskRef
+from orylunex.assistant.access.refs import AttachmentRef, TaskOrPageRef, TaskRef
 from orylunex.assistant.inputs import Why
 from orylunex.assistant.toolbox import Image, Tool, ToolError, WithImage, about
 from orylunex.assistant.views import attachment_view, compact
@@ -35,7 +35,7 @@ AGENT_EXTENSIONS = sorted(ext for ext, kind in EXTENSIONS.items() if kind in TEX
 
 
 class ReadAttachmentInput(StrictBody):
-    task: Annotated[TaskRef, Field(description="The task the file is attached to")]
+    task: Annotated[TaskOrPageRef, Field(description="The task, or the page of the wiki, the file is attached to")]
     attachment: Annotated[AttachmentRef, Field(description="The file, as `get_task` lists it")]
     offset: Annotated[
         StrictInt, Field(ge=0, description="The first character to read, of a text file or of `page`")

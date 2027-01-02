@@ -56,7 +56,10 @@
               "attachment_deleted",
               "commented",
               "asked",
-              "answered"
+              "answered",
+              "moved",
+              "confirmed",
+              "confirmation_removed"
             ],
             "title": "Type",
             "type": "string"
@@ -455,6 +458,16 @@
       "AttachmentOut": {
         "additionalProperties": false,
         "properties": {
+          "added_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActorRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "content_type": {
             "title": "Content Type",
             "type": "string"
@@ -491,7 +504,8 @@
           "content_type",
           "size",
           "sha256",
-          "created_at"
+          "created_at",
+          "added_by"
         ],
         "title": "AttachmentOut",
         "type": "object"
@@ -1323,6 +1337,53 @@
         "title": "EventActorOut",
         "type": "object"
       },
+      "ExcerptOut": {
+        "additionalProperties": false,
+        "description": "A page in a list, with a line of its text (`excerpt`, at most 160 characters and its ellipses): the one the\nwords of a search stand in, or the first. Markdown, without what starts the line.",
+        "properties": {
+          "agreed": {
+            "title": "Agreed",
+            "type": "boolean"
+          },
+          "empty": {
+            "title": "Empty",
+            "type": "boolean"
+          },
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "parent_id",
+          "agreed",
+          "empty",
+          "excerpt"
+        ],
+        "title": "ExcerptOut",
+        "type": "object"
+      },
       "FieldChangeOut": {
         "additionalProperties": false,
         "properties": {
@@ -1989,6 +2050,43 @@
         "title": "MemberActorOut",
         "type": "object"
       },
+      "MentionedPageOut": {
+        "additionalProperties": false,
+        "description": "A page of a wiki at the other end of a mention.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "in_trash": {
+            "title": "In Trash",
+            "type": "boolean"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "project_id",
+          "in_trash"
+        ],
+        "title": "MentionedPageOut",
+        "type": "object"
+      },
       "MentionedTaskOut": {
         "additionalProperties": false,
         "description": "A task at the other end of a mention: enough to show it as a link.",
@@ -2050,11 +2148,27 @@
             },
             "title": "Mentions",
             "type": "array"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/MentionedPageOut"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "pages_mentioned_in": {
+            "items": {
+              "$ref": "#/components/schemas/MentionedPageOut"
+            },
+            "title": "Pages Mentioned In",
+            "type": "array"
           }
         },
         "required": [
           "mentions",
-          "mentioned_in"
+          "mentioned_in",
+          "pages",
+          "pages_mentioned_in"
         ],
         "title": "MentionsOut",
         "type": "object"
@@ -2618,6 +2732,328 @@
         "title": "OrgSettingsOut",
         "type": "object"
       },
+      "PageCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "maxLength": 30,
+              "minLength": 1,
+              "pattern": "^[^\\s,#]+$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Tags",
+            "type": "array"
+          },
+          "text": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 100,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "PageCreate",
+        "type": "object"
+      },
+      "PageOut": {
+        "additionalProperties": false,
+        "description": "One page. `edited_by`, `edited_at`: who changed its title, text, tags or files last. `confirmed_by`: the person\nwho agreed to what an agent wrote. `agreed`: a person wrote it last, or confirmed it. `old_texts`: the entries of\nits history whose old text can still be read. `below`: the pages right below this one, in their order.\n`trashed_with`: the page whose trashing took this one along.",
+        "properties": {
+          "agreed": {
+            "title": "Agreed",
+            "type": "boolean"
+          },
+          "below": {
+            "items": {
+              "$ref": "#/components/schemas/ExcerptOut"
+            },
+            "title": "Below",
+            "type": "array"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActorRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "edited_at": {
+            "title": "Edited At",
+            "type": "string"
+          },
+          "edited_by": {
+            "$ref": "#/components/schemas/ActorRefOut"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "old_texts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Old Texts",
+            "type": "array"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trashed_with": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed With"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "parent_id",
+          "title",
+          "text",
+          "tags",
+          "edited_by",
+          "edited_at",
+          "confirmed_by",
+          "confirmed_at",
+          "agreed",
+          "old_texts",
+          "below",
+          "created_at",
+          "updated_at",
+          "deleted_at",
+          "trashed_with",
+          "version"
+        ],
+        "title": "PageOut",
+        "type": "object"
+      },
+      "PageTitleOut": {
+        "additionalProperties": false,
+        "description": "A page in the tree. `agreed`: a person stands behind its text. `empty`: it has none.",
+        "properties": {
+          "agreed": {
+            "title": "Agreed",
+            "type": "boolean"
+          },
+          "empty": {
+            "title": "Empty",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "parent_id",
+          "agreed",
+          "empty"
+        ],
+        "title": "PageTitleOut",
+        "type": "object"
+      },
+      "PageUpdate": {
+        "additionalProperties": false,
+        "description": "Only fields sent are changed. Refused with 409 if `version` is not the current version.",
+        "properties": {
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 30,
+                  "minLength": 1,
+                  "pattern": "^[^\\s,#]+$",
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 50000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "version": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "PageUpdate",
+        "type": "object"
+      },
       "PasswordChange": {
         "additionalProperties": false,
         "properties": {
@@ -2845,6 +3281,53 @@
           "version"
         ],
         "title": "PersonUpdate",
+        "type": "object"
+      },
+      "PlaceIn": {
+        "additionalProperties": false,
+        "description": "Where a page goes: below `parent_id` (null: at the top of the tree), right `before` or `after` a page there, or\nlast without them.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "title": "PlaceIn",
         "type": "object"
       },
       "PlanConflictOut": {
@@ -3997,6 +4480,27 @@
           "created_at"
         ],
         "title": "ReportOut",
+        "type": "object"
+      },
+      "RestoreIn": {
+        "additionalProperties": false,
+        "description": "`project_id`: where a page goes whose project was deleted; any other goes back to its own.",
+        "properties": {
+          "project_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          }
+        },
+        "title": "RestoreIn",
         "type": "object"
       },
       "Role": {
@@ -5631,7 +6135,10 @@
               "attachment_deleted",
               "commented",
               "asked",
-              "answered"
+              "answered",
+              "moved",
+              "confirmed",
+              "confirmation_removed"
             ],
             "title": "Type",
             "type": "string"
@@ -6596,6 +7103,31 @@
         "title": "TeammateOut",
         "type": "object"
       },
+      "TextChangeOut": {
+        "additionalProperties": false,
+        "description": "What one change did to the text of a page, or several when those between kept none. `text`: the one it replaced,\nas it was, to restore it. `before` and `after`: to compare, with every box unticked, as ticking is no change of the\ntext.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "before",
+          "after"
+        ],
+        "title": "TextChangeOut",
+        "type": "object"
+      },
       "TextOut": {
         "additionalProperties": false,
         "description": "The description of a task it finishes: the one last agreed, and the one of now.",
@@ -7006,6 +7538,72 @@
         "title": "TrashEmptiedOut",
         "type": "object"
       },
+      "TrashedPageOut": {
+        "additionalProperties": false,
+        "description": "A page in the trash. `pages`: how many are restored, or deleted for good, with it, itself included.\n`trashed_with`: the page whose trashing took it along; null when it was trashed by itself.",
+        "properties": {
+          "deleted_at": {
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "purge_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purge At"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trashed_with": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed With"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "project_id",
+          "deleted_at",
+          "purge_at",
+          "trashed_with",
+          "pages"
+        ],
+        "title": "TrashedPageOut",
+        "type": "object"
+      },
       "UnscheduledTaskOut": {
         "additionalProperties": false,
         "properties": {
@@ -7105,6 +7703,23 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VersionIn": {
+        "additionalProperties": false,
+        "description": "Refused with 409 if `version` is not the current version: what was read is no longer what the page says.",
+        "properties": {
+          "version": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "VersionIn",
         "type": "object"
       },
       "WaitingCountOut": {
@@ -7817,6 +8432,59 @@
         "summary": "Mentioned Tasks"
       }
     },
+    "/api/mentions/pages": {
+      "get": {
+        "description": "As `/mentions`, the pages of the wikis among these numbers.",
+        "operationId": "mentioned_pages_api_mentions_pages_get",
+        "parameters": [
+          {
+            "description": "The numbers a text names as `#12`",
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The numbers a text names as `#12`",
+              "items": {
+                "maximum": 9223372036854775807,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "title": "Id",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MentionedPageOut"
+                  },
+                  "title": "Response Mentioned Pages Api Mentions Pages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mentioned Pages"
+      }
+    },
     "/api/orbit/questions": {
       "get": {
         "description": "Those that wait for an admin, the oldest first, of one project if given.",
@@ -8169,7 +8837,7 @@
     },
     "/api/projects/{project_id}": {
       "delete": {
-        "description": "Delete a project. Its tasks and schedules move to the trash (a task never leaves its project);\nrestored, they land in Home.",
+        "description": "Delete a project. Its tasks and schedules move to the trash (a task never leaves its project);\nrestored, they land in Home. So do the pages of its wiki, which are restored to a project.",
         "operationId": "delete_project_api_projects__project_id__delete",
         "parameters": [
           {
@@ -9411,6 +10079,158 @@
           }
         },
         "summary": "Dismiss"
+      }
+    },
+    "/api/projects/{project_id}/wiki": {
+      "get": {
+        "description": "Every page of the project (at most 200), without its text, those of one parent in their order.",
+        "operationId": "read_tree_api_projects__project_id__wiki_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PageTitleOut"
+                  },
+                  "title": "Response Read Tree Api Projects  Project Id  Wiki Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Tree"
+      },
+      "post": {
+        "operationId": "create_page_api_projects__project_id__wiki_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Page"
+      }
+    },
+    "/api/projects/{project_id}/wiki/search": {
+      "get": {
+        "description": "The first 50 pages of the project with `q` in their title or text, any case, those with it in the title\nfirst. `X-Total-Count`: how many there are.",
+        "operationId": "search_pages_api_projects__project_id__wiki_search_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Project Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExcerptOut"
+                  },
+                  "title": "Response Search Pages Api Projects  Project Id  Wiki Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Pages"
       }
     },
     "/api/proposals": {
@@ -11513,7 +12333,7 @@
         "summary": "List Attachments"
       },
       "post": {
-        "description": "Upload one file as `multipart/form-data` with a single field named `file`.",
+        "description": "Upload one file as `multipart/form-data` with a single field named `file`. On a page, `X-Page-Version` is the\nversion it has now: an edit under way goes on from it only if it is one more than the version that edit began\nwith, as otherwise somebody else changed the page too.",
         "operationId": "upload_attachment_api_tasks__task_id__attachments_post",
         "parameters": [
           {
@@ -11555,6 +12375,7 @@
     },
     "/api/tasks/{task_id}/attachments/{attachment_id}": {
       "delete": {
+        "description": "On a page, `X-Page-Version` is the version it has now, to be used as after an upload.",
         "operationId": "delete_attachment_api_tasks__task_id__attachments__attachment_id__delete",
         "parameters": [
           {
@@ -12048,7 +12869,7 @@
     },
     "/api/tasks/{task_id}/mentions": {
       "get": {
-        "description": "`mentions`: the tasks this task's description names as `#12` (trashed ones too, marked); `mentioned_in`:\nthe newest 50 active tasks whose description names this one.",
+        "description": "`mentions`: the tasks this task's description names as `#12` (trashed ones too, marked); `mentioned_in`:\nthe newest 50 active tasks whose description names this one. `pages` and `pages_mentioned_in`: the same of the\npages of the wikis. For a page too, by its number.",
         "operationId": "list_mentions_api_tasks__task_id__mentions_get",
         "parameters": [
           {
@@ -12619,6 +13440,100 @@
         "summary": "List Trash"
       }
     },
+    "/api/trash/pages": {
+      "get": {
+        "description": "The pages in the trash, most recently deleted first, one page; the total is in `X-Total-Count`.",
+        "operationId": "list_trashed_pages_api_trash_pages_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TrashedPageOut"
+                  },
+                  "title": "Response List Trashed Pages Api Trash Pages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Trashed Pages"
+      }
+    },
+    "/api/trash/pages/{page_id}": {
+      "delete": {
+        "description": "Delete a page for good, with the pages that went along with it.",
+        "operationId": "purge_page_api_trash_pages__page_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Purge Page"
+      }
+    },
     "/api/trash/schedules": {
       "get": {
         "description": "Schedules in the trash, most recently deleted first, one page; the total is in `X-Total-Count`.",
@@ -12744,6 +13659,396 @@
           }
         },
         "summary": "Purge Task"
+      }
+    },
+    "/api/wiki/{page_id}": {
+      "delete": {
+        "description": "Move a page to the trash, with all pages below it. Returns the trashed page (use it to offer undo).",
+        "operationId": "delete_page_api_wiki__page_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The version the deletion is based on: 409 if outdated",
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "description": "The version the deletion is based on: 409 if outdated",
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Page"
+      },
+      "get": {
+        "operationId": "read_page_api_wiki__page_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Page"
+      },
+      "patch": {
+        "operationId": "update_page_api_wiki__page_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Page"
+      }
+    },
+    "/api/wiki/{page_id}/confirmation": {
+      "delete": {
+        "operationId": "take_back_confirmation_api_wiki__page_id__confirmation_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Back Confirmation"
+      },
+      "put": {
+        "description": "The signed-in person stands behind what an agent wrote.",
+        "operationId": "confirm_page_api_wiki__page_id__confirmation_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Page"
+      }
+    },
+    "/api/wiki/{page_id}/place": {
+      "put": {
+        "description": "Move a page with what is below it. Its version stays: the last move wins.",
+        "operationId": "move_page_api_wiki__page_id__place_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move Page"
+      }
+    },
+    "/api/wiki/{page_id}/restore": {
+      "post": {
+        "description": "Bring a page back from the trash, with the pages that went along with it.",
+        "operationId": "restore_page_api_wiki__page_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Page"
+      }
+    },
+    "/api/wiki/{page_id}/texts/{event_id}": {
+      "get": {
+        "description": "What one change of the text, an entry of the history of the page, replaced, and what it left.",
+        "operationId": "read_old_text_api_wiki__page_id__texts__event_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Event Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextChangeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Old Text"
       }
     }
   }

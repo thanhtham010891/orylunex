@@ -1,8 +1,9 @@
-"""Files attached to tasks. The original filename is only kept as metadata."""
+"""Files attached to tasks and pages. The original filename is only kept as metadata."""
 
 import hashlib
 import shutil
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from datetime import datetime
 from pathlib import Path
 
 from orylunex.attachments.checks import (
@@ -18,8 +19,7 @@ from orylunex.attachments.storage import FileStore
 from orylunex.core.clock import Clock, utcnow
 from orylunex.core.errors import InvalidError, NotFoundError, TooLargeError
 from orylunex.history.repository import EventRepository
-from orylunex.tasks.lookup import active_task
-from orylunex.tasks.models import Task
+from orylunex.tasks.numbers import Numbered, NumberRepository
 from orylunex.tasks.repository import TaskRepository
 
 # An upload that would leave less than this free on the disk is refused: a full disk stops the database too.
@@ -49,39 +49,51 @@ def _amount(size: int) -> str:
 
 
 class AttachmentService:
-    """Files attached to an active task. Changes are recorded in the task history (no version bump)."""
+    """Files attached to an active task or page. Changes are recorded in its history. They raise the version of a page,
+    of which they are an edit, and not that of a task."""
 
     def __init__(
         self,
         attachments: AttachmentRepository,
         store: FileStore,
         tasks: TaskRepository,
+        numbers: NumberRepository,
         events: EventRepository,
         clock: Clock = utcnow,
         max_total_bytes: int | None = None,
         size_limits: SizeLimits | None = None,
+        *,
+        page_changed: Callable[[int, datetime], int],
     ):
-        """`max_total_bytes`: the most all files may take together (ORYLUNEX_MAX_FILES_MB); None: no limit."""
+        """`page_changed`: called in the transaction that adds a file to a page or deletes one; returns the version the
+        page has then. `max_total_bytes`: the most all files may take together (ORYLUNEX_MAX_FILES_MB); None: no
+        limit."""
         self._attachments = attachments
         self._store = store
         self._tasks = tasks
+        self._numbers = numbers
+        self._page_changed = page_changed
         self._events = events
         self._clock = clock
         self._max_total = max_total_bytes
         self.size_limits = size_limits or SizeLimits()
 
-    def _active_task(self, task_id: int) -> Task:
-        return active_task(self._tasks, task_id)
+    def _changed(self, holder: Numbered, now: datetime) -> int | None:
+        """Says so to the task or the page; returns the new version of a page."""
+        if holder.is_page:
+            return self._page_changed(holder.id, now)
+        self._tasks.touch(holder.id, now)
+        return None
 
     def _get(self, task_id: int, attachment_id: int) -> Attachment:
-        self._active_task(task_id)
+        self._numbers.active(task_id)
         attachment = self._attachments.get(attachment_id)
         if attachment is None or attachment.task_id != task_id:
             raise AttachmentNotFoundError(f"Attachment {attachment_id} not found in task {task_id}")
         return attachment
 
     def list(self, task_id: int) -> list[Attachment]:
-        self._active_task(task_id)
+        self._numbers.active(task_id)
         return self._attachments.list(task_id)
 
     def counts(self, task_ids: Iterable[int]) -> dict[int, int]:
@@ -115,7 +127,7 @@ class AttachmentService:
             raise AttachmentNotFoundError(f"File of attachment {attachment.id} is missing") from None
 
     def add(self, task_id: int, filename: str, data: bytes) -> Attachment:
-        return self.attach(task_id, self.store(filename, data))
+        return self.attach(task_id, self.store(filename, data))[0]
 
     def store(self, filename: str, data: bytes) -> StoredFile:
         """Check the file and write its bytes. Touches no table, so a request does it before it takes the writer
@@ -141,15 +153,16 @@ class AttachmentService:
         """Delete a stored file whose row was not kept: refused, or rolled back with the transaction around `attach`."""
         self._store.delete(stored.storage_key)
 
-    def attach(self, task_id: int, stored: StoredFile) -> Attachment:
-        """Insert the row of a stored file, its checks in the same transaction (a unit of work, written out so
-        that the file is deleted after the transaction, never inside it). The file is deleted if the row cannot
-        be added."""
+    def attach(self, task_id: int, stored: StoredFile) -> tuple[Attachment, int | None]:
+        """Insert the row of a stored file; with it, the new version of a page (None: a task). Its checks are
+        in the same transaction (a unit of work, written out so that the file is deleted after the transaction, never
+        inside it). The file is deleted if the row cannot be added."""
         try:
             with self._attachments.atomic():
-                self._active_task(task_id)
+                holder = self._numbers.active(task_id)
                 if self._attachments.count(task_id) >= MAX_ATTACHMENTS_PER_TASK:
-                    raise InvalidError(f"A task can have at most {MAX_ATTACHMENTS_PER_TASK} attachments")
+                    what = "page" if holder.is_page else "task"
+                    raise InvalidError(f"A {what} can have at most {MAX_ATTACHMENTS_PER_TASK} attachments")
                 if self._max_total is not None and self._attachments.total_size() + stored.size > self._max_total:
                     raise StorageFullError(f"Attachments can take at most {_amount(self._max_total)} in all")
                 now = self._clock()
@@ -163,27 +176,30 @@ class AttachmentService:
                         sha256=stored.sha256,
                         storage_key=stored.storage_key,
                         created_at=now,
-                    )
+                    ),
+                    self._events.actor_id,
                 )
-                self._tasks.touch(task_id, now)
+                version = self._changed(holder, now)
                 self._events.add(task_id, "attachment_added", {"filename": stored.filename, "size": stored.size}, now)
         except BaseException:
             self._store.delete(stored.storage_key)
             raise
-        return attachment
+        return attachment, version
 
-    def delete(self, task_id: int, attachment_id: int) -> None:
-        """Delete the row in one transaction with its checks, then the file, after the transaction."""
+    def delete(self, task_id: int, attachment_id: int) -> int | None:
+        """Delete the row in one transaction with its checks, then the file, after the transaction. Returns the new
+        version of a page (None: of a task)."""
         with self._attachments.atomic():
             attachment = self._get(task_id, attachment_id)
             now = self._clock()
             self._attachments.delete(attachment_id)
-            self._tasks.touch(task_id, now)
+            version = self._changed(self._numbers.active(task_id), now)
             self._events.add(
                 task_id, "attachment_deleted", {"filename": attachment.filename, "size": attachment.size}, now
             )
         self._store.delete(attachment.storage_key)
         self._attachments.forget_deleted([attachment.storage_key])
+        return version
 
     def remove_deleted(self) -> int:
         """Delete the files of the attachment rows that were deleted, and only those: the folder is never listed, as

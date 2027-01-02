@@ -15,6 +15,7 @@ const attachment = (id: number): Attachment => ({
   size: 10,
   sha256: "0".repeat(64),
   created_at: "2026-12-01T00:00:00+00:00",
+  added_by: null,
 });
 
 const files = (...names: string[]) => names.map((name) => new File(["x"], name, { type: "text/plain" }));
