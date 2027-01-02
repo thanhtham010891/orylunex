@@ -1,17 +1,27 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { makeTask } from "../../features/tasks/testing";
 import { renderApp } from "../../shared/test/render";
 import { FilePage } from "./FilePage";
 
 /** Opens file 7 of task 3, whose bytes are `text`. */
-function open(filename: string, content_type: string, text = "", id = 7) {
+function open(filename: string, content_type: string, text = "", id = 7, languages: object[] = []) {
   const file = { id: 7, task_id: 3, filename, content_type, size: 10, sha256: "", created_at: "2026-12-01T00:00:00Z" };
   vi.stubGlobal("fetch", (url: string) =>
     Promise.resolve(
       url.endsWith("/content")
         ? new Response(text)
-        : new Response(JSON.stringify(url.endsWith("/attachments") ? [file] : makeTask({ id: 3, title: "Ship it" }))),
+        : new Response(
+            JSON.stringify(
+              url.endsWith("/attachments")
+                ? [file]
+                : url.startsWith("/api/projects")
+                  ? []
+                  : url === "/api/speech"
+                    ? { languages, detector: "voice.gz", finder: "finder.gz" }
+                    : makeTask({ id: 3, title: "Ship it" }),
+            ),
+          ),
     ),
   );
   return renderApp(<FilePage />, { route: `/tasks/3/files/${id}`, path: "/tasks/:taskId/files/:fileId" });
@@ -65,6 +75,32 @@ describe("FilePage", () => {
     expect(screen.getByText(/cannot play this file/)).toBeTruthy();
     expect(screen.queryByLabelText("talk.mp3")).toBeNull();
     expect(screen.getByRole("button", { name: "Download" })).toBeTruthy();
+  });
+
+  it("offers the text of a recording only where speech is on, and of sound only", async () => {
+    const button = () => screen.queryByRole("button", { name: "Turn into text" });
+    const language = { code: "en", name: "English", model: "en.gz", size: 1 };
+    const off = open("talk.mp3", "audio/mpeg", "sound", 7, []);
+    await screen.findByLabelText("talk.mp3");
+    expect(button()).toBeNull();
+    off.unmount();
+    const on = open("talk.mp3", "audio/mpeg", "sound", 7, [language]);
+    await waitFor(() => expect(button()).toBeTruthy());
+    on.unmount();
+    open("log.txt", "text/plain", "line", 7, [language]);
+    await screen.findByText("line");
+    expect(button()).toBeNull();
+  });
+
+  it("keeps a recording that is deleted while it is open", async () => {
+    const { client } = open("talk.mp3", "audio/mpeg", "sound");
+    await screen.findByLabelText("talk.mp3");
+    vi.stubGlobal("fetch", () => Promise.resolve(Response.json([])));
+    await act(() =>
+      client.invalidateQueries({ predicate: ({ queryKey }) => JSON.stringify(queryKey).includes("attach") }),
+    );
+    expect(screen.getByLabelText("talk.mp3")).toBeTruthy();
+    expect(screen.queryByText("File not found")).toBeNull();
   });
 
   it("offers a PDF for download only, and says when there is no such file", async () => {

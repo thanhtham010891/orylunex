@@ -107,6 +107,8 @@ extend-exclude = ["src/orylunex/static"]
 "src/orylunex/manager/shell.py" = ["S603"]
 # It opens the address of the MCP server, which `clean_mcp_url` holds to http and https.
 "src/orylunex/runner/server.py" = ["S310"]
+# It opens the fixed https addresses of speech/models.py.
+"src/orylunex/speech/download.py" = ["S310"]
 # Request models are pydantic models: their mutable defaults are copied for each instance.
 "src/orylunex/*/api.py" = ["RUF012"]
 # The command line talks to a terminal.
@@ -118,6 +120,7 @@ extend-exclude = ["src/orylunex/static"]
 "src/orylunex/service_orbit.py" = ["T201"]
 "src/orylunex/service_status.py" = ["T201"]
 "src/orylunex/manager_cli.py" = ["T201"]
+"src/orylunex/speech_cli.py" = ["T201"]
 # It starts the service with the command of the new version: a fixed command and the path of the installation.
 "src/orylunex/upgrade_cli.py" = ["T201", "S603"]
 # It runs curl, and the install.sh of a release: fixed commands and folders of its own.

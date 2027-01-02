@@ -67,6 +67,8 @@ from orylunex.schedules.serializer import task_fields as schedule_task_fields
 from orylunex.services import build_services, register_jobs
 from orylunex.settings import api as settings_api
 from orylunex.settings.models import OrgSettings
+from orylunex.speech import api as speech_api
+from orylunex.speech.models import SpeechFolder
 from orylunex.tasks import api as tasks_api
 from orylunex.tasks import bulk_api
 from orylunex.tasks.models import Task
@@ -251,6 +253,7 @@ def create_app(
         accounts_api.router(services.accounts, guarded, checks, server.secure_cookies),
         settings_api.router(services.settings, guarded, admin),
         backups_api.router(backups, admin),
+        speech_api.router(SpeechFolder(server.db_path), server.speech, guarded),
         team_api.router(services.team, guarded, live, lambda request: still_signed_in(services.accounts, request)),
         orbit_api.router(services.orbit, guarded, admin, private_folders),
         orbit_run_api.router(

@@ -8,6 +8,12 @@ import { LIMITS } from "./limits";
 /** Written once for every edit of a versioned object. The failed mutation refetches, so the screen is current. */
 export const CONFLICT_TEXT = "This was changed elsewhere. The latest version is now shown: please try again.";
 
+/** A text the refusal carries; empty without it. */
+function textOf(err: ApiError, field: string): string {
+  const value = err.body?.[field];
+  return typeof value === "string" ? value : "";
+}
+
 const BY_CODE: Record<string, (err: ApiError) => string> = {
   version_conflict: () => CONFLICT_TEXT,
   blocked: (err) => {
@@ -23,18 +29,16 @@ const BY_CODE: Record<string, (err: ApiError) => string> = {
   followers_changed: () =>
     "The tasks that follow, or the working days, changed in the meantime, so none was moved. Check their dates and move them again.",
   actor_name_taken: (err) =>
-    typeof err.body?.name === "string"
-      ? `'${err.body.name}' is already taken: choose another name.`
+    textOf(err, "name")
+      ? `'${textOf(err, "name")}' is already taken: choose another name.`
       : "This name is taken. Choose another one.",
   agent_has_work: () => "It did some work, which keeps its name: disable it instead.",
-  one_pm: (err) => {
-    const text = (field: string) => (typeof err.body?.[field] === "string" ? err.body[field] : "");
-    return `Project ${text("project")} already has a PM: ${text("pm")}. Take that agent out of the project first.`;
-  },
+  one_pm: (err) =>
+    `Project ${textOf(err, "project")} already has a PM: ${textOf(err, "pm")}. Take that agent out of the project first.`,
   wrong_password: () => "The current password is wrong.",
   link_gone: () => "This link no longer works: ask for a new one.",
   last_admin: (err) =>
-    `${typeof err.body?.name === "string" ? err.body.name : "This person"} is the last active admin: make another person admin first.`,
+    `${textOf(err, "name") || "This person"} is the last active admin: make another person admin first.`,
   already_decided: () => "This was decided in the meantime, or replaced by a newer proposal.",
   agents_paused: () => "The agents of this project are paused: resume them in its settings first.",
   orbit_not_ready: (err) =>
@@ -77,15 +81,15 @@ function describeApiError(err: ApiError): string {
   if (err.status === 409) return (BY_CODE[err.code ?? ""] ?? OTHER_CONFLICT)(err);
   if (err.status === 404) return "This item no longer exists, or it is in the trash.";
   // The server says which limit: of this type of file, or of all files together.
-  if (err.status === 413) return typeof err.body?.detail === "string" ? err.body.detail : "The file is too large.";
+  if (err.status === 413) return textOf(err, "detail") || "The file is too large.";
   if (err.status === 415) return "This type of file cannot be attached.";
   if (err.status === 422) {
     // A business rule the server refused: its sentence is written for people.
-    if (typeof err.body?.detail === "string") return err.body.detail;
+    const sentence = textOf(err, "detail");
+    if (sentence) return sentence;
     const fields = invalidFields(err.body);
-    return fields.length
-      ? `Some values are not valid: ${fields.join(", ")}. Check them and try again.`
-      : "Some values are not valid. Check them and try again.";
+    const which = fields.length ? `: ${fields.join(", ")}` : "";
+    return `Some values are not valid${which}. Check them and try again.`;
   }
   if (err.status >= 500) return "The server could not finish this. Try again in a moment.";
   return "The request was refused. Reload the page and try again.";

@@ -43,6 +43,8 @@ ALLOWED = {
     "settings": {"core", "history", "schedules.rules"},
     # Reads only: what every actor works on and did, across the tasks, questions and history.
     "team": {"core", "actors", "history", "tasks"},
+    # What turns recordings into text. The browser does that: this keeps the files, and hands them out.
+    "speech": {"core"},
     # The configuration of a project's orbit. Reading its text is core.orbit_config: the runner reads it too.
     "orbit": {"core", "history", "projects"},
     # The runner of an orbit knows no database: it asks over HTTP.

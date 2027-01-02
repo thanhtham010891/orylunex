@@ -24,6 +24,8 @@ const FEATURE_USES = {
   tasks: ["projects", "sessions"],
   dependencies: ["tasks"],
   attachments: ["tasks"],
+  // Turns a recording attached to a task into text, and attaches that.
+  speech: ["attachments"],
   timeline: ["tasks"],
   calendar: ["tasks"],
   history: ["tasks", "projects"],

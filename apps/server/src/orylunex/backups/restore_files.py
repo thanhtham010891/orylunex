@@ -32,15 +32,6 @@ def copy_whole(database: Path, copy: Path) -> None:
         shutil.copyfile(source, target)
 
 
-def give_to_owner_of(like: Path, paths: Iterable[Path]) -> None:
-    """What root makes would else be closed to the user Orylunex runs as."""
-    if hasattr(os, "geteuid") and os.geteuid() == 0:
-        owner = like.stat()
-        for path in paths:
-            with suppress(FileNotFoundError):
-                os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
-
-
 def not_in(folder: Path, files: Iterable[StoredFile], *, look: bool = True) -> list[StoredFile]:
     """Those that are not there, or have another size. `look`: or another content. A key that is none is never there:
     the file of a stranger could name any place."""

@@ -12,10 +12,9 @@ from orylunex import config, config_file
 from orylunex.background.system import MCP, ServiceError
 from orylunex.backups.models import BackupError, CopyFacts, HalfDoneError, StoredFile
 from orylunex.backups.restore import Plan, Restore, Restored, backups_of
-from orylunex.backups.restore_files import give_to_owner_of
 from orylunex.config_cli import choose_settings
 from orylunex.core.clock import utcnow
-from orylunex.core.files import lock_of, mcp_lock_of, opened_elsewhere, take, why_no_database
+from orylunex.core.files import give_to_owner_of, lock_of, mcp_lock_of, opened_elsewhere, take, why_no_database
 from orylunex.core.migrations import SCHEMA_VERSION
 from orylunex.core.text import printable
 from orylunex.service_parts import named, system_manager, whole

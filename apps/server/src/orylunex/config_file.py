@@ -57,6 +57,7 @@ SETTINGS = (  # in the order `orylunex config` prints them
     Setting("secure_cookies", bool, lambda environ, _: config.secure_cookies(environ)),
     Setting("trusted_proxy", str, lambda environ, _: config.trusted_proxy(environ)),
     Setting("allowed_hosts", list, lambda environ, _: config.named_hosts(environ)),
+    Setting("speech", bool, lambda environ, _: config.speech(environ)),
     Setting("orbit_sessions", int, lambda environ, _: config.orbit_sessions(environ)),
     Setting("full_tracebacks", bool, lambda environ, _: config.full_tracebacks(environ)),
     Setting("scheduler_interval", int, lambda environ, _: config.scheduler_interval(environ)),

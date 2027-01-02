@@ -10,6 +10,8 @@ ORYLUNEX_BACKUPS_FOLDER      an existing folder the daily backups go to, such as
 ORYLUNEX_SCHEDULER_INTERVAL  seconds between two passes of the scheduler (default 60; 0: only at startup)
 ORYLUNEX_SLOW_REQUEST_MS     requests that take at least this long are logged (default 200; 0 logs every request)
 ORYLUNEX_READ_CONNECTIONS    read-only connections, so that reads run in parallel (default 2; 0: the writer's is used)
+ORYLUNEX_SPEECH              1 to turn recordings into text in the browser, in the languages that `orylunex speech
+                             install` fetched (default: 0)
 ORYLUNEX_ORBIT_SESSIONS      sessions of Claude Code the orbits of all projects have at once (default 6; 0: none starts)
 ORYLUNEX_FULL_TRACEBACKS     1 to log errors with their messages, which can quote what people wrote: for development
                              (default: 0, the type and the place of an error only)
@@ -127,6 +129,11 @@ MAX_ORBIT_SESSIONS = 50
 def orbit_sessions(environ: Mapping[str, str] = os.environ) -> int:
     """How many sessions of Claude Code the orbits of all projects have at once; 0: none starts."""
     return _integer(environ, "ORYLUNEX_ORBIT_SESSIONS", DEFAULT_ORBIT_SESSIONS, MAX_ORBIT_SESSIONS)
+
+
+def speech(environ: Mapping[str, str] = os.environ) -> bool:
+    """Whether recordings can be turned into text."""
+    return _flag(environ, "ORYLUNEX_SPEECH")
 
 
 DEFAULT_SLOW_REQUEST_MS = 200
@@ -271,6 +278,7 @@ class ServerConfig:
     allowed_hosts: frozenset[str]
     secure_cookies: bool
     mcp_url: str | None
+    speech: bool
 
 
 def load(
@@ -295,4 +303,5 @@ def load(
         allowed_hosts=allowed_hosts(environ),
         secure_cookies=secure_cookies(environ),
         mcp_url=mcp_url(environ),
+        speech=speech(environ),
     )

@@ -8,6 +8,7 @@ from collections.abc import Collection
 
 from orylunex import config, config_file
 from orylunex.core.text import in_columns
+from orylunex.speech_cli import speech_note
 
 LOCAL_DB_NOTE = (
     "Note: this uses {used}, not the {local} of this folder. To use that one, put --db {local} right after orylunex."
@@ -66,6 +67,8 @@ def show(args: argparse.Namespace, source: str, file: config_file.ConfigFile, fi
     where = str(file.path) if file.exists else f"none (it would be {file.path})"
     print(in_columns([("Database", f"{args.db.absolute()}  ({source})"), ("File", where)]))
     print(f"\n{in_columns(rows)}")
+    if note := speech_note(args):
+        print(f"\nNote: {note}")
 
 
 def _shown(value: object) -> str:

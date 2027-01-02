@@ -1289,6 +1289,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/speech": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Speech */
+    get: operations["get_speech_api_speech_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/speech/files/{name}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get File
+     * @description A file named by `GET /api/speech`, as it is stored: gzip.
+     */
+    get: operations["get_file_api_speech_files__name__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/stats": {
     parameters: {
       query?: never;
@@ -3692,6 +3729,34 @@ export interface components {
       /** Key */
       key: string;
       person: components["schemas"]["PersonOut"];
+    };
+    /**
+     * SpeechOut
+     * @description `languages` is empty when speech is off, or none is installed. `detector` finds where somebody speaks, `finder`
+     *     in which language: the names of their files.
+     */
+    SpeechOut: {
+      /** Detector */
+      detector: string;
+      /** Finder */
+      finder: string;
+      /** Languages */
+      languages: components["schemas"]["SpokenLanguageOut"][];
+    };
+    /**
+     * SpokenLanguageOut
+     * @description `model`: the name of its file. `size`: the bytes a browser loads the first time, without those every
+     *     language needs.
+     */
+    SpokenLanguageOut: {
+      /** Code */
+      code: string;
+      /** Model */
+      model: string;
+      /** Name */
+      name: string;
+      /** Size */
+      size: number;
     };
     /**
      * StartIn
@@ -6689,6 +6754,57 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["OrgSettingsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_speech_api_speech_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SpeechOut"];
+        };
+      };
+    };
+  };
+  get_file_api_speech_files__name__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
       /** @description Validation Error */
