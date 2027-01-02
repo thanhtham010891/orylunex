@@ -16,6 +16,7 @@ def test_a_configuration_becomes_a_team(make_team):
     said = make_team('setup = "npm ci --ignore-scripts --no-ignore-scripts"').setup
     assert said[-1] == "--ignore-scripts"  # npm obeys the last one
     assert "Bash(node *)" in allowed_tools(team, "work") and "Bash(node *)" not in allowed_tools(team, "lead")
+    assert "Bash(echo *)" in allowed_tools(team, "work") and "Bash(echo *)" not in allowed_tools(team, "lead")
 
 
 def test_a_folder_of_backups_the_sessions_could_read(make_team, tmp_path, monkeypatch):

@@ -604,6 +604,8 @@ def test_a_task_that_cannot_be_closed_after_its_merge_stays_open(services, runne
     [
         ({"conflicts": ["a.py", "b.py"]}, "Its code conflicts with its milestone's branch in a.py, b.py"),
         ({"refused": ["package.json"]}, "The owner did not allow the change of package.json"),
+        ({"refused": ["package.json"]}, "assign it to a teammate again, to do without that"),
+        ({"unfit": ["a is a link"]}, "its code cannot be merged as it is, because a is a link"),
         ({"conflicts": [f"{n}.py" for n in range(25)]}, "and 5 more"),
     ],
 )

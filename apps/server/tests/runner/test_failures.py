@@ -516,6 +516,20 @@ def test_the_lock_of_a_project_is_one_for_every_name_of_this_machine(make_team):
     assert lock_of(here) == lock_of(team) != lock_of(replace(here, server="http://localhost:8766"))
 
 
+def test_an_mcp_server_that_comes_up_a_moment_later_is_waited_for(stage, monkeypatch):
+    s = stage({40: [1]})
+    there, asked = s.client.ready, []
+
+    def later(project):
+        asked.append(project)
+        if len(asked) < 3:
+            raise NoAnswerError("Orylunex does not answer (URLError)")
+        return there(project)
+
+    monkeypatch.setattr(s.client, "ready", later)
+    assert start.check_project(s.client, s.team)["pm"] and len(asked) == 3
+
+
 def test_an_mcp_server_that_does_not_answer_says_the_command_to_run_it(stage, monkeypatch):
     s = stage({40: [1]})
 
@@ -523,6 +537,7 @@ def test_an_mcp_server_that_does_not_answer_says_the_command_to_run_it(stage, mo
         raise NoAnswerError("Orylunex does not answer (URLError)")
 
     monkeypatch.setattr(s.client, "ready", nothing)
+    monkeypatch.setattr(start, "COMES_UP", 0)
     code, words = refused(s.client, s.team)
     assert code == "server" and "does not answer at" in words and "orylunex service install --mcp" in words
     away = start._no_answer("https://plans.example")

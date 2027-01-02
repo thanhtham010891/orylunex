@@ -81,11 +81,17 @@ const EMPTY: Reason = {
   said: true,
 };
 
+const DISK: Reason = { title: "The disk is full", todo: `Make room, ${START_AGAIN}` };
+
 const reasonOf = (code: string): Reason => REASONS[code] ?? UNKNOWN;
 
 /** Why one stopped. */
 export const whyOf = ({ reason, about }: Pick<Orbit, "reason" | "about">): Reason =>
-  reason === "base" && about.reason === "empty" ? EMPTY : reasonOf(reason);
+  reason === "base" && about.reason === "empty"
+    ? EMPTY
+    : reason === "copy" && about.reason === "disk"
+      ? DISK
+      : reasonOf(reason);
 
 /** `text` of what orbit sent, or nothing when it is no text. */
 export const textOf = (value: unknown): string => (typeof value === "string" ? value : "");

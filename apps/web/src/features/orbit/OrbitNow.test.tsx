@@ -167,6 +167,12 @@ describe("what orbit does now", () => {
     expect(screen.queryByText(/then start again/) !== null).toBe(admin);
   });
 
+  it("tells a full disk from a repository that cannot be read", () => {
+    show({ reason: "copy", about: { reason: "disk", why: "the disk is full" } });
+    expect(screen.getByText("The disk is full")).toBeTruthy();
+    expect(screen.queryByText(/cannot be read/)).toBeNull();
+  });
+
   it("tells a repository without a commit from one without the branch", () => {
     show({ reason: "base", about: { reason: "empty", why: "the repository has no commit yet" } });
     expect(screen.getByText("The repository has no commit yet")).toBeTruthy();

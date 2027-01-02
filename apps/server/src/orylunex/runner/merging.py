@@ -179,7 +179,7 @@ class Code:
             if commit in self._unfit:  # closed again as it was: it waits, or the lead would do so for ever
                 raise
             self._unfit.add(commit)
-            return self._end(proposal, task, f"is not merged: {exc}", refused=[str(exc)])
+            return self._end(proposal, task, f"is not merged: {exc}", unfit=[str(exc)])
         if refused:
             self._given_back[commit] += 1
             return self._end(proposal, task, "is not merged, as you refused", refused=refused)
